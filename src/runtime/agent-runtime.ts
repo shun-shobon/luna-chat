@@ -7,6 +7,7 @@ import type { Models, Provider } from "@earendil-works/pi-ai/models";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-coding-agent";
 
+import { antigravityProvider } from "../modules/agent/adapters/outbound/pi/antigravity/provider";
 import { ChatGptBackend } from "../modules/agent/adapters/outbound/pi/chatgpt-backend";
 import { claudeCodeProvider } from "../modules/agent/adapters/outbound/pi/claude-code/provider";
 import { FileCredentialStore } from "../modules/agent/adapters/outbound/pi/file-credential-store";
@@ -55,12 +56,17 @@ function claudeCodeConfigDir(lunaHomeDir: string): string {
 	return resolve(lunaHomeDir, "claude-code");
 }
 
+function antigravityDataDir(lunaHomeDir: string): string {
+	return resolve(lunaHomeDir, "antigravity");
+}
+
 export function createAgentModels(lunaHomeDir: string): Models {
 	const models = createModels({
 		credentials: new FileCredentialStore(credentialsPath(lunaHomeDir)),
 	});
 	models.setProvider(withGpt62Models(openaiCodexProvider()));
 	models.setProvider(claudeCodeProvider({ configDir: claudeCodeConfigDir(lunaHomeDir) }));
+	models.setProvider(antigravityProvider({ dataDir: antigravityDataDir(lunaHomeDir) }));
 	return models;
 }
 

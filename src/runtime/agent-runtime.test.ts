@@ -47,4 +47,10 @@ describe("createAgentModels", () => {
 		expect(ids.filter((id) => id === "gpt-6.2-sol")).toHaveLength(1);
 		expect(ids.filter((id) => id === "gpt-6.2-astra")).toHaveLength(1);
 	});
+
+	it("Antigravity の Neon と Hydrogen を agy を起動せずに載せる", () => {
+		const ids = models.getModels("antigravity").map((model) => model.id);
+
+		expect(ids).toEqual(["gemini-4-neon", "gemini-4-hydrogen"]);
+	});
 });
