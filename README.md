@@ -39,6 +39,7 @@ Lunaは、Discordの利用者やローカルHTTP APIの呼び出し元をホス�
 - Discord Bot Token（Message Content、Guild/DM Messages、Typing などのIntentが必要）
 - ChatGPTのサブスクリプション（ChatGPTのアカウントでログインして使います）
 - Claudeのモデルも使う場合：Claudeのサブスクリプション（Pro・Max）と [Claude Code](https://code.claude.com/docs) のCLI（nativeのみ。Dockerイメージには入っていません）
+- Geminiのモデルも使う場合：Googleのアカウントと [Antigravity CLI](https://antigravity.google/docs/cli/acp/)（`agy`、1.5.17で確認。nativeのみ。Dockerイメージには入っていません）。Gemini 4 Neonには Google AI Pro・Ultra の有料プランが要ります
 - Docker で動かす場合：Docker Engine と Docker Compose
 - native で動かす場合：[mise](https://mise.jdx.dev/)（Node.js と pnpm を導入します）、ripgrep（エージェントが記憶やワークスペースの検索に使います）、Python 3（同梱のskillのスクリプトに使います）
 - Git（任意。日次整理のたびにワークスペースのコミットを残します）
@@ -86,6 +87,18 @@ CLAUDE_CONFIG_DIR="$LUNA_HOME/claude-code" claude auth login
 
 この設定ディレクトリはLunaがモデルとして使うときだけのものです。エージェントがシェルから `claude` を使うときは、通常どおり `~/.claude` を使います。
 
+### Geminiのモデルを使う
+
+Lunaを動かすユーザーで `agy` をPATHに置き、`LUNA_HOME/antigravity` をデータディレクトリにしてログインしておくと、`config.toml` の `[models.*]` で `antigravity/gemini-4-hydrogen` と `antigravity/gemini-4-neon` を選べます（推論強度は `low`・`medium`・`high`・`xhigh`。[agent.md](./docs/agent.md)）。
+
+```sh
+AGY_CLI_DISABLE_AUTO_UPDATE=true agy acp --login --gemini-dir "$LUNA_HOME/antigravity"
+```
+
+表示されたURLをブラウザで開いてGoogleでログインし、認証後のページのURLか認可コードを貼ります。このデータディレクトリはLunaがモデルとして使うときだけのものです。エージェントがシェルから `agy` を使うときは、通常どおり `~/.gemini` を使います。
+
+Lunaは、agyがモデルとの通信に使う未文書のAPIをローカルの中継で受け、要求の中身をLunaの履歴とツールに置き換えて送ります。agyにはツールを実行させません。企業のモデルゲートウェイやGemini APIのキーのように、agyが生成を別の経路へ送る設定（`AGY_LLM_GATEWAY_*` などの環境変数、`settings.json` の `modelProvider`）があると、Lunaはagyを起動せずに失敗します（[agent.md](./docs/agent.md)）。agyを更新するとこのAPIの形が変わって動かなくなるおそれがあるので、更新したら実際に会話して確かめてください。この使い方をGoogleがAntigravityの利用として認めているかは確認していません。
+
 ## 設定
 
 ### 環境変数
@@ -116,6 +129,7 @@ CLAUDE_CONFIG_DIR="$LUNA_HOME/claude-code" claude auth login
 ├── config.toml
 ├── auth/                  # ChatGPTの資格情報（credentials.json）
 ├── claude-code/           # Claudeのモデルに使う Claude Code の設定ディレクトリ（ログインもここ）
+├── antigravity/           # Geminiのモデルに使う agy のデータディレクトリ（ログインもここ）
 ├── sessions/              # エージェントのセッションの記録（日付ごと）
 ├── state/                 # 使用枠など、実行中に書き出す状態（usage.json）
 └── workspace/
