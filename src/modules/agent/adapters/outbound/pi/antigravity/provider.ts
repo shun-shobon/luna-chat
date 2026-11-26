@@ -7,6 +7,8 @@ import type {
 } from "@earendil-works/pi-ai";
 
 import { checkAntigravityLogin, CLOUD_CODE_UPSTREAM } from "./agy-cli";
+import { AGY_PROCESS_IDLE_TIMEOUT_MS, AgyProcessPool } from "./agy-pool";
+import type { AgyProcess } from "./agy-process";
 import { ANTIGRAVITY_MODELS, BASE_URL, PROVIDER_ID } from "./model-catalog";
 import type { API_ID } from "./model-catalog";
 import { streamAntigravity } from "./stream";
@@ -19,7 +21,11 @@ export type AntigravityProviderOptions = Readonly<{
 
 // 資格情報は agy が持つ。luna は読みも保存もせず、agy が中継に送る要求の認証ヘッダーを転送するだけ。
 export function antigravityProvider(options: AntigravityProviderOptions): Provider<typeof API_ID> {
-	const runtime: AntigravityRuntime = { dataDir: options.dataDir, upstream: CLOUD_CODE_UPSTREAM };
+	const runtime: AntigravityRuntime = {
+		dataDir: options.dataDir,
+		upstream: CLOUD_CODE_UPSTREAM,
+		pool: new AgyProcessPool<AgyProcess>({ idleTimeoutMs: AGY_PROCESS_IDLE_TIMEOUT_MS }),
+	};
 	const stream = (
 		model: Model<typeof API_ID>,
 		context: TranscriptContext,
@@ -33,7 +39,11 @@ export function antigravityProvider(options: AntigravityProviderOptions): Provid
 			apiKey: {
 				name: "Antigravity CLI login",
 				async check({ signal }) {
-					const state = await checkAntigravityLogin({ ...runtime, signal });
+					const state = await checkAntigravityLogin({
+						dataDir: runtime.dataDir,
+						upstream: runtime.upstream,
+						signal,
+					});
 					return state === "ready" ? { type: "oauth", source: "Antigravity CLI" } : undefined;
 				},
 				resolve({ signal }) {

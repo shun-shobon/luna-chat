@@ -57,7 +57,9 @@ export class AcpConnection {
 	readonly #onViolation: (error: Error) => void;
 	#nextId = 1;
 	#closed: Error | undefined;
-	#agentText = "";
+	// 固定の応答の本文は、beginSession で登録した使用中のセッションごとに組み立てる。常駐する agy では、
+	// 別のセッションの通知が混ざっても照合が崩れない。登録だけを持つので、常駐が長くなっても増えない。
+	readonly #agentText = new Map<string, string>();
 
 	constructor(child: ChildProcessWithoutNullStreams, onViolation: (error: Error) => void) {
 		this.#child = child;
@@ -75,6 +77,14 @@ export class AcpConnection {
 			this.#pending.set(id, { method, resolve, reject });
 			this.#write({ jsonrpc: "2.0", id, method, params });
 		});
+	}
+
+	beginSession(sessionId: string): void {
+		this.#agentText.set(sessionId, "");
+	}
+
+	forgetSession(sessionId: string): void {
+		this.#agentText.delete(sessionId);
 	}
 
 	// プロセスの終了や失敗で、待っている要求をすべて終わらせる。
@@ -146,11 +156,15 @@ export class AcpConnection {
 			this.#violation("sent an unexpected session update");
 			return;
 		}
-		const update = parsed.data.update;
+		const { sessionId, update } = parsed.data;
 		if (HARMLESS_UPDATES.has(update.sessionUpdate)) return;
 		if (update.sessionUpdate === "agent_message_chunk" && update.content?.type === "text") {
-			this.#agentText += update.content.text ?? "";
-			if (SYNTHETIC_TEXT.startsWith(this.#agentText.trimEnd())) return;
+			// 登録していない（未知・閉じた後の）セッションの本文も照合は省かない。溜めずに1通ずつ照らし合わせ、分割された続きは違反として止める。
+			const chunk = update.content.text ?? "";
+			const previous = this.#agentText.get(sessionId);
+			const text = previous === undefined ? chunk : previous + chunk;
+			if (previous !== undefined) this.#agentText.set(sessionId, text);
+			if (SYNTHETIC_TEXT.startsWith(text.trimEnd())) return;
 			this.#violation("showed a model reply that did not come from the relay");
 			return;
 		}

@@ -42,7 +42,7 @@ describe("antigravityProvider", () => {
 		const { result, fake } = await check([]);
 
 		expect(result).toEqual({ type: "oauth", source: "Antigravity CLI" });
-		const [launch] = await fake.readRecord("launch.json");
+		const [launch] = await fake.readRecord("launches.jsonl");
 		expect(launch).toMatchObject({ args: expect.arrayContaining(["--gemini-dir", fake.dataDir]) });
 		expect(await fake.readRecord("cli-responses.jsonl")).toEqual([
 			expect.objectContaining({ method: "loadCodeAssist" }),
@@ -68,7 +68,7 @@ describe("antigravityProvider", () => {
 		).rejects.toThrow(
 			"refuses settings that send generation around luna's relay: AGY_LLM_GATEWAY_URL",
 		);
-		expect(await fake.readRecord("launch.json")).toEqual([]);
+		expect(await fake.readRecord("launches.jsonl")).toEqual([]);
 	});
 
 	it("agy が無ければ設定されていないと報告する", async () => {

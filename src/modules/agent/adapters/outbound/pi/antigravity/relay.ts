@@ -50,25 +50,57 @@ class RelayFailure extends Error {
 	override name = "AntigravityRelayError";
 }
 
+export type RelayTurnOptions = Readonly<{
+	timeoutMs: number | undefined;
+	onActivity(): void;
+}>;
+
+// 1回の要求のあいだの中継の状態。常駐する agy の要求ごとに作り直し、前の要求の生成や数を持ち越さない。
+export class RelayTurn {
+	readonly timeoutMs: number | undefined;
+	readonly onActivity: () => void;
+	readonly generation: Promise<void>;
+	handler: GenerationHandler | undefined;
+	generationStarted = false;
+	duplicateGenerations = 0;
+	checkpoints = 0;
+	#settle: { resolve(): void; reject(error: Error): void } | undefined;
+
+	constructor(options: RelayTurnOptions) {
+		this.timeoutMs = options.timeoutMs;
+		this.onActivity = options.onActivity;
+		this.generation = new Promise<void>((resolve, reject) => {
+			this.#settle = { resolve, reject };
+		});
+		// 生成を待たない使い方（ログインの確認や起動）で、未処理の拒否にしない。
+		this.generation.catch(() => {});
+	}
+
+	expectGeneration(handler: GenerationHandler): void {
+		this.handler = handler;
+	}
+
+	resolve(): void {
+		this.#settle?.resolve();
+	}
+
+	reject(error: Error): void {
+		this.#settle?.reject(error);
+	}
+}
+
 export class AntigravityRelay {
 	readonly #upstream: URL;
 	readonly #prefix = `/agy/${randomBytes(32).toString("base64url")}`;
 	readonly #server: http.Server;
 	readonly #sockets = new Set<Destroyable>();
 	readonly #active = new Set<Promise<void>>();
-	readonly #timeoutMs: number | undefined;
-	#handler: GenerationHandler | undefined;
-	#generationStarted = false;
+	#turn: RelayTurn | undefined;
 	#closed = false;
 	#failure: Error | undefined;
 	#onFailure: ((error: Error) => void) | undefined;
-	#onActivity: (() => void) | undefined;
-	#settle: { resolve(): void; reject(error: Error): void } | undefined;
-	readonly generation: Promise<void>;
-	duplicateGenerations = 0;
-	checkpoints = 0;
 
-	constructor(upstream: string, timeoutMs: number | undefined) {
+	constructor(upstream: string) {
 		this.#upstream = new URL(upstream);
 		const loopback = ["127.0.0.1", "::1", "localhost"].includes(this.#upstream.hostname);
 		if (
@@ -81,12 +113,6 @@ export class AntigravityRelay {
 		) {
 			throw new Error("Antigravity upstream must be HTTPS or a loopback HTTP fixture");
 		}
-		this.#timeoutMs = timeoutMs;
-		this.generation = new Promise<void>((resolve, reject) => {
-			this.#settle = { resolve, reject };
-		});
-		// 生成を待たない使い方（ログインの確認）で、未処理の拒否にしない。
-		this.generation.catch(() => {});
 		this.#server = http.createServer((request, response) => {
 			const operation = this.#handle(request, response).finally(() =>
 				this.#active.delete(operation),
@@ -100,20 +126,26 @@ export class AntigravityRelay {
 		this.#onFailure = listener;
 	}
 
-	onActivity(listener: () => void): void {
-		this.#onActivity = listener;
+	beginTurn(options: RelayTurnOptions): RelayTurn {
+		if (this.#turn !== undefined) throw new Error("Antigravity relay is already serving a request");
+		const turn = new RelayTurn(options);
+		this.#turn = turn;
+		if (this.#failure !== undefined) turn.reject(this.#failure);
+		return turn;
 	}
 
-	get failure(): Error | undefined {
-		return this.#failure;
+	endTurn(turn: RelayTurn): void {
+		if (this.#turn === turn) this.#turn = undefined;
+		turn.reject(new RelayFailure("Antigravity request ended before the generation finished"));
 	}
 
-	get generationStarted(): boolean {
-		return this.#generationStarted;
+	// 要求を待っていない間は、待ち受けが Node.js の終了を妨げないようにする。
+	ref(): void {
+		this.#server.ref();
 	}
 
-	expectGeneration(handler: GenerationHandler): void {
-		this.#handler = handler;
+	unref(): void {
+		this.#server.unref();
 	}
 
 	async start(): Promise<string> {
@@ -146,21 +178,22 @@ export class AntigravityRelay {
 			});
 		});
 		await Promise.allSettled(this.#active);
-		this.#settle?.reject(
-			new RelayFailure("Antigravity relay closed before the generation finished"),
-		);
+		this.#turn?.reject(new RelayFailure("Antigravity relay closed before the generation finished"));
 	}
 
+	// 失敗した中継は使い続けない。最初の失敗だけを、要求中ならその要求と持ち主へ知らせる。
 	#fail(error: Error): void {
 		if (this.#failure !== undefined) return;
 		this.#failure = error;
-		this.#settle?.reject(error);
+		this.#turn?.reject(error);
 		this.#onFailure?.(error);
 	}
 
 	async #handle(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
 		this.#sockets.add(request);
 		this.#sockets.add(response);
+		// 接続を使い回させない。待ち受けの間に残った接続が Node.js の終了を妨げないようにする。
+		response.setHeader("connection", "close");
 		try {
 			const url = new URL(request.url ?? "/", "http://127.0.0.1");
 			// 接頭辞を知らない相手（ブラウザ経由の要求を含む）は相手にしない。
@@ -173,7 +206,7 @@ export class AntigravityRelay {
 				response.writeHead(404).end();
 				return;
 			}
-			this.#onActivity?.();
+			this.#turn?.onActivity();
 			const method = url.pathname.slice(`${this.#prefix}/v1internal:`.length);
 			const encoding = request.headers["content-encoding"];
 			if (encoding !== undefined && encoding !== "identity") {
@@ -230,6 +263,7 @@ export class AntigravityRelay {
 			`/v1internal:${method}`,
 			forwardedHeaders(request, true),
 			body,
+			this.#turn?.timeoutMs,
 		);
 		const headers: http.OutgoingHttpHeaders = {};
 		for (const [name, value] of Object.entries(upstreamResponse.headers)) {
@@ -257,12 +291,12 @@ export class AntigravityRelay {
 		}
 		if (type.data.requestType === "checkpoint") {
 			// 会話の題名などの補助の生成。枠を使わないよう上流へは送らない。
-			this.checkpoints += 1;
+			if (this.#turn !== undefined) this.#turn.checkpoints += 1;
 			this.#respondSynthetic(response);
 			return;
 		}
+		this.#respondSynthetic(response);
 		if (type.data.requestType !== "agent") {
-			this.#respondSynthetic(response);
 			this.#fail(
 				new RelayFailure(
 					`Antigravity CLI sent an unexpected generation type: ${type.data.requestType}`,
@@ -272,7 +306,6 @@ export class AntigravityRelay {
 		}
 		const parsed = cliGenerationRequestSchema.safeParse(raw);
 		if (!parsed.success) {
-			this.#respondSynthetic(response);
 			this.#fail(
 				new RelayFailure(
 					`Antigravity CLI sent an unexpected generation request: ${parsed.error.message}`,
@@ -281,25 +314,25 @@ export class AntigravityRelay {
 			return;
 		}
 		const cli = parsed.data;
-		if (this.#generationStarted) {
-			// 再試行や続きの要求は上流へ送らない。同じ生成を二度しない。
-			this.duplicateGenerations += 1;
-			this.#respondSynthetic(response);
-			return;
-		}
-		this.#generationStarted = true;
-		this.#respondSynthetic(response);
-		const handler = this.#handler;
-		if (handler === undefined) {
+		const turn = this.#turn;
+		const handler = turn?.handler;
+		if (turn === undefined || handler === undefined) {
 			this.#fail(
 				new RelayFailure("Antigravity CLI started a generation that luna did not request"),
 			);
 			return;
 		}
+		// 重複の判定より先にセッションを照らし合わせる。遅れて届いた前の要求の生成を、今の要求の重複として数えない。
 		if (cli.request.labels["cascade_id"] !== handler.sessionId) {
 			this.#fail(new RelayFailure("Antigravity CLI generation request belongs to another session"));
 			return;
 		}
+		if (turn.generationStarted) {
+			// 再試行や続きの要求は上流へ送らない。同じ生成を二度しない。
+			turn.duplicateGenerations += 1;
+			return;
+		}
+		turn.generationStarted = true;
 		if (cli.model !== handler.slug) {
 			this.#fail(
 				new RelayFailure(
@@ -308,12 +341,13 @@ export class AntigravityRelay {
 			);
 			return;
 		}
-		await this.#forwardGeneration(request, cli, handler);
+		await this.#forwardGeneration(request, cli, turn, handler);
 	}
 
 	async #forwardGeneration(
 		request: http.IncomingMessage,
 		cli: CliGenerationRequest,
+		turn: RelayTurn,
 		handler: GenerationHandler,
 	): Promise<void> {
 		const body = Buffer.from(handler.buildBody(cli));
@@ -321,6 +355,7 @@ export class AntigravityRelay {
 			`/v1internal:${GENERATION_METHOD}?alt=sse`,
 			forwardedHeaders(request, false),
 			body,
+			turn.timeoutMs,
 		);
 		const status = upstreamResponse.statusCode ?? 0;
 		handler.onResponse(status);
@@ -373,7 +408,7 @@ export class AntigravityRelay {
 			received += chunk.length;
 			if (received > MAX_STREAM_BYTES)
 				throw new RelayFailure("Antigravity upstream stream is too large");
-			this.#onActivity?.();
+			turn.onActivity();
 			pending += decoder.decode(chunk, { stream: true });
 			consume(false);
 		}
@@ -382,13 +417,14 @@ export class AntigravityRelay {
 		}
 		pending += decoder.decode();
 		consume(true);
-		this.#settle?.resolve();
+		turn.resolve();
 	}
 
 	async #send(
 		path: string,
 		headers: http.OutgoingHttpHeaders,
 		body: Buffer,
+		timeoutMs: number | undefined,
 	): Promise<http.IncomingMessage> {
 		const pathPrefix = this.#upstream.pathname.replace(/\/$/u, "");
 		const transport = this.#upstream.protocol === "https:" ? https : http;
@@ -399,9 +435,11 @@ export class AntigravityRelay {
 			method: "POST",
 			path: `${pathPrefix}${path}`,
 			headers: { ...headers, "content-length": body.length },
-			...(this.#timeoutMs === undefined ? {} : { timeout: this.#timeoutMs }),
+			...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
 		});
+		// 常駐する中継は要求を重ねて受けるので、終わった接続を手放す。
 		this.#sockets.add(outgoing);
+		outgoing.once("close", () => this.#sockets.delete(outgoing));
 		outgoing.once("timeout", () => {
 			outgoing.destroy(new RelayFailure("Antigravity upstream timed out"));
 		});
@@ -411,6 +449,7 @@ export class AntigravityRelay {
 			outgoing.end(body);
 		});
 		this.#sockets.add(upstreamResponse);
+		upstreamResponse.once("close", () => this.#sockets.delete(upstreamResponse));
 		return upstreamResponse;
 	}
 }

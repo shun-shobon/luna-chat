@@ -22,7 +22,7 @@ async function start(
 		(await createFakeUpstream((_, response) => {
 			response.writeHead(500).end();
 		}));
-	const relay = new AntigravityRelay(target.url, 5000);
+	const relay = new AntigravityRelay(target.url);
 	const failures: string[] = [];
 	relay.onFailure((error) => failures.push(error.message));
 	const base = await relay.start();
@@ -37,7 +37,7 @@ describe("AntigravityRelay", () => {
 	it.each(["http://example.com", "https://user:pass@example.com", "https://example.com/?x=1"])(
 		"HTTPS かループバックの HTTP 以外の上流（%s）を拒む",
 		(upstream) => {
-			expect(() => new AntigravityRelay(upstream, undefined)).toThrow(
+			expect(() => new AntigravityRelay(upstream)).toThrow(
 				"Antigravity upstream must be HTTPS or a loopback HTTP fixture",
 			);
 		},
@@ -153,6 +153,7 @@ describe("AntigravityRelay", () => {
 			response.writeHead(500).end();
 		});
 		const { relay, base, failures } = await start(upstream);
+		const turn = relay.beginTurn({ timeoutMs: 5000, onActivity: () => {} });
 
 		const response = await fetch(`${base}/v1internal:streamGenerateContent?alt=sse`, {
 			method: "POST",
@@ -161,8 +162,83 @@ describe("AntigravityRelay", () => {
 
 		expect(await response.text()).toBe(SYNTHETIC_STREAM);
 		expect(upstream.generations()).toEqual([]);
-		expect(relay.checkpoints).toBe(1);
+		expect(turn.checkpoints).toBe(1);
 		expect(failures).toEqual([]);
+	});
+
+	it("要求ごとの数と生成の状態は次の要求へ持ち越さない", async () => {
+		const upstream = await createFakeUpstream((_, response) => {
+			response.writeHead(500).end();
+		});
+		const { relay, base } = await start(upstream);
+		const first = relay.beginTurn({ timeoutMs: 5000, onActivity: () => {} });
+		await fetch(`${base}/v1internal:streamGenerateContent?alt=sse`, {
+			method: "POST",
+			body: JSON.stringify(cliRequest("checkpoint")),
+		});
+		relay.endTurn(first);
+
+		const second = relay.beginTurn({ timeoutMs: 5000, onActivity: () => {} });
+
+		expect(first.checkpoints).toBe(1);
+		expect(second.checkpoints).toBe(0);
+		expect(second.generationStarted).toBe(false);
+		expect(second.handler).toBeUndefined();
+	});
+
+	it("別のセッションの生成は、今の要求の生成が始まった後でも重複と数えずに失敗にする", async () => {
+		const upstream = await createFakeUpstream((_, response) => {
+			response.writeHead(500).end();
+		});
+		const { relay, base, failures } = await start(upstream);
+		const turn = relay.beginTurn({ timeoutMs: 5000, onActivity: () => {} });
+		turn.expectGeneration({
+			sessionId: "s",
+			slug: "gemini-4-hydrogen-high",
+			buildBody: () => "{}",
+			onResponse: () => {},
+			onEnvelope: () => {},
+		});
+		turn.generationStarted = true;
+
+		const response = await fetch(`${base}/v1internal:streamGenerateContent?alt=sse`, {
+			method: "POST",
+			body: JSON.stringify({
+				...cliRequest("agent"),
+				request: { sessionId: "1", labels: { cascade_id: "previous" } },
+			}),
+		});
+
+		expect(await response.text()).toBe(SYNTHETIC_STREAM);
+		expect(turn.duplicateGenerations).toBe(0);
+		expect(upstream.generations()).toEqual([]);
+		expect(failures).toEqual(["Antigravity CLI generation request belongs to another session"]);
+		await expect(turn.generation).rejects.toThrow("belongs to another session");
+	});
+
+	it("要求の合間に届いた本体の生成は上流へ送らずに失敗にする", async () => {
+		const upstream = await createFakeUpstream((_, response) => {
+			response.writeHead(500).end();
+		});
+		const { relay, base, failures } = await start(upstream);
+		const turn = relay.beginTurn({ timeoutMs: 5000, onActivity: () => {} });
+		turn.expectGeneration({
+			sessionId: "s",
+			slug: "gemini-4-hydrogen-high",
+			buildBody: () => "{}",
+			onResponse: () => {},
+			onEnvelope: () => {},
+		});
+		relay.endTurn(turn);
+
+		const response = await fetch(`${base}/v1internal:streamGenerateContent?alt=sse`, {
+			method: "POST",
+			body: JSON.stringify(cliRequest("agent")),
+		});
+
+		expect(await response.text()).toBe(SYNTHETIC_STREAM);
+		expect(upstream.generations()).toEqual([]);
+		expect(failures).toEqual(["Antigravity CLI started a generation that luna did not request"]);
 	});
 
 	it("頼んでいない生成は固定の応答だけを返して失敗にする", async () => {

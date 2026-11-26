@@ -110,6 +110,65 @@ setTimeout(() => {}, 10000);`);
 		const violations: string[] = [];
 
 		await new Promise<void>((resolve) => {
+			const connection = attach(child, (error) => {
+				violations.push(error.message);
+				resolve();
+			});
+			connection.beginSession("s");
+		});
+
+		expect(violations).toEqual([
+			"Antigravity CLI sent a agent_thought_chunk update; luna stopped it",
+		]);
+	});
+
+	it("固定の応答の本文はセッションごとに照合し、別のセッションの通知を混ぜない", async () => {
+		const chunk = (sessionId: string, text: string) => ({
+			sessionId,
+			update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+		});
+		const updates = [
+			chunk("a", "[luna "),
+			chunk("b", "[luna relay]"),
+			chunk("a", "relay]"),
+			chunk("b", "[luna relay]"),
+		].map((params) => JSON.stringify({ jsonrpc: "2.0", method: "session/update", params }));
+		const child =
+			echoChild(`${updates.map((line) => `console.log(${JSON.stringify(line)});`).join("\n")}
+setTimeout(() => {}, 10000);`);
+		const violations: string[] = [];
+
+		await new Promise<void>((resolve) => {
+			const connection = attach(child, (error) => {
+				violations.push(error.message);
+				resolve();
+			});
+			connection.beginSession("a");
+			connection.beginSession("b");
+		});
+
+		expect(violations).toEqual([
+			"Antigravity CLI showed a model reply that did not come from the relay; luna stopped it",
+		]);
+	});
+
+	it("登録していないセッションの本文は溜めずに1通ずつ照合し、分割された続きは違反にする", async () => {
+		const updates = ["[luna relay]", "[luna ", "relay]"].map((text) =>
+			JSON.stringify({
+				jsonrpc: "2.0",
+				method: "session/update",
+				params: {
+					sessionId: "unknown",
+					update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+				},
+			}),
+		);
+		const child =
+			echoChild(`${updates.map((line) => `console.log(${JSON.stringify(line)});`).join("\n")}
+setTimeout(() => {}, 10000);`);
+		const violations: string[] = [];
+
+		await new Promise<void>((resolve) => {
 			attach(child, (error) => {
 				violations.push(error.message);
 				resolve();
@@ -117,8 +176,28 @@ setTimeout(() => {}, 10000);`);
 		});
 
 		expect(violations).toEqual([
-			"Antigravity CLI sent a agent_thought_chunk update; luna stopped it",
+			"Antigravity CLI showed a model reply that did not come from the relay; luna stopped it",
 		]);
+	});
+
+	it("セッションを登録し直すと、同じ ID の本文を空から照合し直す", async () => {
+		const child = echoChild(`
+const rl = require("node:readline").createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const m = JSON.parse(line);
+  console.log(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "[luna relay]" } } } }));
+  console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: {} }));
+});`);
+		const violations: string[] = [];
+		const connection = attach(child, (error) => violations.push(error.message));
+
+		connection.beginSession("s");
+		await connection.request("session/prompt", {});
+		connection.forgetSession("s");
+		connection.beginSession("s");
+		await connection.request("session/prompt", {});
+
+		expect(violations).toEqual([]);
 	});
 
 	it("閉じた後の要求と待っている要求は閉じた理由で失敗する", async () => {

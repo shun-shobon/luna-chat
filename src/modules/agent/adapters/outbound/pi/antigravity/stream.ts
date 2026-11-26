@@ -16,6 +16,8 @@ import type {
 import { mapStopReasonString } from "@earendil-works/pi-ai/api/google-shared";
 
 import { runAntigravityGeneration } from "./agy-cli";
+import type { AgyProcessPool } from "./agy-pool";
+import type { AgyProcess } from "./agy-process";
 import { buildGeminiRequest, buildUpstreamBody } from "./cloud-code";
 import type { ResponsePart, StreamEnvelope, UsageMetadata } from "./cloud-code";
 import { antigravitySelection } from "./model-catalog";
@@ -25,6 +27,7 @@ export type AntigravityRuntime = Readonly<{
 	// agy の --gemini-dir。Luna 専用のログインと設定がここに入る。
 	dataDir: string;
 	upstream: string;
+	pool: AgyProcessPool<AgyProcess>;
 }>;
 
 function emptyUsage(): AssistantMessage["usage"] {
@@ -238,6 +241,7 @@ export function streamAntigravity(
 			const report = await runAntigravityGeneration({
 				dataDir: runtime.dataDir,
 				upstream: runtime.upstream,
+				pool: runtime.pool,
 				env: options?.env,
 				signal: options?.signal,
 				timeoutMs: options?.timeoutMs,
