@@ -119,9 +119,9 @@ PiAgentSession ─► Models.streamSimple ─► claude-code provider
 
 ```text
 PiAgentSession ─► Models.streamSimple ─► antigravity provider
-                                            │ ACP（initialize → session/new → set_config_option → session/prompt）
+                                            │ ACP（起動時に initialize、要求ごとに session/new → set_config_option → session/prompt）
                                             ▼
-                                   agy acp（子プロセス, 1要求に1つ, 空の一時ディレクトリ）
+                                   agy acp（常駐する子プロセス, 起動条件ごとに1つ, 空の一時ディレクトリ）
                                             │ --cloud_code_endpoint=ループバックの中継
                                             ▼
                                    AntigravityRelay ─► daily-cloudcode-pa.googleapis.com
@@ -131,17 +131,21 @@ PiAgentSession ─► Models.streamSimple ─► antigravity provider
                                    AssistantMessage（ツール呼び出しは Luna が実行）
 ```
 
-- 1回のリクエストごとに `agy acp` を1つ起動し、応答が終わるか失敗したら、プロセスグループごと止めて中継と一時ディレクトリを片付ける。プロセスは再利用しない。引数は `--gemini-dir LUNA_HOME/antigravity`、`--cloud_code_endpoint <中継>`、`--include-default-customizations=false`、`--disable-telemetry` で、環境変数に `AGY_CLI_DISABLE_AUTO_UPDATE=true` を足す。作業ディレクトリは空の一時ディレクトリにし、ワークスペースのファイルをagyに読ませない。
+- `agy acp` は、起動の条件（agyの実行ファイル、`--gemini-dir`、上流、モデル、agyに渡す環境変数のすべて）が同じリクエストのあいだで、専用の中継と一時ディレクトリとともに常駐させて使い回す。最初のセッションを作るまでの起動に agy 1.5.17 で約2秒かかり、2つ目以降の `session/new` は約0.01秒で済むため、ツールを往復するたびに起動し直さない。`initialize` は起動時に一度だけ送り、リクエストごとに `session/new` で新しいセッションを作る。前のリクエストの履歴はagyのセッションに持ち越さない。
+- 同じ常駐プロセスへのリクエストは、到着順に1つずつ通す。順番を待つ間は中断だけを見て、中断されたらその待機だけを終える（使用中のプロセスには触れない）。時間切れは、プロセスを使い始めてから数える。前のリクエストが長い生成を流している間に、待っているリクエストを時間切れにしないため。
+- リクエストは、上流の生成が終わり、かつagyが固定の応答を読み終えて `session/prompt` に答えたところで終える。それまでは次のセッションへ進めない。agyが初期化で `agentCapabilities.sessionCapabilities.close` を示したときだけ、終えたセッションを `session/close` で閉じる。示さなければ閉じずに次の `session/new` へ進む。
+- 失敗したリクエスト（中断と時間切れ、agyの終了、ACPや中継での違反、上流のエラーを含む）のあとは、そのプロセスをプロセスグループごと止め、中継と一時ディレクトリを片付ける。次のリクエストで起動し直す。リクエストの合間に違反や終了が起きたときも同じように片付ける。最後のリクエストから5分使われなかったプロセスも片付ける。待機中の常駐プロセスはLunaのプロセスの終了を妨げず、Lunaのプロセスが終わるときにプロセスグループごと止める。
+- 引数は `--gemini-dir LUNA_HOME/antigravity`、`--cloud_code_endpoint <中継>`、`--include-default-customizations=false`、`--disable-telemetry` で、環境変数に `AGY_CLI_DISABLE_AUTO_UPDATE=true` を足す。作業ディレクトリは空の一時ディレクトリにし、ワークスペースのファイルをagyに読ませない。
 - ACPでは `fs`・`terminal` の能力を宣言しない。`session/set_config_option` でモデル（`gemini-4-hydrogen` など）と推論強度（`thought_level`）を選び、agyが報告した値が選んだものと違えば失敗にする。`session/prompt` には固定の短い文を送る。この文は中継が捨てるので、モデルには届かない。
 - 中継はループバックで待ち受け、URLにランダムな接頭辞を付ける。`Origin` の付いた要求、接頭辞の違う要求、POST以外は404で断る。agyが起動時に呼ぶ `v1internal` のメソッド（`loadCodeAssist`・`fetchUserInfo`・`fetchAvailableModels`・`fetchAdminControls`・`retrieveUserQuotaSummary`・`listExperiments`）だけを、そのまま上流へ通す。それ以外のメソッドは失敗にする。転送するヘッダーは `authorization`・`content-type`・`user-agent`（起動時のメソッドでは `accept-encoding` も）だけで、値は記録しない。要求の本文は16MiBまでで、圧縮された本文は断る。
-- `streamGenerateContent` の要求は `requestType` で分ける。`checkpoint`（agyが会話の題名などに使う補助の生成）は上流へ送らず、固定の応答を返す。`agent` は最初の1回だけ上流へ送り、2回目以降（agyの再試行や続き）は送らない。送る前に、`labels.cascade_id` が `session/new` のセッションID、`model` が選んだCLIのスラッグと一致することを確かめる。元の要求からは `project`・`requestId`・`model`・`userAgent`・`requestType` と `request.sessionId`・`request.labels` だけを残し、`contents`・`systemInstruction`・`tools`・`toolConfig`・`generationConfig` はpiの文脈から作り直す。agyの組み込みのシステムプロンプトとツールはモデルに届かない。それ以外の `requestType` は失敗にする。
-- agyへの応答は、上流の結果にかかわらず、関数呼び出しを含まない固定のSTOPだけにする。agyにはモデルの応答が一切届かないので、agyが実行できるツール呼び出しは生まれない。これがツールをLunaだけが実行することの根拠である。加えて、agyからの権限の要求（`cancelled` で答える）、`fs`・`terminal` などの要求、ツールの呼び出しの通知、固定の応答以外の本文の通知が届いたら、異常として止める。
+- `streamGenerateContent` の要求は `requestType` で分ける。`checkpoint`（agyが会話の題名などに使う補助の生成）は上流へ送らず、固定の応答を返す。`agent` は最初の1回だけ上流へ送り、2回目以降（agyの再試行や続き）は送らない。送る前に、`labels.cascade_id` が今のリクエストの `session/new` のセッションID、`model` が選んだCLIのスラッグと一致することを確かめる。セッションの照合は重複の判定より先に行い、遅れて届いた前のセッションの生成や、リクエストの合間に届いた生成は、今のリクエストへ流さずに失敗にする。補助の生成の数と重複の数はリクエストごとに数え直す。元の要求からは `project`・`requestId`・`model`・`userAgent`・`requestType` と `request.sessionId`・`request.labels` だけを残し、`contents`・`systemInstruction`・`tools`・`toolConfig`・`generationConfig` はpiの文脈から作り直す。agyの組み込みのシステムプロンプトとツールはモデルに届かない。それ以外の `requestType` は失敗にする。
+- agyへの応答は、上流の結果にかかわらず、関数呼び出しを含まない固定のSTOPだけにする。agyにはモデルの応答が一切届かないので、agyが実行できるツール呼び出しは生まれない。これがツールをLunaだけが実行することの根拠である。加えて、agyからの権限の要求（`cancelled` で答える）、`fs`・`terminal` などの要求、ツールの呼び出しの通知、固定の応答以外の本文の通知が届いたら、異常として止める。本文の通知は、今のリクエストの `session/new` で得たセッションごとに組み立てて照合し、別のセッションの通知を混ぜない。それ以外の（未知や終えた）セッションの本文の通知も照合は省かず、組み立てずに1通ずつ固定の応答と照らし合わせる。
 - 推論強度は、CLIのスラッグの末尾と `thinkingConfig.thinkingLevel` の組で送る。agy 1.5.17 が送る値に合わせ、`low` は `-low` と `"LOW"`、`medium` は `-medium` と `"MEDIUM"`、`high` は `-high` と `"HIGH"`、`xhigh` は `-xhigh` と数値の `100` にする。`maxOutputTokens` はpi-aiのGoogleの提供元と同じく、要求の上限をモデルの文脈長に収めた値にする。
 - 履歴とツールは、pi-aiの `google-shared` の `convertMessages`・`convertTools` でGeminiの形にする。これらはAPIが `google-generative-ai` のモデルとメッセージだけを扱い、同じAPI・提供元・モデルのassistantメッセージに限って思考の署名を残す。そのため、このプロバイダのモデルとassistantメッセージはAPIの名前だけを読み替えて渡し、同じモデルの応答の署名（ツール呼び出し・本文・思考）を次の要求に戻す。別のモデルの応答の署名は落とす。ツールの結果の画像は `functionResponse` の中に入れる。
 - 上流のSSEは1行ずつ読み、`data:` 以外の行、検証できない行、本文・思考・関数呼び出しのどれでもない部品は失敗にする。関数呼び出しのIDが無い・重複する、宣言していないツールの名前は失敗にする。停止理由の無いまま終わった応答、途中で切れた応答は、部分的な成功にせず失敗にする。上流がHTTP 200以外を返したら、その状態を `onResponse` で渡し（`classifyAgentError` が429を使用枠の上限、401を認証の失敗、5xxを一時的な失敗に分ける）、本文のエラーの説明を添えて失敗にする。
-- 中断と時間切れ（`request_timeout_ms` の間、中継に要求も上流の応答の続きも届かない）では、agyを止めて片付ける。
-- 起動の前に、生成の経路を変える環境変数と設定を調べて、あれば起動しない（外部仕様は「認証と使用枠」）。環境変数は agy 1.5.17 のバイナリと同梱の changelog で確かめたものだけを対象にする。`AGY_LLM_GATEWAY_URL` があると、agyはGoogleにログインしていなくても `session/new` に成功し、ゲートウェイへ接続することを実機で確かめた。設定は資格情報を含まない2つのファイルだけを読み、ログインの情報（`antigravity-oauth-token`）は読まない。ACPの `authenticate` で認証方法を毎回選び直す方法は、未ログインで画面のある環境ではagyがブラウザを開こうとするので採らない。
-- ログインの確認（`checkAuth`）も、同じ中継を通してagyを起動し、`session/new` が成功するか（未ログインなら `-32000`）で判断する。生成は送らない。
+- 中断と時間切れ（`request_timeout_ms` の間、中継に要求も上流の応答の続きも届かない）では、そのリクエストを失敗にしてagyを止めて片付ける。
+- 起動の前に、生成の経路を変える環境変数と設定を調べて、あれば起動しない（外部仕様は「認証と使用枠」）。agyが見つからない場合も、経路を変える設定があればその拒否を先に報告する。常駐プロセスを使い回すときも、プロセスを専有するたびに設定を読み直し、経路を変える設定があればそのリクエストを失敗にして常駐プロセスを捨てる。環境変数は起動の条件に含めるので、違う環境変数のリクエストが既存のプロセスを使うことはない。環境変数は agy 1.5.17 のバイナリと同梱の changelog で確かめたものだけを対象にする。`AGY_LLM_GATEWAY_URL` があると、agyはGoogleにログインしていなくても `session/new` に成功し、ゲートウェイへ接続することを実機で確かめた。設定は資格情報を含まない2つのファイルだけを読み、ログインの情報（`antigravity-oauth-token`）は読まない。ACPの `authenticate` で認証方法を毎回選び直す方法は、未ログインで画面のある環境ではagyがブラウザを開こうとするので採らない。
+- ログインの確認（`checkAuth`）も、同じ中継を通してagyを起動し、`session/new` が成功するか（未ログインなら `-32000`）で判断する。生成は送らない。確認には常駐プロセスを使わず、確認のたびに起動して止める。
 - モデルの一覧は静的で、料金は0にする。Hydrogenの文脈長（1048576）と最大出力（262144）は、agy 1.5.17 の `fetchAvailableModels` とACPの `usage_update` が報告する値である。Neonの文脈長（524288）は公式の値で、最大出力は無料のアカウントの `fetchAvailableModels` がNeonに示す値（262144）である。NeonのCLIのスラッグ（`gemini-4-neon-low` から `-xhigh`）は公式のheadlessの説明に載っているが、有料のアカウントでの動作は実機で確かめていない。
 - agyは会話の記録を `LUNA_HOME/antigravity` に残す。中身は固定の文と固定の応答だけで、Lunaの会話の内容は入らない。
 
