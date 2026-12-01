@@ -23,13 +23,13 @@ task service（作業エージェント）────────────�
       ▲  task_create / task_message / task_cancel          tool（Discord・タスク・HTTP応答・待機）
       └──────────────────────────────────────────────────── と汎用ツール（シェル・ファイル・Web・画像）
 
-ブラウザ ─► dashboard ─► 各モジュールの snapshot / 直近ログ（読み取りのみ）
+ブラウザ ─► dashboard ─► 各モジュールの snapshot / 直近ログ / セッション記録のトークン使用量（読み取りのみ）
 
 外部リソース: LUNA_HOME / マウントされたファイルシステム / stdout / ChatGPTのバックエンド / Claude Code CLI（子プロセス）とAnthropic API / Antigravity CLI（子プロセス）とCloud Code Assist / Home Assistant（REST・WebSocket）/ TTSエンジン
 ```
 
 - エージェントループとツールの実行は常にLunaのプロセス内で行う。`claude-code` と `antigravity` だけは、モデルとの通信をそれぞれのCLIの子プロセスに任せ、その要求をループバックの中継で受けて中身をLunaのものにする（[agent.md](./agent.md)）。
-- ダッシュボードは、HTTP APIとは別のHonoサーバーとして別ポートで待ち受ける。
+- ダッシュボードは、HTTP APIとは別のHonoサーバーとして別ポートで待ち受け、Viteでビルドしたページ（React）を配信する。
 
 ## ソースコード構成
 
@@ -51,7 +51,7 @@ src/
 │   ├── intent/          # 話題をきっかけにする予定の照合と発火の記録
 │   ├── home-assistant/  # HAのツール, WebSocket購読, 状態変化の起動, Assistの会話エージェント
 │   ├── workspace/       # ファイル初期化, 設定読込, cron監視
-│   ├── dashboard/       # 状態スナップショットの集約, 閲覧用ページ
+│   ├── dashboard/       # 状態スナップショットとトークン使用量の集約, 閲覧用ページ（web/）
 │   ├── voice/           # ボイスチャンネルの参加, 聞き取り, 読み上げ
 │   └── observability/   # 構造化ログ, 秘匿情報マスク, 直近ログの保持
 ├── runtime/             # コンポジションルート, 外部との接点, エントリポイント, 開発者指示
@@ -62,29 +62,30 @@ src/
 
 ## モジュールの責務
 
-| モジュール       | 主な責務・所有する概念                                                                       | 公開インターフェース（ポート）                                                                                            | 主なアダプター                                                                       |
-| ---------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `discord`        | メッセージ正規化、スコープ判定、Discordツール                                                | イベント変換、ツールプロバイダ、Discord API呼び出し、Gateway購読                                                          | discord.js Gateway/REST                                                              |
-| `conversation`   | セッション状態、入力キュー、アイドル監視、記憶保存、記憶ファイルの変化の配布、モデル設定     | `accept`、`acceptFollowUp`、`remember`、`configure`、`endSession`、`typing`、`stopIntake`、`drain`                        | Discordコントローラー、履歴取得                                                      |
-| `agent`          | エージェントのセッション、再試行、圧縮、記録と記録からの再開、汎用ツール、認証と使用枠       | `open`・`restore`（セッションの `run`・`steer`・`abort`・`setModel`・`close`）、`listModels`、`status`、`ModelStreamPort` | pi-agent-core、pi-ai、pi-coding-agent、ファイル                                      |
-| `event`          | 共通イベント（`LunaEvent`）と入力メッセージへの変換、ワンショット実行                        | `execute`                                                                                                                 | なし（EventExecutorがセッションを開いて実行する）                                    |
-| `http`           | HTTPイベントの検証、受付、完了待ち応答                                                       | `submit`、`stopIntake`、`drain`                                                                                           | Hono、`http_respond` ツール                                                          |
-| `tool`           | ツールの定義、実行元（`ToolOrigin`）、ツール集合、待機                                       | `defineTool`、`createToolSet`（`bind`・`release`）、`OpenAgentSession`、`RestoreAgentSession`                             | 待機ツール                                                                           |
-| `automation`     | ハートビート、スケジュール、日次整理のイベント発火、checkの判定、記録の掃除                  | `startAutomation`、`stopIntake`、`drain`                                                                                  | タイマー、cronスケジューラ、ファイル監視、check子プロセス                            |
-| `task`           | タスク状態、作業エージェントの実行の続け方と再開、公開範囲、通知の届け先                     | `create`、`message`、`cancel`、`report`、`search`、`show`、`listFor`、`start`、`stopIntake`、`drain`                      | JSONファイルストア、`task_*` ツール                                                  |
-| `intent`         | 話題をきっかけにする予定の照合、発火回数とcooldown                                           | `match`                                                                                                                   | `intents.toml`、状態のJSONファイル                                                   |
-| `home-assistant` | HAのツール、WebSocketの接続、状態変化の絞り込みとcooldown、Assistの発話と応答待ち            | ツールプロバイダ、`StateChangeWatcher`（`start`・`stop`・`status`）、`AssistService`（`submit`・`stopIntake`）            | fetch（REST）、Node.js標準の `WebSocket`、`home-assistant.toml`、Honoのルート        |
-| `workspace`      | ディレクトリ初期化、設定ファイル（TOML）の読み書き・監視、ゴミ箱、skillの使用記録            | 初期化、プロンプト読み込み、スケジュール読み書き                                                                          | ファイルシステム、`smol-toml`、Zod                                                   |
-| `voice`          | ボイスチャンネルの参加・紐づけ・モード、聞き取りとターン確定、表の返事と割り込み、裏への依頼 | ツールプロバイダ、`VoiceChannelService`（`isBound`・`onBatchSettled`・`stop`）                                            | `@discordjs/voice`、`opusscript`、speech.cpp（WebSocket・HTTP）、pi-ai の `classify` |
-| `dashboard`      | 各モジュールの状態の集約、閲覧用ページ                                                       | `snapshot`                                                                                                                | Hono（`/`、`/api/snapshot`）                                                         |
-| `observability`  | 構造化ログ出力、ログレベル制御、秘匿情報のマスキング、直近ログの保持                         | ロガーポート、直近ログの一覧                                                                                              | 標準出力（pino、JSON Lines）、メモリ上のリングバッファ                               |
-| `runtime`        | オブジェクトグラフの構築、起動・終了ライフサイクルの配線                                     | プロセスエントリポイント（`citty` のサブコマンド `start`・`login`・`replay`）                                             | シグナルハンドラー                                                                   |
+| モジュール       | 主な責務・所有する概念                                                                       | 公開インターフェース（ポート）                                                                                            | 主なアダプター                                                                                    |
+| ---------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `discord`        | メッセージ正規化、スコープ判定、Discordツール                                                | イベント変換、ツールプロバイダ、Discord API呼び出し、Gateway購読                                                          | discord.js Gateway/REST                                                                           |
+| `conversation`   | セッション状態、入力キュー、アイドル監視、記憶保存、記憶ファイルの変化の配布、モデル設定     | `accept`、`acceptFollowUp`、`remember`、`configure`、`endSession`、`typing`、`stopIntake`、`drain`                        | Discordコントローラー、履歴取得                                                                   |
+| `agent`          | エージェントのセッション、再試行、圧縮、記録と記録からの再開、汎用ツール、認証と使用枠       | `open`・`restore`（セッションの `run`・`steer`・`abort`・`setModel`・`close`）、`listModels`、`status`、`ModelStreamPort` | pi-agent-core、pi-ai、pi-coding-agent、ファイル                                                   |
+| `event`          | 共通イベント（`LunaEvent`）と入力メッセージへの変換、ワンショット実行                        | `execute`                                                                                                                 | なし（EventExecutorがセッションを開いて実行する）                                                 |
+| `http`           | HTTPイベントの検証、受付、完了待ち応答                                                       | `submit`、`stopIntake`、`drain`                                                                                           | Hono、`http_respond` ツール                                                                       |
+| `tool`           | ツールの定義、実行元（`ToolOrigin`）、ツール集合、待機                                       | `defineTool`、`createToolSet`（`bind`・`release`）、`OpenAgentSession`、`RestoreAgentSession`                             | 待機ツール                                                                                        |
+| `automation`     | ハートビート、スケジュール、日次整理のイベント発火、checkの判定、記録の掃除                  | `startAutomation`、`stopIntake`、`drain`                                                                                  | タイマー、cronスケジューラ、ファイル監視、check子プロセス                                         |
+| `task`           | タスク状態、作業エージェントの実行の続け方と再開、公開範囲、通知の届け先                     | `create`、`message`、`cancel`、`report`、`search`、`show`、`listFor`、`start`、`stopIntake`、`drain`                      | JSONファイルストア、`task_*` ツール                                                               |
+| `intent`         | 話題をきっかけにする予定の照合、発火回数とcooldown                                           | `match`                                                                                                                   | `intents.toml`、状態のJSONファイル                                                                |
+| `home-assistant` | HAのツール、WebSocketの接続、状態変化の絞り込みとcooldown、Assistの発話と応答待ち            | ツールプロバイダ、`StateChangeWatcher`（`start`・`stop`・`status`）、`AssistService`（`submit`・`stopIntake`）            | fetch（REST）、Node.js標準の `WebSocket`、`home-assistant.toml`、Honoのルート                     |
+| `workspace`      | ディレクトリ初期化、設定ファイル（TOML）の読み書き・監視、ゴミ箱、skillの使用記録            | 初期化、プロンプト読み込み、スケジュール読み書き                                                                          | ファイルシステム、`smol-toml`、Zod                                                                |
+| `voice`          | ボイスチャンネルの参加・紐づけ・モード、聞き取りとターン確定、表の返事と割り込み、裏への依頼 | ツールプロバイダ、`VoiceChannelService`（`isBound`・`onBatchSettled`・`stop`）                                            | `@discordjs/voice`、`opusscript`、speech.cpp（WebSocket・HTTP）、pi-ai の `classify`              |
+| `dashboard`      | 各モジュールの状態とセッション別トークン記録の集約、閲覧用ページ                             | `snapshot`、`TokenUsagePort`（`dailyUsage`）                                                                              | Hono（`/`、`/assets/*`、`/api/snapshot`、`/api/usage`）、セッション記録のファイル、React のページ |
+| `observability`  | 構造化ログ出力、ログレベル制御、秘匿情報のマスキング、直近ログの保持                         | ロガーポート、直近ログの一覧                                                                                              | 標準出力（pino、JSON Lines）、メモリ上のリングバッファ                                            |
+| `runtime`        | オブジェクトグラフの構築、起動・終了ライフサイクルの配線                                     | プロセスエントリポイント（`citty` のサブコマンド `start`・`login`・`replay`）                                             | シグナルハンドラー                                                                                |
 
 ## 依存関係の方向
 
 - ドメイン層は同一モジュール内のアプリケーション層やアダプター層をインポートしない。
 - アプリケーション層はドメイン層とポート（インターフェース）のみに依存する。
 - アダプター層はポートを実装し、外部ライブラリやI/Oを扱う。
+- ダッシュボードのページ（`dashboard/web/`）はブラウザで動くため、同じモジュールのdomain層と `shared` にだけ依存する。サーバー側のレイヤーと `node:` の import は `pnpm run lint` がエラーにする。
 
 ```text
 discord      ──► event / tool
