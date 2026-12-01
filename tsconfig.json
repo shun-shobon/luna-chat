@@ -5,5 +5,7 @@
 		"moduleResolution": "bundler",
 		"verbatimModuleSyntax": true,
 		"exactOptionalPropertyTypes": false
-	}
+	},
+	// ダッシュボードのフロントエンドはブラウザ向けの設定（DOM・JSX）で別に検査する。
+	"exclude": ["node_modules", "src/modules/dashboard/web"]
 }

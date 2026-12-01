@@ -1,0 +1,15 @@
+{
+	"extends": ["@tsconfig/strictest/tsconfig.json"],
+	"compilerOptions": {
+		"target": "es2023",
+		"lib": ["es2023", "dom", "dom.iterable"],
+		"module": "preserve",
+		"moduleResolution": "bundler",
+		"jsx": "react-jsx",
+		"types": ["vite/client"],
+		"verbatimModuleSyntax": true,
+		"exactOptionalPropertyTypes": false,
+		"noEmit": true
+	},
+	"include": ["**/*"]
+}

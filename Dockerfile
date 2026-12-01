@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/pnpm/store,sharing=locked \
 
 COPY src ./src
 COPY templates ./templates
-COPY tsconfig.json tsdown.config.ts ./
+COPY tsconfig.json tsdown.config.ts vite.config.ts ./
 RUN pnpm run build
 RUN pnpm prune --prod
 
