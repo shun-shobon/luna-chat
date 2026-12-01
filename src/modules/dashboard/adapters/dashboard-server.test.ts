@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { HonoServerHandle } from "../../../shared/hono-server";
 import type { DashboardSnapshot } from "../application/dashboard-service";
+import type { UsageDay } from "../domain/token-usage";
 import { startDashboardServer } from "./dashboard-server";
 
 const servers: HonoServerHandle[] = [];
@@ -33,6 +34,34 @@ describe("dashboard server", () => {
 		expect(first.headers.get("cache-control")).toBe("no-store");
 		expect(await first.json()).toEqual(snapshot);
 		expect(await second.json()).toEqual({ ...snapshot, generatedAt });
+	});
+
+	it("日別の使用量をキャッシュさせずにJSONで返す", async () => {
+		const { url } = await start(
+			() => snapshot,
+			async () => usageDays,
+		);
+
+		const response = await fetch(`${url}/api/usage`);
+
+		expect(response.headers.get("cache-control")).toBe("no-store");
+		expect(await response.json()).toEqual(usageDays);
+	});
+
+	it("使用量の集計の例外は500にして記録する", async () => {
+		const failure = new Error("usage failed");
+		const { onError, url } = await start(
+			() => snapshot,
+			async () => {
+				throw failure;
+			},
+		);
+
+		const response = await fetch(`${url}/api/usage`);
+
+		expect(response.status).toBe(500);
+		expect(await response.json()).toEqual({ error: "internal_error" });
+		expect(onError).toHaveBeenCalledWith(failure);
 	});
 
 	it("スナップショット取得の例外は500にして記録し、未知のパスは404にする", async () => {
@@ -72,10 +101,23 @@ const snapshot: DashboardSnapshot = {
 	},
 };
 
-async function start(read: () => DashboardSnapshot) {
+const usageDays: readonly UsageDay[] = [
+	{
+		date: "2026-11-30",
+		groups: [
+			{ model: "p/m", kind: "conversation", input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
+		],
+	},
+];
+
+async function start(
+	read: () => DashboardSnapshot,
+	dailyUsage: () => Promise<readonly UsageDay[]> = async () => [],
+) {
 	const onError = vi.fn();
 	const server = await startDashboardServer({
 		dashboard: { snapshot: read },
+		usage: { dailyUsage },
 		hostname: "127.0.0.1",
 		port: 0,
 		onError,

@@ -24,6 +24,7 @@ import type { AutomationWorkspacePort } from "../modules/automation/ports/automa
 import { ConversationCoordinator } from "../modules/conversation/application/conversation-coordinator";
 import type { AcceptedConversationEvent } from "../modules/conversation/domain/conversation-session";
 import { startDashboardServer } from "../modules/dashboard/adapters/dashboard-server";
+import { SessionTokenUsage } from "../modules/dashboard/adapters/session-token-usage";
 import { DashboardService } from "../modules/dashboard/application/dashboard-service";
 import { DiscordActionAdapter } from "../modules/discord/adapters/discord-action-adapter";
 import {
@@ -649,6 +650,10 @@ export async function startLunaApplication(
 					tasks: () => taskService.snapshot(),
 				},
 				startedAt,
+			}),
+			usage: new SessionTokenUsage({
+				sessionsDir: resolve(workspace.lunaHomeDir, "sessions"),
+				now: () => new Date(),
 			}),
 			hostname: environment.dashboardHost,
 			port: environment.dashboardPort,
