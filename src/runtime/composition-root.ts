@@ -178,7 +178,11 @@ interface LunaApplication {
 }
 
 export async function startLunaApplication(
-	options: Readonly<{ startupSignal?: AbortSignal; templatesDir: string }>,
+	options: Readonly<{
+		startupSignal?: AbortSignal;
+		templatesDir: string;
+		dashboardAssetsDir: string;
+	}>,
 ): Promise<LunaApplication> {
 	options.startupSignal?.throwIfAborted();
 	const startedAt = new Date();
@@ -651,6 +655,7 @@ export async function startLunaApplication(
 				},
 				startedAt,
 			}),
+			assetsDir: options.dashboardAssetsDir,
 			usage: new SessionTokenUsage({
 				sessionsDir: resolve(workspace.lunaHomeDir, "sessions"),
 				now: () => new Date(),

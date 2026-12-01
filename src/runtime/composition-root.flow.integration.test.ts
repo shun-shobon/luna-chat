@@ -150,6 +150,8 @@ vi.mock("../modules/automation/adapters/cron-schedule-timer", () => ({
 }));
 
 const templatesDir = resolve(import.meta.dirname, "../../templates");
+// ダッシュボードのサーバーはモックするため、ページを読みに行かない。
+const dashboardAssetsDir = resolve(import.meta.dirname, "../../dist/dashboard");
 const temporaryDirectories: string[] = [];
 const originalEnvironment = { ...process.env };
 
@@ -180,7 +182,7 @@ describe("composition root flow", () => {
 			LUNA_HOME: fakes.lunaHome,
 		};
 
-		const application = await startLunaApplication({ templatesDir });
+		const application = await startLunaApplication({ templatesDir, dashboardAssetsDir });
 		const handle = faux.handle;
 		if (handle === undefined) throw new Error("faux provider was not created");
 		handle.setResponses([
