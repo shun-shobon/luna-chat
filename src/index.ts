@@ -40,6 +40,8 @@ const start = defineCommand({
 				startupSignal: startupAbortController.signal,
 				// src/index.ts と dist/index.mjs のどちらから起動しても同じ階層にある。
 				templatesDir: resolve(import.meta.dirname, "../templates"),
+				// フロントエンドは pnpm run build（開発時は pnpm run dev）が dist/dashboard に出力する。
+				dashboardAssetsDir: resolve(import.meta.dirname, "../dist/dashboard"),
 			});
 		} catch (error: unknown) {
 			if (startupAbortController.signal.aborted) return;

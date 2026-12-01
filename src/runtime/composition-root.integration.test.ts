@@ -108,6 +108,8 @@ vi.mock("../modules/automation/adapters/cron-schedule-timer", () => ({
 }));
 
 const templatesDir = resolve(import.meta.dirname, "../../templates");
+// ダッシュボードのサーバーはモックするため、ページを読みに行かない。
+const dashboardAssetsDir = resolve(import.meta.dirname, "../../dist/dashboard");
 const originalEnvironment = { ...process.env };
 
 afterEach(() => {
@@ -125,7 +127,7 @@ describe("composition root integration", () => {
 			LUNA_HOME: "/tmp/luna-test",
 		};
 		const createToolSet = vi.spyOn(toolSetModule, "createToolSet");
-		const application = await startLunaApplication({ templatesDir });
+		const application = await startLunaApplication({ templatesDir, dashboardAssetsDir });
 
 		expect(fakes.client.login).toHaveBeenCalledWith("discord-token");
 		expect(fakes.client.on).toHaveBeenCalledTimes(7);
@@ -174,7 +176,11 @@ describe("composition root integration", () => {
 			login.reject(new Error("Discord login aborted"));
 		});
 		const controller = new AbortController();
-		const starting = startLunaApplication({ startupSignal: controller.signal, templatesDir });
+		const starting = startLunaApplication({
+			startupSignal: controller.signal,
+			templatesDir,
+			dashboardAssetsDir,
+		});
 		await vi.waitFor(() => expect(fakes.client.login).toHaveBeenCalledOnce());
 
 		controller.abort();
@@ -209,7 +215,7 @@ describe("composition root integration", () => {
 				},
 			});
 
-			const application = await startLunaApplication({ templatesDir });
+			const application = await startLunaApplication({ templatesDir, dashboardAssetsDir });
 			await application.shutdown();
 
 			expect(pruneTranscripts).toHaveBeenCalledTimes(expectedCalls);
@@ -247,7 +253,7 @@ describe("composition root integration", () => {
 			},
 		});
 
-		await expect(startLunaApplication({ templatesDir })).rejects.toThrow(
+		await expect(startLunaApplication({ templatesDir, dashboardAssetsDir })).rejects.toThrow(
 			"models.worker.choices.standard: unknown model openai-codex/no-such-model",
 		);
 		expect(fakes.client.login).not.toHaveBeenCalled();

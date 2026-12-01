@@ -33,7 +33,8 @@
 ```sh
 mise install
 pnpm install --frozen-lockfile
-pnpm run dev   # ソースを監視して再起動する
+pnpm run dev       # ダッシュボードのフロントエンドを一度ビルドし、サーバーのソースを監視して再起動する
+pnpm run dev:web   # ダッシュボードのフロントエンドをViteの開発サーバーで動かす（/api は起動中のLunaへ中継する）
 ```
 
 ```sh

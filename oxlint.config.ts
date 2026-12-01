@@ -80,6 +80,32 @@ export default shun_shobon(
 									group: ["**/ports/**"],
 									message: "domain層からports層へ直接依存しないこと。",
 								},
+								{
+									group: ["**/web/**"],
+									message: "domain層からフロントエンドへ依存しないこと。",
+								},
+							],
+						},
+					],
+				},
+			},
+			{
+				// ダッシュボードのフロントエンドはブラウザで動き、サーバーとは domain 層の型とスキーマだけを共有する。
+				files: ["**/src/modules/dashboard/web/**/*.{ts,tsx}"],
+				rules: {
+					"no-restricted-imports": [
+						"error",
+						{
+							patterns: [
+								{
+									group: ["**/adapters/**", "**/application/**", "**/ports/**"],
+									message:
+										"フロントエンドからサーバー側のレイヤーへ依存しないこと。共有できるのはdomain層だけ。",
+								},
+								{
+									regex: "^node:",
+									message: "フロントエンドはブラウザで動くため、Node.jsのAPIを使わないこと。",
+								},
 							],
 						},
 					],

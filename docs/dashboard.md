@@ -1,10 +1,21 @@
 # ダッシュボード
 
-Lunaの現在の状態と直近の出来事を示す、閲覧専用のWebページを定める。認証がないことの影響は [SPEC.md](./SPEC.md) の信頼境界の節にある。
+Lunaの現在の状態、直近の出来事、日別のトークン使用量を示す、閲覧専用のWebページを定める。認証がないことの影響は [SPEC.md](./SPEC.md) の信頼境界の節にある。
 
 ## エンドポイント
 
-Lunaは起動中常に、HTTP APIとは別のポートでダッシュボードを提供する。`GET /` はHTMLページ、`GET /api/snapshot` は現在の状態のJSONを返し、どちらもキャッシュさせない（`cache-control: no-store`）。ページは3秒ごとにスナップショットを取得して表示を更新する。それ以外のパスは `404`、スナップショット取得中の予期しない例外は `500 {"error":"internal_error"}` を返す。
+Lunaは起動中常に、HTTP APIとは別のポートでダッシュボードを提供する。
+
+| パス                | 応答                                                                                                      |
+| ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `GET /`             | ページのHTML。キャッシュさせない（`cache-control: no-store`）                                             |
+| `GET /assets/*`     | ページのスクリプトとスタイル。ファイル名に内容のハッシュが付くため、`public, max-age=31536000, immutable` |
+| `GET /api/snapshot` | 現在の状態のJSON（[スナップショット](#スナップショット)）。キャッシュさせない                             |
+| `GET /api/usage`    | 日別のトークン使用量のJSON（[日別トークン使用量](#日別トークン使用量)）。キャッシュさせない               |
+
+それ以外のパスと存在しないアセットは `404`、APIでの予期しない例外は `500 {"error":"internal_error"}` を返す。ページがビルドされていない（`dist/dashboard/index.html` がない）場合は、Lunaの起動を失敗させる。
+
+ページは3秒ごとにスナップショットを、初回と以後60秒ごとに使用量を取得する。タブが非表示の間は取得を止め、表示に戻ると取得し直す。取得は10秒で打ち切る。取得に失敗した間は直前の表示を残し、ヘッダーに失敗とその表示がどれだけ古いかを示す。
 
 ## スナップショット
 
@@ -22,18 +33,50 @@ Lunaは起動中常に、HTTP APIとは別のポートでダッシュボード�
 | `minecraft`     | `[minecraft]` を設定していなければ `null`。設定していれば、プレイ中のタスクID、接続状態、ワールド名、今の目標、直近の行動と結果（最大20件）、直近の出来事（最大20件）、直近の判断の待ち時間（[minecraft.md](./minecraft.md)）                                      |
 | `activity`      | 直近の出来事（info以上のログ）最大500件。`LOG_LEVEL` に関係なく本文（payload）を含み、詳細と本文はそれぞれ4000文字で切り詰める                                                                                                                                     |
 
+ページは直近の出来事のうち、絞り込み（レベル、文字列、会話セッション）に合う新しい200件を表示する。
+
+## 日別トークン使用量
+
+`GET /api/usage` は今日を含む直近30日分を古い順に返す。各要素は保存先のローカル日付 `date` と、モデル・セッション種類の組ごとの `groups` を持つ。各組には `model`、`kind` と4種のトークン数（`input`、`output`、`cacheRead`、`cacheWrite`）がある。記録のない日には空の配列を返す。日付をまたいだ応答もセッション開始日の使用量に含める。
+
+対象は `LUNA_HOME/sessions/YYYY-MM-DD/*.jsonl` の改行まで書き終わった行。セッション種類は `session_open.kind`、モデルは応答の提供元とモデル名（`provider/model`）を使う。応答にモデル名がなければ直前の `model_change.model` または開始時の `session_open.model` を使う。特定できない項目は `null`（画面では「不明」）とする。`type=message` かつ `message.role=assistant` の行からPI形式の `message.usage` だけを数える。4項目のいずれかが非数値、負数、非有限値ならその行を除く。プロバイダーの生レスポンス、プロンプト、本文は集計結果に含めない。
+
+ページはモデル・セッション種類で絞り込むと、期間合計、日別の積み上げ棒グラフ、日別の内訳表が連動する。再取得で選んでいた値が期間から消えた場合、その絞り込みは「すべて」に戻す。縦軸は万・億などの単位で目盛りを表示し、カーソル位置の値、期間合計、日別表は整数で表示する。
+
 ## 内部設計
 
 ```text
 ConversationCoordinator.snapshot ─┐
 EventExecutor.snapshot ───────────┤
 TaskService.snapshot ─────────────┤
-AutomationService.snapshot ───────┼─► DashboardService.snapshot ─► GET /api/snapshot ─► ページ（3秒ごとに取得）
-AgentRuntimePort.status ──────────┤
-StateChangeWatcher.status ────────┤
-RecentLogBuffer.list ─────────────┘
+AutomationService.snapshot ───────┼─► DashboardService.snapshot ─► GET /api/snapshot ─┐
+AgentRuntimePort.status ──────────┤                                                    ├─► ページ（React）
+StateChangeWatcher.status ────────┤                                                    │
+RecentLogBuffer.list ─────────────┘                                                    │
+LUNA_HOME/sessions ─► SessionTokenUsage（TokenUsagePort）─► GET /api/usage ────────────┘
 ```
 
 - 各モジュールはアプリケーション層に読み取り専用の `snapshot`（エージェントのアダプターは `status`）を持ち、状態の型はdomain/ports層に置く。`DashboardSourcePort` はそれらを呼ぶ関数の集まりで、コンポジションルートが配線する。状態の変更通知の仕組みは持たず、取得のたびにメモリ上の状態を読む。
 - 直近の出来事は、標準出力のロガーと同じ呼び出しを受ける `RecentLogBuffer` が保持する。標準出力と違い `LOG_LEVEL` に関係なくinfo以上を本文付きで残すため、ログレベルを上げずに会話の中身を追える。秘匿フィールドのマスクは標準出力と同じ直列化を使う。
-- ページは外部ライブラリを使わない単一のHTML文字列で、表示する文字列はすべて `textContent` で入れる。Discordの本文をHTMLとして解釈しないため。
+
+### ページ
+
+ページは `src/modules/dashboard/web/` にあるReactのアプリで、Viteが `dist/dashboard/` にビルドする（`pnpm run build` がサーバーの後に実行する）。ダッシュボードのサーバーは起動時に `dist/dashboard/index.html` を読み、`/assets/*` を同じディレクトリから配信する。`src/index.ts` と `dist/index.mjs` はどちらもリポジトリ直下の1つ下にあるため、どちらから起動しても `../dist/dashboard` で同じディレクトリを指す。
+
+- APIの応答はページにとって外部入力なので、`domain/snapshot-response.ts` と `domain/token-usage.ts` のZodスキーマで検証してから表示する。スキーマは、ページが読む項目だけを定める。サーバーは応答の型がこのスキーマを満たすことを型検査で確かめるため、状態の型を変えてページと食い違えば `pnpm run typecheck` が失敗する。
+- フロントエンドが依存できるのはダッシュボードのdomain層と `shared` の汎用関数だけで、サーバー側のレイヤーと `node:` の import は `pnpm run lint` がエラーにする。
+- Discordの本文などはReactの通常のテキストとして描画し、HTMLとして解釈しない。
+- サーバー状態の取得と一定間隔での再取得はTanStack Query、グラフはTanStack Charts（`@tanstack/charts/react`）で描く。グラフのライブラリは別のファイルに分け、状態のパネルより後に読み込む。
+- 経過時間と残り時間の表示は、ページ全体で共有する1秒ごとの時計で進める。
+
+### 使用量の集計
+
+- 初回の集計はAPIリクエストで開始し、同時リクエストは進行中の集計を共有する。完了から60秒間、同じ日付の結果を再利用する。
+- 再集計では30日分のファイルを列挙し直す。ファイルごとに前回の属性（デバイス・inode・サイズ・更新時刻・変更時刻）と読み取り位置、集計値を持つ。属性が変わらなければ読まずに前回の集計値を使い、同じ実体が大きくなれば前回の読み取り位置（最後の改行の次）から読む。切り詰め、同じサイズでの書き換え、別ファイルへの入れ替えは先頭から読み直す。キャッシュに残すのは対象期間内に現存するファイルの分だけである。
+- 不正なJSONの行は飛ばす。消えたファイルや存在しない日付は空として扱う。その他の読み取りエラーはAPIのエラーとし、部分的な集計を成功として返さず、前回の読み取り位置と集計値を残したまま次の取得で読み直す。
+
+### 開発時の動かし方
+
+`pnpm run dev` はフロントエンドを1度ビルドしてから、サーバーのソースを監視して再起動する。ページは `http://127.0.0.1:3001/`（`LUNA_DASHBOARD_PORT`）で開ける。
+
+ページを編集しながら確認するときは、`pnpm run dev` を起動したまま別の端末で `pnpm run dev:web` を実行し、Viteの開発サーバー（既定で `http://localhost:5173/`）を開く。Viteは `/api` を `LUNA_DASHBOARD_PORT`（未設定なら3001）で待ち受けるLunaへ中継し、ページの変更はその場で反映される。

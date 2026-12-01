@@ -1,0 +1,107 @@
+import { z } from "zod";
+
+import { tokenCountsSchema, UsageGroupTally } from "../domain/token-usage";
+import type { UsageGroup } from "../domain/token-usage";
+
+const modelSelectionSchema = z.object({
+	provider: z.string(),
+	model: z.string().min(1),
+});
+
+// セッション記録の行のうち、使用量の集計に使う3種類だけを読む。それ以外の行は検証に失敗させて飛ばす。
+const transcriptEntrySchema = z.discriminatedUnion("type", [
+	z.object({
+		type: z.literal("session_open"),
+		kind: z.string().min(1),
+		model: modelSelectionSchema,
+	}),
+	z.object({
+		type: z.literal("model_change"),
+		model: modelSelectionSchema,
+	}),
+	z.object({
+		type: z.literal("message"),
+		message: z.object({
+			role: z.literal("assistant"),
+			provider: z.string().optional(),
+			model: z.string().min(1).optional(),
+			// PI形式の usage だけを数え、プロバイダーの生レスポンスにある使用量は見ない。
+			usage: tokenCountsSchema,
+		}),
+	}),
+]);
+
+type ModelName = Readonly<{ provider?: string | undefined; model?: string | undefined }>;
+
+function formatModelName(selection: ModelName): string | null {
+	if (selection.model === undefined) {
+		return null;
+	}
+
+	if (selection.provider === undefined) {
+		return selection.model;
+	}
+
+	return `${selection.provider}/${selection.model}`;
+}
+
+function parseJsonLine(line: string): unknown {
+	try {
+		return JSON.parse(line);
+	} catch {
+		// 書きかけや壊れた行は集計から除き、残りの行は読み続ける。
+		return undefined;
+	}
+}
+
+// 1つのセッション記録ファイルを先頭から読んだ結果。追記分を足すときは clone してから読む。
+export class TranscriptUsage {
+	#kind: string | null = null;
+	#currentModel: string | null = null;
+	readonly #tally: UsageGroupTally;
+
+	constructor(tally = new UsageGroupTally()) {
+		this.#tally = tally;
+	}
+
+	readLine(line: string): void {
+		const entry = transcriptEntrySchema.safeParse(parseJsonLine(line));
+		if (!entry.success) {
+			return;
+		}
+
+		switch (entry.data.type) {
+			case "session_open": {
+				this.#kind = entry.data.kind;
+				this.#currentModel = formatModelName(entry.data.model);
+				return;
+			}
+			case "model_change": {
+				this.#currentModel = formatModelName(entry.data.model);
+				return;
+			}
+			case "message": {
+				const { message } = entry.data;
+				// 応答にモデル名があればそれを、なければ直前に選ばれていたモデルを使う。
+				const model = formatModelName(message) ?? this.#currentModel;
+				this.#tally.add({ model, kind: this.#kind, ...message.usage });
+				return;
+			}
+			default: {
+				const unexpected: never = entry.data;
+				throw new Error(`Unexpected transcript entry: ${JSON.stringify(unexpected)}.`);
+			}
+		}
+	}
+
+	groups(): UsageGroup[] {
+		return this.#tally.groups();
+	}
+
+	clone(): TranscriptUsage {
+		const copy = new TranscriptUsage(this.#tally.clone());
+		copy.#kind = this.#kind;
+		copy.#currentModel = this.#currentModel;
+		return copy;
+	}
+}
