@@ -1,0 +1,61 @@
+/* 状態を表すバッジ。色は status-labels.ts の Tone と対応する。 */
+
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 1px 9px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.badge::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.tone-ok {
+	color: var(--ok);
+	background: var(--ok-soft);
+}
+
+.tone-busy {
+	color: var(--busy);
+	background: var(--busy-soft);
+}
+
+.tone-wait {
+	color: var(--wait);
+	background: var(--wait-soft);
+}
+
+.tone-bad {
+	color: var(--bad);
+	background: var(--bad-soft);
+}
+
+.tone-idle {
+	color: var(--idle);
+	background: var(--idle-soft);
+}
+
+.badge.pulse::before {
+	animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+	50% {
+		opacity: 0.25;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.badge.pulse::before {
+		animation: none;
+	}
+}
