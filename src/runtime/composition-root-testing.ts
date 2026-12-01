@@ -12,6 +12,8 @@ import { startLunaApplication } from "./composition-root";
 import type { RuntimeAdapters } from "./runtime-adapters";
 
 const templatesDir = resolve(import.meta.dirname, "../../templates");
+// ダッシュボードのサーバーは差し替えるため、ページを読みに行かない。
+const dashboardAssetsDir = resolve(import.meta.dirname, "../../dist/dashboard");
 
 // 一時ディレクトリの LUNA_HOME と、プロセスの外へ出ない接点で、アプリケーション全体を組み立てる。
 export async function createApplicationHarness(
@@ -78,6 +80,7 @@ export async function createApplicationHarness(
 			await startLunaApplication({
 				adapters,
 				templatesDir,
+				dashboardAssetsDir,
 				...(startupSignal === undefined ? {} : { startupSignal }),
 			}),
 	};

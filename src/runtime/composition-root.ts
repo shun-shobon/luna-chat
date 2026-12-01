@@ -155,6 +155,7 @@ export async function startLunaApplication(
 		adapters: RuntimeAdapters;
 		startupSignal?: AbortSignal;
 		templatesDir: string;
+		dashboardAssetsDir: string;
 	}>,
 ): Promise<LunaApplication> {
 	const { adapters } = options;
@@ -557,6 +558,7 @@ export async function startLunaApplication(
 				},
 				startedAt,
 			}),
+			assetsDir: options.dashboardAssetsDir,
 			usage: new SessionTokenUsage({
 				sessionsDir: resolve(workspace.lunaHomeDir, "sessions"),
 				now: () => new Date(),
