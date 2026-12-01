@@ -1,0 +1,30 @@
+// 直近の出来事に出すログの名前。ここにないイベント名はそのまま見せる。
+const LOG_EVENT_LABELS: Readonly<Record<string, string>> = {
+	"application.started": "起動完了",
+	"application.shutdown_started": "終了開始",
+	"application.shutdown_completed": "終了完了",
+	"conversation.message_accepted": "メッセージ受信",
+	"conversation.session_opened": "会話セッションを開始",
+	"conversation.run_started": "会話の実行開始",
+	"conversation.run_finished": "会話の実行完了",
+	"conversation.session_closed": "会話セッション終了",
+	"conversation.operation_failed": "会話の処理に失敗",
+	"event.execution_started": "イベント実行開始",
+	"event.execution_completed": "イベント実行完了",
+	"event.execution_failed": "イベント実行に失敗",
+	"task.run_failed": "タスク実行に失敗",
+	"task.delivery_failed": "タスク報告の配送に失敗",
+	"task.delivery_rejected": "タスク報告の配送を拒否",
+	"tool.succeeded": "ツール実行",
+	"tool.failed": "ツール失敗",
+	"automation.schedule.check_skipped": "スケジュールのcheckで見送り",
+	"automation.schedule.check_failed": "スケジュールのcheck失敗",
+	"home_assistant.ws.connected": "Home Assistantに接続",
+	"home_assistant.ws.disconnected": "Home Assistantから切断",
+	"home_assistant.ws.auth_failed": "Home Assistantの認証に失敗",
+	"home_assistant.state_change_triggered": "Home Assistantの状態変化",
+};
+
+export function logEventLabel(event: string): string {
+	return LOG_EVENT_LABELS[event] ?? event;
+}

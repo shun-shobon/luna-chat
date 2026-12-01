@@ -1,0 +1,150 @@
+/* ページの骨組み: 見出し、要約の数字、パネルの並び。 */
+
+.page {
+	max-width: 1280px;
+	margin: 0 auto;
+	padding: 20px 16px 48px;
+}
+
+.page-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 14px;
+	margin-bottom: 14px;
+}
+
+.page-header h1 {
+	margin: 0;
+	font-size: 20px;
+	letter-spacing: 0.02em;
+}
+
+.page-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-left: auto;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.headline {
+	margin-bottom: 14px;
+	padding: 14px 16px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--surface);
+	font-size: 15px;
+}
+
+.kpis {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 10px;
+	margin-bottom: 14px;
+}
+
+.kpi {
+	padding: 10px 14px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--surface);
+}
+
+.kpi-label,
+.kpi-sub {
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.kpi-value {
+	font-size: 22px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+	gap: 14px;
+}
+
+.wide {
+	grid-column: 1 / -1;
+}
+
+.panel {
+	min-width: 0;
+	padding: 12px 14px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--surface);
+}
+
+.panel > h2 {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 10px;
+	font-size: 14px;
+}
+
+.panel > h2 .count {
+	color: var(--muted);
+	font-weight: 400;
+}
+
+.list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-left: auto;
+	font-weight: 400;
+}
+
+.toolbar select,
+.toolbar input,
+.usage-filters select {
+	padding: 4px 8px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--surface-2);
+	color: var(--text);
+	font: inherit;
+	font-size: 12px;
+}
+
+.toolbar input {
+	width: 200px;
+	max-width: 100%;
+}
+
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 1px 4px 1px 10px;
+	border-radius: 999px;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-size: 12px;
+}
+
+.chip button {
+	padding: 0 4px;
+	border: 0;
+	background: none;
+	color: inherit;
+	cursor: pointer;
+	font-size: 14px;
+	line-height: 1;
+}
