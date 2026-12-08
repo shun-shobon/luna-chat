@@ -83,14 +83,14 @@ type BackgroundExit = {
      ├─ セッションを開く: OpenAgentSession(origin, model?)
      │     ├─ システムプロンプト = 種類ごとの開発者指示 + skill一覧 + LUNA.md + MEMORY.md（作業エージェントは後ろ2つを除く）
      │     ├─ モデル = 渡されたモデル、なければ種類ごとの設定（作業エージェントは設定を持たず、タスクに保存したモデルを必ず渡す）
-     │     └─ ツール = ToolSet.bind({ ownerId, origin }) + 汎用ツール
+     │     └─ ツール = tools.bind(プロファイル, { ownerId, origin }).current() + 汎用ツール
      │
      ├─ run([種類付きメッセージ…])
      │     ├─ モデルがツールを呼ぶ → その場で実行して結果を返す（同じ応答の呼び出しは並行）
      │     ├─ 実行中の入力は steer で次のリクエストの前に入る
      │     └─ 一時的な失敗は同じセッションの続きから再実行（アダプター内）
      │
-     ├─ ToolSet.release(ownerId)  # タイピングと待機の解放
+     ├─ tools.release(ownerId)  # タイピングと待機の解放
      │
      ├─ waitForActivity("any")  # 続いている作業が残っていれば、通知が届くまで待って同じセッションで続ける
      │
@@ -98,10 +98,13 @@ type BackgroundExit = {
 ```
 
 - 実行元（`ToolOrigin`: 会話セッション、イベント、タスク）と `ownerId` はセッションを開くときにツールへ束ねる。`task_create` や `task_report` は、エージェントの入力ではなくこの実行元で依頼元・報告元を決める。
-- `defineTool` はzodの入力スキーマで1回だけ検証し、パラメータのJSON Schemaは `z.toJSONSchema` で作る。ツール名は集合の中で一意でなければならない。
+- `defineTool` はzodの入力スキーマで1回だけ検証し、パラメータのJSON Schemaは `z.toJSONSchema` で作る。
+- ツールはプラグインがプロファイル（`conversation`・`event`・`worker`・`worker:<選択肢の名前>`）を付けて登録所（`tools` サービス）へ登録する。`worker:<名前>` のセッションは `worker` と `worker:<名前>` の登録を受け取る。同じセッションに届く登録の中でツール名が重なれば、その登録を失敗にする。
+- セッションへ渡す一覧は名前の昇順（コードポイント順）に並べる。登録の順やプラグインの読み込み順に左右されず、同じ構成なら同じ一覧になる。
+- プラグインを外すと、そのプラグインが登録したツールが消える。外す時は、そのツールの実行中の呼び出しを中断して終わるのを待つ。消えた後に古い一覧から呼ばれたら、実行せずに `Tool <name> is no longer available.` を失敗の結果として返す。
 - ツールの失敗（検証エラー・例外）は `isError` の結果としてエージェントへ返し、実行は止めない。成功と失敗は `tool.succeeded`・`tool.failed` としてログに残す。
 - 汎用ツール（シェル、`read`/`edit`/`write`、`view_image`、`web_run`、`image_gen`）は、エージェントのアダプターが `spec.harnessTools` に応じて作る。
-- 一時ディレクトリのパスは、システムプロンプトを組み立てる `session-factory` ではなくアダプターが書き足す。セッションIDがアダプターの中で決まるため。
+- 一時ディレクトリのパスは、システムプロンプトを組み立てるセッションの開き方（`src/kernel/session-opener.ts`）ではなくアダプターが書き足す。セッションIDがアダプターの中で決まるため。
 - skillの使用記録は `read` と `exec_command` を包んで取る。記録の失敗はログに残してツールの実行は止めない。
 
 ### 続いている作業（バックグラウンド実行とツールの作業）
@@ -119,7 +122,7 @@ exec_command(run_in_background) ─► シェルツールのバックグラウ�
 - `AgentSession` は `hasActivity()`・`waitForActivity(filter)`・`stopActivities()` を持つ。`waitForActivity("any")` は通知があれば `notice`（急ぎを含めば `urgent`）、通知なしにすべて止まった（または初めから何もない）なら `none` で解決する。`waitForActivity("urgent")` は急ぎの通知でだけ解け、急ぎでない通知は保留したまま待つ。届いた通知は次の `run` の入力の前に入るため、持ち主は `run([])` で続けられる。
 - `stopActivities()` は、まだ `run` に入れていない通知も捨てる。記憶保存やシャットダウンの直前に届いた通知を、`session_end` の実行に混ぜないため。
 - 実行中かどうかの判定はアダプターが持つ。`run` の完了から持ち主の継続までの間に届いた通知を、持ち主ではなくアダプターが `pending` に積むため、取りこぼしが起きない。
-- ツールはセッションより先に作られるため、tool モジュールの作業の表（`createActivityTable`）をセッションファクトリが開くたびに作り、`ToolSet.bind` と `AgentSessionSpec.activities` の両方に渡す。セッションは開いた時に表へつなぎ、つなぐ前の通知は表が溜めておく。ツールは `begin(stop)` で作業を始め、返るハンドルの `notify`（`urgent` と `replaceKey` を付ける）と `end` を使う。`stop` はセッションが作業を止める時（`stopActivities`、閉じる時）に呼ばれ、止めた後の通知は捨てる。
+- ツールはセッションより先に作られるため、tool モジュールの作業の表（`createActivityTable`）をセッションを開くたびに作り、`tools.bind` と `AgentSessionSpec.activities` の両方に渡す。セッションは開いた時に表へつなぎ、つなぐ前の通知は表が溜めておく。ツールは `begin(stop)` で作業を始め、返るハンドルの `notify`（`urgent` と `replaceKey` を付ける）と `end` を使う。`stop` はセッションが作業を止める時（`stopActivities`、閉じる時）に呼ばれ、止めた後の通知は捨てる。
 - シェルのバックグラウンド実行の通知（`background_exit`）は、急ぎでなく `replaceKey` を持たない通知として同じ経路に入る。プロセスの出力は Node のパイプを通さずログファイルへ直接書かせる。長時間動くプロセスの出力をメモリに溜めないため。
 - 持ち主ごとの続け方: 会話アクターは `IDLE` で待つ（[ARCHITECTURE.md](./ARCHITECTURE.md) の会話セッションの状態遷移）。EventExecutor は実行のたびに `waitForActivity("any")` を待ち、`none` でなければ `run([task_board])` を続ける。TaskService は終了報告がなければ、`waitForActivity("any")` とメッセージの到着を待つ。
 - シャットダウンでは EventExecutor の `stopActivities()` が実行中のすべてのセッションの `stopActivities()` を呼び、以後の待ちをしない。会話は記憶保存の前、タスクは中断で止める。
