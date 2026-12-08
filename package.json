@@ -22,6 +22,7 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
+		"@deepseek-ai/cordis": "4.1.0",
 		"@discordjs/voice": "0.19.2",
 		"@earendil-works/pi-agent-core": "1.5.2",
 		"@earendil-works/pi-ai": "1.5.2",
