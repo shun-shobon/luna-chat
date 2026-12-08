@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import { createActivityTable } from "../../tool/application/activity-table";
-import { createToolSet } from "../../tool/application/tool-set";
+import { bindTools } from "../../tool/testing/bind-tools";
 import { createAssistToolProvider } from "./assist-tool-provider";
 
 const REQUEST_ID = "4f9d2c3a-1b2e-4c5d-8e9f-0a1b2c3d4e5f";
@@ -60,10 +59,7 @@ function createHarness(
 	) => void = () => {},
 ) {
 	const respond = vi.fn(implementation);
-	const [tool] = createToolSet(
-		[createAssistToolProvider({ respond })],
-		createRecordingLogger(),
-	).bind({
+	const [tool] = bindTools([createAssistToolProvider({ respond })], {
 		ownerId: "owner-1",
 		origin: { kind: "event", eventId: "e", eventType: "t" },
 		activities: createActivityTable(),

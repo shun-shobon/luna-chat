@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import { createActivityTable } from "../../tool/application/activity-table";
-import { createToolSet } from "../../tool/application/tool-set";
+import { bindTools } from "../../tool/testing/bind-tools";
 import type { MinecraftPlayService } from "../application/minecraft-play-service";
 import { createMinecraftToolProvider } from "./minecraft-tool-provider";
 
@@ -17,7 +16,7 @@ function bind() {
 			position: input.position ?? { x: 0, y: 64, z: 0 },
 		})),
 	};
-	const tools = createToolSet([createMinecraftToolProvider(play)], createRecordingLogger()).bind({
+	const tools = bindTools([createMinecraftToolProvider(play)], {
 		ownerId: "owner-1",
 		origin: { kind: "task", taskId: "task-1", worker: "minecraft" },
 		activities: createActivityTable(),

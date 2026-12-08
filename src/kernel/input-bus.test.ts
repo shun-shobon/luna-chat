@@ -58,6 +58,25 @@ describe("InputBus", () => {
 		expect(disposed).toBe(true);
 	});
 
+	it("アプリ全体の終了では受付停止の段で入力源を止め、後の dispose では止め直さない", async () => {
+		const { root } = await createContext();
+		const stop = vi.fn(async () => undefined);
+		const fiber = await root.plugin({
+			name: "sample-input",
+			inject: ["inputs"],
+			apply: (ctx: Context) => {
+				ctx.inputs.source("sample", () => stop);
+			},
+		});
+
+		await root.lifecycle.shutdown({ drain: true });
+		const afterShutdown = root.inputs.sources();
+		await fiber.dispose();
+
+		expect(stop).toHaveBeenCalledTimes(1);
+		expect(afterShutdown).toEqual([]);
+	});
+
 	it("同じ名前の入力源は始めずに失敗する", async () => {
 		const { root } = await createContext();
 		root.inputs.source("sample", () => () => undefined);
@@ -87,7 +106,7 @@ async function createContext(): Promise<Readonly<{ root: Context; sink: InputSin
 	const sink: InputSink = {
 		accept: () => true,
 		acceptFollowUp: () => undefined,
-		execute: async () => undefined,
+		execute: async () => ({ status: "completed" }),
 	};
 	await root.plugin(InputBus, sink);
 	return { root, sink };

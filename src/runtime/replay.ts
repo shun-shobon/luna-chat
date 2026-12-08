@@ -5,6 +5,14 @@ import { join, resolve } from "node:path";
 import type { Models } from "@earendil-works/pi-ai/models";
 import { z } from "zod";
 
+import {
+	createAgentModels,
+	createChatGptBackend,
+	createReplayHarnessTools,
+	workerCatalogOf,
+} from "../kernel/agent-runtime";
+import { createLunaContext } from "../kernel/context";
+import { buildSystemPrompt } from "../kernel/session-opener";
 import type { ChatGptBackend } from "../modules/agent/adapters/outbound/pi/chatgpt-backend";
 import { PiAgentRuntime } from "../modules/agent/adapters/outbound/pi/pi-agent-runtime";
 import type {
@@ -13,26 +21,22 @@ import type {
 	ModelSelection,
 } from "../modules/agent/ports/outbound/agent-session-port";
 import { createDiscordToolProvider } from "../modules/discord/adapters/discord-tool-provider";
+import { discordInstructionsPlugin } from "../modules/discord/discord-plugin";
 import { createAssistToolProvider } from "../modules/home-assistant/adapters/assist-tool-provider";
+import { assistInstructionsPlugin } from "../modules/home-assistant/assist-plugin";
 import { createHttpResponseToolProvider } from "../modules/http/adapters/http-response-tool-provider";
 import { HttpResponseRegistry } from "../modules/http/application/http-response-registry";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
 import { createTaskBoardToolProvider } from "../modules/task/adapters/task-tool-provider";
 import type { WorkerCatalog } from "../modules/task/domain/task";
+import { taskInstructionsPlugin } from "../modules/task/task-plugin";
 import { createActivityTable } from "../modules/tool/application/activity-table";
-import { createToolSet } from "../modules/tool/application/tool-set";
+import type { ToolProvider } from "../modules/tool/ports/tool-provider";
 import { readWorkspaceConfig } from "../modules/workspace/adapters/config-toml";
 import { resolveLunaHome } from "../modules/workspace/adapters/initialize-workspace";
 import { readWorkspaceSkillsPrompt } from "../modules/workspace/adapters/workspace-skills";
 import { readWorkspaceBaseInstructions } from "../modules/workspace/application/workspace-instructions";
-import {
-	createAgentModels,
-	createChatGptBackend,
-	createReplayHarnessTools,
-	workerCatalogOf,
-} from "./agent-runtime";
-import { buildSystemPrompt } from "./session-factory";
-import { SESSION_DEVELOPER_INSTRUCTIONS } from "./session-instructions";
+import { coreInstructionsPlugin } from "./core-instructions-plugin";
 
 // 1場面で記録するツール呼び出しの上限。止まらない探索で使用枠を使い切らないよう、超えたら打ち切る。
 const MAX_CALLS_PER_SCENE = 12;
@@ -65,6 +69,11 @@ export type ReplayResult = Readonly<{
 }>;
 
 const silentLogger: LoggerPort = { child: () => silentLogger, info() {}, warn() {}, error() {} };
+const SILENT_LOG = {
+	level: "error",
+	now: () => new Date(),
+	destination: { write: () => undefined },
+} as const;
 const REPLAY_ORIGIN = { kind: "event", eventId: "replay", eventType: "replay" } as const;
 const REPLAY_SCOPE = { kind: "guild_channel", guildId: "0", channelId: "0" } as const;
 
@@ -100,7 +109,10 @@ export async function runReplay(input: {
 		logger: silentLogger,
 		now: () => new Date(),
 	});
-	const toolSet = createRecordingToolSet(record, input.workers);
+	const context = await createLunaContext({ log: SILENT_LOG });
+	for (const provider of createRecordingToolProviders(record, input.workers)) {
+		context.tools.register(provider, { profiles: ["conversation"] });
+	}
 
 	const results: ReplayResult[] = [];
 	for (const scene of input.scenes) {
@@ -108,7 +120,9 @@ export async function runReplay(input: {
 			calls = [];
 			// 表は開いたセッション1つにしかつなげないため、場面ごとに作り直す。
 			const activities = createActivityTable();
-			const tools = toolSet.bind({ ownerId: "replay", origin: REPLAY_ORIGIN, activities });
+			const { tools } = context.tools
+				.bind("conversation", { ownerId: "replay", origin: REPLAY_ORIGIN, activities })
+				.current();
 			session = runtime.open({
 				kind: "conversation",
 				label: `replay:${scene.id}:${variant.name}`,
@@ -196,13 +210,14 @@ export async function runReplayCommand(
 	const config = await readWorkspaceConfig(resolve(lunaHomeDir, "config.toml"));
 	const scenes = replayScenesSchema.parse(JSON.parse(await readFile(options.scenesPath, "utf8")));
 	const skills = readWorkspaceSkillsPrompt(workspaceDir);
+	const developerInstructions = await conversationDeveloperInstructions();
 	const variants = await Promise.all(
 		options.variants.map(async (variant) => {
 			const instructions = await readWorkspaceBaseInstructions(resolve(variant.dir));
 			return {
 				name: variant.name,
 				systemPrompt: buildSystemPrompt({
-					developerInstructions: SESSION_DEVELOPER_INSTRUCTIONS.conversation,
+					developerInstructions,
 					skills,
 					luna: instructions.luna,
 					memory: instructions.memory,
@@ -244,10 +259,20 @@ export async function runReplayCommand(
 	}
 }
 
-function createRecordingToolSet(
+// 本番と同じ指示の断片を登録して、会話の開発者指示を得る。Home Assistant と音声は再生しないので含めない。
+async function conversationDeveloperInstructions(): Promise<readonly string[]> {
+	const context = await createLunaContext({ log: SILENT_LOG });
+	await context.plugin(coreInstructionsPlugin);
+	await context.plugin(discordInstructionsPlugin);
+	await context.plugin(taskInstructionsPlugin);
+	await context.plugin(assistInstructionsPlugin);
+	return context.prompt.developerInstructions("conversation");
+}
+
+function createRecordingToolProviders(
 	record: (tool: string, argumentsValue: unknown) => void,
 	workers: WorkerCatalog,
-) {
+): readonly ToolProvider[] {
 	const recorded = <T>(tool: string, argumentsValue: unknown, value: T): Promise<T> => {
 		record(tool, argumentsValue);
 		return Promise.resolve(value);
@@ -256,66 +281,63 @@ function createRecordingToolSet(
 		record(tool, argumentsValue);
 		return Promise.reject(new Error(`${tool} is unavailable during a replay`));
 	};
-	return createToolSet(
-		[
-			createDiscordToolProvider({
-				actions: {
-					execute: async (action) =>
-						await recorded(action.kind, action, {
-							actionKind: action.kind,
-							detail: { messageId: "0" },
-						}),
-					releaseTyping: async () => {},
-				},
-				delegation: {
-					delegate: async (target, brief) =>
-						await recorded("open_conversation", { target, brief }, REPLAY_SCOPE),
-				},
-				read: {
-					readMessageHistory: async (historyInput) =>
-						await recorded("read_message_history", historyInput, []),
-					listChannels: async () => await recorded("list_channels", {}, []),
-					getUserDetail: async (userInput) => await unavailable("get_user_detail", userInput),
-					listGuildEmojis: async (guildId) => await recorded("list_guild_emojis", { guildId }, []),
-					getGuildEmoji: async (emojiInput) => await unavailable("get_guild_emoji", emojiInput),
-				},
-			}),
-			createHttpResponseToolProvider(new HttpResponseRegistry()),
-			createAssistToolProvider({
-				respond: (requestId, speech, continueConversation) => {
-					record("assist_respond", { requestId, speech, continueConversation });
-				},
-			}),
-			createTaskBoardToolProvider(
-				{
-					create: async (_origin, taskInput) =>
-						await recorded("task_create", taskInput, {
-							version: 2,
-							id: "replay",
-							title: taskInput.title,
-							instructions: taskInput.instructions,
-							worker: { name: taskInput.worker.name, ...taskInput.worker.model },
-							origin: REPLAY_ORIGIN,
-							private: false,
-							status: "queued",
-							attempts: 0,
-							createdAt: new Date().toISOString(),
-							updatedAt: new Date().toISOString(),
-							reports: [],
-							messages: [],
-							outcome: null,
-						}),
-					message: async (_origin, taskId, text) =>
-						await recorded("task_message", { taskId, text }, "running"),
-					cancel: async (_origin, taskId, reason) =>
-						await recorded("task_cancel", { taskId, reason }, "cancelled"),
-					report: async (_origin, reportInput) => await unavailable("task_report", reportInput),
-				},
-				workers,
-			),
-		],
-		silentLogger,
-	);
+	return [
+		createDiscordToolProvider({
+			actions: {
+				execute: async (action) =>
+					await recorded(action.kind, action, {
+						actionKind: action.kind,
+						detail: { messageId: "0" },
+					}),
+				releaseTyping: async () => {},
+			},
+			delegation: {
+				delegate: async (target, brief) =>
+					await recorded("open_conversation", { target, brief }, REPLAY_SCOPE),
+			},
+			read: {
+				readMessageHistory: async (historyInput) =>
+					await recorded("read_message_history", historyInput, []),
+				listChannels: async () => await recorded("list_channels", {}, []),
+				getUserDetail: async (userInput) => await unavailable("get_user_detail", userInput),
+				listGuildEmojis: async (guildId) => await recorded("list_guild_emojis", { guildId }, []),
+				getGuildEmoji: async (emojiInput) => await unavailable("get_guild_emoji", emojiInput),
+			},
+		}),
+		createHttpResponseToolProvider(new HttpResponseRegistry()),
+		createAssistToolProvider({
+			respond: (requestId, speech, continueConversation) => {
+				record("assist_respond", { requestId, speech, continueConversation });
+			},
+		}),
+		createTaskBoardToolProvider(
+			{
+				create: async (_origin, taskInput) =>
+					await recorded("task_create", taskInput, {
+						version: 2,
+						id: "replay",
+						title: taskInput.title,
+						instructions: taskInput.instructions,
+						worker: { name: taskInput.worker.name, ...taskInput.worker.model },
+						origin: REPLAY_ORIGIN,
+						private: false,
+						status: "queued",
+						attempts: 0,
+						createdAt: new Date().toISOString(),
+						updatedAt: new Date().toISOString(),
+						reports: [],
+						messages: [],
+						outcome: null,
+					}),
+				message: async (_origin, taskId, text) =>
+					await recorded("task_message", { taskId, text }, "running"),
+				cancel: async (_origin, taskId, reason) =>
+					await recorded("task_cancel", { taskId, reason }, "cancelled"),
+				report: async (_origin, reportInput) => await unavailable("task_report", reportInput),
+			},
+			workers,
+		),
+	];
 }
 
 function shuffle<T>(items: readonly T[], random: () => number): T[] {

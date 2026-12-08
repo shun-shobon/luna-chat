@@ -7,7 +7,7 @@ import type { ToolOrigin } from "../domain/tool";
 
 export type OpenedAgentSession = Readonly<{ ownerId: string; session: AgentSession }>;
 
-// 実行の種類ごとにシステムプロンプト・ツール・モデルを組み立ててセッションを開く。組み立てはコンポジションルートが担う。
+// 実行の種類ごとにシステムプロンプト・ツール・モデルを組み立ててセッションを開く。組み立ては agent サービスが担う。
 export type OpenAgentSession = (
 	origin: ToolOrigin,
 	model?: ModelSelection,

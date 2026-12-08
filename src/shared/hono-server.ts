@@ -2,6 +2,9 @@ import { serve } from "@hono/node-server";
 import type { ServerType } from "@hono/node-server";
 import type { Context, Hono } from "hono";
 
+// 起動後に足し外しするルート。Hono のルーターは起動後にルートを足せないため、表から引いて呼ぶ。
+export type HttpRouteHandler = (context: Context) => Promise<Response>;
+
 export type HonoServerHandle = Readonly<{
 	port: number;
 	close(): Promise<void>;

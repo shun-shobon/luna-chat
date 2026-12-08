@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import { createActivityTable } from "../../tool/application/activity-table";
-import { createToolSet } from "../../tool/application/tool-set";
 import type { ToolOrigin } from "../../tool/domain/tool";
+import { bindTools } from "../../tool/testing/bind-tools";
 import type { HomeAssistantState } from "../domain/state-change";
 import type {
 	HomeAssistantRegistryPort,
@@ -184,10 +183,11 @@ function createHarness(overrides: Partial<HomeAssistantRestPort> = {}) {
 				]),
 		),
 	} satisfies HomeAssistantRegistryPort;
-	const tools = createToolSet(
-		[createHomeAssistantToolProvider({ rest, registry })],
-		createRecordingLogger(),
-	).bind({ ownerId: "owner-1", origin, activities: createActivityTable() });
+	const tools = bindTools([createHomeAssistantToolProvider({ rest, registry })], {
+		ownerId: "owner-1",
+		origin,
+		activities: createActivityTable(),
+	});
 	const run = async (name: string, input: unknown) => {
 		const tool = tools.find((candidate) => candidate.name === name);
 		if (tool === undefined) throw new Error(`tool ${name} is missing`);

@@ -11,9 +11,9 @@ import type {
 	AgentTool,
 	ModelSelection,
 } from "../modules/agent/ports/outbound/agent-session-port";
-import type { ToolSet } from "../modules/tool/application/tool-set";
 import type { ToolOrigin } from "../modules/tool/domain/tool";
-import { buildSystemPrompt, createSessionFactory } from "./session-factory";
+import { buildSystemPrompt, createSessionOpener, sessionProfileOf } from "./session-opener";
+import type { ToolProfile } from "./tool-profile";
 
 const temporaryDirectories: string[] = [];
 
@@ -49,14 +49,15 @@ describe("buildSystemPrompt", () => {
 	});
 });
 
-describe("createSessionFactory", () => {
-	it.each<[string, ToolOrigin, AgentSessionKind, string, string]>([
+describe("createSessionOpener", () => {
+	it.each<[string, ToolOrigin, AgentSessionKind, ToolProfile, string, string]>([
 		[
 			"会話",
 			{
 				kind: "conversation",
 				session: { key: "discord:dm:3:4", source: "discord/main", context: { kind: "dm" } },
 			},
+			"conversation",
 			"conversation",
 			"discord:dm:3:4",
 			"CONVERSATION PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
@@ -65,6 +66,7 @@ describe("createSessionFactory", () => {
 			"イベント",
 			{ kind: "event", eventId: "event-1", eventType: "system.heartbeat.fired.v1" },
 			"event",
+			"event",
 			"system.heartbeat.fired.v1",
 			"EVENT PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
 		],
@@ -72,12 +74,13 @@ describe("createSessionFactory", () => {
 			"タスク",
 			{ kind: "task", taskId: "task-1", worker: "standard" },
 			"worker",
+			"worker:standard",
 			"task:task-1",
 			"WORKER PROTOCOL\n\nSKILLS",
 		],
 	])(
 		"%sの実行元を種類ごとのプロファイルでセッションにする",
-		async (_label, origin, kind, label, systemPrompt) => {
+		async (_label, origin, kind, profile, label, systemPrompt) => {
 			const workspaceDir = await createWorkspace({
 				"LUNA.md": "I am Luna.",
 				"MEMORY.md": "Remember.",
@@ -114,11 +117,12 @@ describe("createSessionFactory", () => {
 			});
 			// ツールが始める作業と、セッションが受ける作業は同じ表でなければ通知が届かない。
 			const activities = harness.agent.open.mock.calls[0]?.[0].activities;
-			expect(harness.toolSets[kind].bind).toHaveBeenCalledWith({
+			expect(harness.bindTools).toHaveBeenCalledWith(profile, {
 				ownerId: "owner-1",
 				origin,
 				activities,
 			});
+			expect(harness.developerInstructions).toHaveBeenCalledWith(profile);
 		},
 	);
 
@@ -197,11 +201,7 @@ function createHarness(workspaceDir: string) {
 		close: vi.fn(),
 		status: vi.fn(),
 	};
-	const agent = {
-		open: vi.fn<AgentRuntimePort["open"]>(() => session),
-		listModels: vi.fn<AgentRuntimePort["listModels"]>(() => []),
-		status: vi.fn<AgentRuntimePort["status"]>(),
-	};
+	const agent = { open: vi.fn<AgentRuntimePort["open"]>(() => session) };
 	const models: Record<AgentSessionKind, ModelSelection> = {
 		conversation: model("conversation"),
 		event: model("event"),
@@ -212,27 +212,37 @@ function createHarness(workspaceDir: string) {
 		event: tool("event"),
 		worker: tool("worker"),
 	};
-	const toolSets = {
-		conversation: toolSet(tools.conversation),
-		event: toolSet(tools.event),
-		worker: toolSet(tools.worker),
-	};
+	const bindTools = vi.fn((profile: ToolProfile) => {
+		const list = { tools: [tools[kindOf(profile)]], deferred: [] };
+		return { current: () => list };
+	});
+	const developerInstructions = vi.fn((profile: ToolProfile) => [
+		`${kindOf(profile).toUpperCase()} PROTOCOL`,
+	]);
 	const readSkillsPrompt = vi.fn(() => "SKILLS");
 	let ownerCount = 0;
 	const fastOrigins: ToolOrigin[] = [];
-	const open = createSessionFactory({
+	const open = createSessionOpener({
 		agent,
 		createOwnerId: () => `owner-${String(++ownerCount)}`,
 		fastMode: (origin) => fastOrigins.includes(origin),
-		profiles: {
-			conversation: profile("conversation"),
-			event: profile("event"),
-			worker: () => profile("worker"),
-		},
+		profileOf: (origin) => sessionProfileOf(origin, models),
+		developerInstructions,
+		bindTools,
 		readSkillsPrompt,
 		workspaceDir,
 	});
-	return { agent, fastOrigins, models, open, readSkillsPrompt, session, tools, toolSets };
+	return {
+		agent,
+		bindTools,
+		developerInstructions,
+		fastOrigins,
+		models,
+		open,
+		readSkillsPrompt,
+		session,
+		tools,
+	};
 
 	function model(kind: AgentSessionKind): ModelSelection {
 		return { provider: "openai-codex", model: `${kind}-model`, thinking: "medium" };
@@ -242,22 +252,13 @@ function createHarness(workspaceDir: string) {
 		return { name: `${kind}_tool`, description: kind, parameters: {}, execute: vi.fn() };
 	}
 
-	function toolSet(bound: AgentTool) {
-		return { definitions: [], bind: vi.fn<ToolSet["bind"]>(() => [bound]), release: vi.fn() };
-	}
-
-	function profile(kind: AgentSessionKind) {
-		return {
-			developerInstructions: [`${kind.toUpperCase()} PROTOCOL`],
-			includeWorkspaceInstructions: kind !== "worker",
-			model: kind === "worker" ? undefined : () => models[kind],
-			tools: toolSets[kind],
-		};
+	function kindOf(profile: ToolProfile): AgentSessionKind {
+		return profile.startsWith("worker") ? "worker" : profile === "event" ? "event" : "conversation";
 	}
 }
 
 async function createWorkspace(files: Readonly<Record<string, string>>): Promise<string> {
-	const directory = await mkdtemp(join(tmpdir(), "luna-session-factory-"));
+	const directory = await mkdtemp(join(tmpdir(), "luna-session-opener-"));
 	temporaryDirectories.push(directory);
 	await Promise.all(
 		Object.entries(files).map(

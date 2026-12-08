@@ -781,10 +781,11 @@ async function createHarness(
 		openSession,
 		releaseTools,
 		store: { loadAll: async () => options.tasks ?? [], save },
-		workers: options.workers ?? {
-			defaultName: "standard",
-			choices: [STANDARD_WORKER, DEEP_WORKER],
-		},
+		workers: () =>
+			options.workers ?? {
+				defaultName: "standard",
+				choices: [STANDARD_WORKER, DEEP_WORKER],
+			},
 	});
 	await service.start();
 
