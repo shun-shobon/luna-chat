@@ -98,8 +98,8 @@ export function createSessionOpener(input: {
 		const instructions = profile.includeWorkspaceInstructions
 			? await readWorkspaceBaseInstructions(input.workspaceDir)
 			: { luna: undefined, memory: undefined };
-		// システムプロンプトとツールはセッションを開いた時点の登録で固定する。
-		const tools = input.bindTools(profile.tools, { ownerId, origin, activities }).current().tools;
+		const bound = input.bindTools(profile.tools, { ownerId, origin, activities });
+		// システムプロンプトは開いた時点の登録で固定し、ツールは run の境目ごとに今の登録を読ませる。
 		const session = input.agent.open({
 			kind,
 			label: describeOrigin(origin),
@@ -111,7 +111,7 @@ export function createSessionOpener(input: {
 				memory: instructions.memory,
 			}),
 			model: selected,
-			tools,
+			tools: () => bound.current(),
 			harnessTools: HARNESS_TOOLS,
 			fastMode: () => input.fastMode(origin),
 			activities,

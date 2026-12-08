@@ -47,13 +47,20 @@ export type HarnessToolName =
 
 export type AgentSessionKind = "conversation" | "event" | "worker";
 
+// セッションに渡すツールの今の一覧。deferred はセッション冒頭の tools に入れず、最初の run で後ろに宣言する。
+export type AgentSessionTools = Readonly<{
+	tools: readonly AgentTool[];
+	deferred: readonly AgentTool[];
+}>;
+
 export type AgentSessionSpec = Readonly<{
 	kind: AgentSessionKind;
 	label: string;
 	cwd: string;
 	systemPrompt: string;
 	model: ModelSelection;
-	tools: readonly AgentTool[];
+	// セッションを開く時と run の開始時にだけ呼ぶ。前回と同じオブジェクトなら変わっていないとみなす。
+	tools: () => AgentSessionTools;
 	harnessTools: readonly HarnessToolName[];
 	// リクエストごとに呼び、真なら高速モード（ChatGPTのFast、service_tier priority）で送る。使用枠の消費が増える。
 	fastMode: () => boolean;

@@ -120,16 +120,18 @@ export async function runReplay(input: {
 			calls = [];
 			// 表は開いたセッション1つにしかつなげないため、場面ごとに作り直す。
 			const activities = createActivityTable();
-			const { tools } = context.tools
-				.bind("conversation", { ownerId: "replay", origin: REPLAY_ORIGIN, activities })
-				.current();
+			const bound = context.tools.bind("conversation", {
+				ownerId: "replay",
+				origin: REPLAY_ORIGIN,
+				activities,
+			});
 			session = runtime.open({
 				kind: "conversation",
 				label: `replay:${scene.id}:${variant.name}`,
 				cwd: input.cwd,
 				systemPrompt: variant.systemPrompt,
 				model: input.model,
-				tools,
+				tools: () => bound.current(),
 				harnessTools: REPLAY_HARNESS_TOOLS,
 				fastMode: () => false,
 				activities,

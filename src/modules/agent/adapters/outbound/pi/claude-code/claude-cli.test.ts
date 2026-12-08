@@ -17,6 +17,7 @@ import {
 import type { NativeFrame } from "./native-types";
 import { AUTH_STATUS_OK, createFakeClaude } from "./testing";
 import type { FakeClaude } from "./testing";
+import { prepareTools } from "./transcript";
 
 type Block = Record<string, unknown>;
 type WireMessage = { role: string; content: unknown };
@@ -675,6 +676,7 @@ const mcp = JSON.parse(process.argv[mcpIndex + 1]).mcpServers.pi;
 if (mcp.command !== process.execPath || !readFileSync(mcp.args[0], "utf8").includes("tools/list")) {
   throw new Error("inert MCP server missing");
 }
+if (process.env.TOOLS_LOG) appendFileSync(process.env.TOOLS_LOG, \`\${readFileSync(mcp.args[1], "utf8")}\\n\`);
 const systemIndex = process.argv.indexOf("--system-prompt-file");
 if (readFileSync(process.argv[systemIndex + 1], "utf8") !== process.env.EXPECTED_SYSTEM_PROMPT) {
   throw new Error("wrong system prompt");
@@ -981,6 +983,63 @@ describe("runClaudeRequest", () => {
 		await runClaudeRequest({ ...common, sessionId: undefined, frames: [userFrame("four")] });
 		expect(await processCount()).toBe(6);
 	}, 30_000);
+
+	it("宣言の順が違っても同じツール構成なら同じ tools.json と起動の指紋になり、温まったプロセスを使い回す", async () => {
+		const fake = await fakeClaude(STREAMING_FAKE);
+		const processLog = join(fake.root, "processes.log");
+		const toolsLog = join(fake.root, "tools.log");
+		const parameters = { type: "object", properties: { value: { type: "string" } } };
+		const echo = { name: "echo", description: "Echo a value", parameters };
+		const wait = { name: "wait", description: "Wait a while", parameters };
+		const extra = { name: "extra", description: "Something else", parameters };
+		const common = {
+			model: "claude-sonnet-5-5",
+			cwd: fake.root,
+			systemPrompt: "system",
+			extraBody: { tools: [] },
+			env: {
+				...fake.env,
+				EXPECTED_CWD: fake.root,
+				EXPECTED_SYSTEM_PROMPT: "system",
+				PROCESS_LOG: processLog,
+				TOOLS_LOG: toolsLog,
+			},
+			timeoutMs: 5000,
+			sessionId: "tool-order-session",
+		};
+
+		const first = await runClaudeRequest({
+			...common,
+			manifest: prepareTools([wait, echo]).manifest,
+			frames: [userFrame("one")],
+		});
+		await runClaudeRequest({
+			...common,
+			manifest: prepareTools([echo, wait]).manifest,
+			frames: [
+				{ ...userFrame("one"), shouldQuery: false },
+				{ type: "assistant", message: { role: "assistant", content: first.message.content } },
+				userFrame("two"),
+			],
+		});
+		const reused = (await readFile(processLog, "utf8")).trim().split("\n").length;
+		// ツール構成が変われば指紋も変わり、新しいプロセスで受ける。
+		await runClaudeRequest({
+			...common,
+			manifest: prepareTools([echo, wait, extra]).manifest,
+			frames: [userFrame("three")],
+		});
+
+		expect(reused).toBe(1);
+		const written = (await readFile(toolsLog, "utf8")).trim().split("\n");
+		expect(written).toHaveLength(2);
+		expect(written[0]).toBe(
+			JSON.stringify([
+				{ name: "echo", description: "Echo a value", inputSchema: parameters },
+				{ name: "wait", description: "Wait a while", inputSchema: parameters },
+			]),
+		);
+	}, 15_000);
 
 	it("応答が時間内に来なければタイムアウトで失敗し、プロセスを残さない", async () => {
 		const fake = await fakeClaude(STREAMING_FAKE);

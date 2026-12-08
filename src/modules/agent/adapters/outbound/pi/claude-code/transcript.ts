@@ -341,7 +341,15 @@ export function prepareTools(tools: Tool[]): {
 			input_schema: schema,
 		});
 	}
-	return { manifest, nativeTools };
+	// 会話の中で宣言された順はツールの増減の経緯で変わるため、tools.json は名前順にして、
+	// 同じツール構成なら起動の指紋も同じにし、温まったプロセスを使い回せるようにする。
+	// 名前は上で ASCII に限っているので、< の比較がコードポイント順になる。
+	return {
+		manifest: manifest.toSorted((left, right) =>
+			left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
+		),
+		nativeTools,
+	};
 }
 
 function nativeSystemBlocks(message: SystemMessage): Record<string, unknown>[] {

@@ -251,6 +251,23 @@ describe("prepareTools と buildExtraBody", () => {
 		});
 	});
 
+	it("tools.json に書く一覧は宣言の順によらず名前順の同じバイト列にし、ネイティブのツールは宣言の順のまま返す", () => {
+		const declaredFirst = prepareTools([tool("web_run"), tool("discord_read"), tool("Zeta")]);
+		const declaredLater = prepareTools([tool("discord_read"), tool("Zeta"), tool("web_run")]);
+
+		expect(JSON.stringify(declaredFirst.manifest)).toBe(JSON.stringify(declaredLater.manifest));
+		expect(declaredFirst.manifest.map((entry) => entry.name)).toEqual([
+			"Zeta",
+			"discord_read",
+			"web_run",
+		]);
+		expect(declaredFirst.nativeTools.map((entry) => entry.name)).toEqual([
+			`${TOOL_PREFIX}web_run`,
+			`${TOOL_PREFIX}discord_read`,
+			`${TOOL_PREFIX}Zeta`,
+		]);
+	});
+
 	it("Claude Code が扱えないツール名や重複は断る", () => {
 		expect(() => prepareTools([tool("has space")])).toThrow(/unique ASCII identifiers/u);
 		expect(() => prepareTools([tool("same"), tool("same")])).toThrow(/unique ASCII identifiers/u);

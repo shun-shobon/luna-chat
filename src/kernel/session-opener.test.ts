@@ -100,7 +100,7 @@ describe("createSessionOpener", () => {
 				cwd: workspaceDir,
 				systemPrompt,
 				model: harness.models[kind],
-				tools: [harness.tools[kind]],
+				tools: expect.any(Function),
 				harnessTools: [
 					"exec_command",
 					"write_stdin",
@@ -115,6 +115,7 @@ describe("createSessionOpener", () => {
 				fastMode: expect.any(Function),
 				activities: expect.any(Object),
 			});
+			expect(harness.agent.open.mock.calls[0]?.[0].tools().tools).toEqual([harness.tools[kind]]);
 			// ツールが始める作業と、セッションが受ける作業は同じ表でなければ通知が届かない。
 			const activities = harness.agent.open.mock.calls[0]?.[0].activities;
 			expect(harness.bindTools).toHaveBeenCalledWith(profile, {
@@ -176,6 +177,19 @@ describe("createSessionOpener", () => {
 		expect(harness.readSkillsPrompt).toHaveBeenCalledTimes(2);
 	});
 
+	it("セッションのツールは開いた後も、読むたびに今の登録の一覧を返す", async () => {
+		const harness = createHarness(await createWorkspace({}));
+		await harness.open({ kind: "event", eventId: "event-1", eventType: "test.v1" });
+		const readTools = harness.agent.open.mock.calls[0]?.[0].tools;
+
+		const before = readTools?.();
+		harness.registered.event = [];
+		const after = readTools?.();
+
+		expect(before?.tools).toEqual([harness.tools.event]);
+		expect(after?.tools).toEqual([]);
+	});
+
 	it("ランタイムがセッションを開けなければ失敗を返す", async () => {
 		const harness = createHarness(await createWorkspace({}));
 		harness.agent.open.mockImplementationOnce(() => {
@@ -212,10 +226,14 @@ function createHarness(workspaceDir: string) {
 		event: tool("event"),
 		worker: tool("worker"),
 	};
-	const bindTools = vi.fn((profile: ToolProfile) => {
-		const list = { tools: [tools[kindOf(profile)]], deferred: [] };
-		return { current: () => list };
-	});
+	const registered: Record<AgentSessionKind, readonly AgentTool[]> = {
+		conversation: [tools.conversation],
+		event: [tools.event],
+		worker: [tools.worker],
+	};
+	const bindTools = vi.fn((profile: ToolProfile) => ({
+		current: () => ({ tools: registered[kindOf(profile)], deferred: [] }),
+	}));
 	const developerInstructions = vi.fn((profile: ToolProfile) => [
 		`${kindOf(profile).toUpperCase()} PROTOCOL`,
 	]);
@@ -240,6 +258,7 @@ function createHarness(workspaceDir: string) {
 		models,
 		open,
 		readSkillsPrompt,
+		registered,
 		session,
 		tools,
 	};

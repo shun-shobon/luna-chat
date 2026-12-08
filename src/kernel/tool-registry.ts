@@ -2,6 +2,7 @@ import { Service } from "@deepseek-ai/cordis";
 import type { Context } from "@deepseek-ai/cordis";
 
 import type {
+	AgentSessionTools,
 	AgentTool,
 	AgentToolResult,
 } from "../modules/agent/ports/outbound/agent-session-port";
@@ -25,14 +26,9 @@ export type ToolRegistrationOptions = Readonly<{
 	deferred?: boolean;
 }>;
 
-export type BoundToolList = Readonly<{
-	tools: readonly AgentTool[];
-	deferred: readonly AgentTool[];
-}>;
-
 export interface BoundTools {
 	// 登録が変わらない限り同じオブジェクトを返す。セッションは参照の比較だけで差し替えの要否を決める。
-	current(): BoundToolList;
+	current(): AgentSessionTools;
 }
 
 type Registration = {
@@ -81,7 +77,7 @@ export class ToolRegistry extends Service {
 	}
 
 	bind(profile: ToolProfile, execution: Omit<ToolExecution, "signal">): BoundTools {
-		let cached: Readonly<{ version: number; list: BoundToolList }> | undefined;
+		let cached: Readonly<{ version: number; list: AgentSessionTools }> | undefined;
 
 		return {
 			current: () => {
@@ -131,7 +127,10 @@ export class ToolRegistry extends Service {
 		);
 	}
 
-	private listFor(profile: ToolProfile, execution: Omit<ToolExecution, "signal">): BoundToolList {
+	private listFor(
+		profile: ToolProfile,
+		execution: Omit<ToolExecution, "signal">,
+	): AgentSessionTools {
 		const matched = [...this.registrations].filter((registration) =>
 			registration.profiles.some((registered) => profileIncludes(profile, registered)),
 		);
