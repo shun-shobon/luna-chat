@@ -52,7 +52,8 @@ type TaskServiceDependencies = Readonly<{
 	openSession: OpenAgentSession;
 	releaseTools: (ownerId: string) => Promise<void>;
 	store: TaskStorePort;
-	workers: WorkerCatalog;
+	// 作業エージェントの選択肢はプラグインの読み込みで増減するため、使う時に今の一覧を読む。
+	workers: () => WorkerCatalog;
 }>;
 
 type ActiveRun = {
@@ -251,7 +252,7 @@ export class TaskService {
 			.filter((task) => task.status === "queued" && !this.#runs.has(task.id))
 			.toSorted((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
 		for (const task of queued) {
-			const choice = findWorkerChoice(this.dependencies.workers, task.worker.name);
+			const choice = findWorkerChoice(this.dependencies.workers(), task.worker.name);
 			if (choice === undefined) {
 				this.#fail(task.id, `Worker ${task.worker.name} is no longer configured.`);
 				continue;

@@ -2,11 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { JsonValue } from "../../../shared/json";
 import type { AgentTool } from "../../agent/ports/outbound/agent-session-port";
-import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import { createActivityTable } from "../../tool/application/activity-table";
-import { createToolSet } from "../../tool/application/tool-set";
 import type { ToolOrigin } from "../../tool/domain/tool";
 import type { ToolProvider } from "../../tool/ports/tool-provider";
+import { bindTools } from "../../tool/testing/bind-tools";
 import type { TaskService } from "../application/task-service";
 import type { Task, WorkerCatalog } from "../domain/task";
 import { createTaskBoardToolProvider, createTaskReportToolProvider } from "./task-tool-provider";
@@ -186,7 +185,7 @@ function createBoard() {
 }
 
 function bind(provider: ToolProvider, origin: ToolOrigin): readonly AgentTool[] {
-	return createToolSet([provider], createRecordingLogger()).bind({
+	return bindTools([provider], {
 		ownerId: "owner-1",
 		origin,
 		activities: createActivityTable(),

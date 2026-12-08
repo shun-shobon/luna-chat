@@ -34,6 +34,6 @@ StateChangeWatcher.status ────────┤
 RecentLogBuffer.list ─────────────┘
 ```
 
-- 各モジュールはアプリケーション層に読み取り専用の `snapshot`（エージェントのアダプターは `status`）を持ち、状態の型はdomain/ports層に置く。`DashboardSourcePort` はそれらを呼ぶ関数の集まりで、コンポジションルートが配線する。状態の変更通知の仕組みは持たず、取得のたびにメモリ上の状態を読む。
+- 各モジュールはアプリケーション層に読み取り専用の `snapshot`（エージェントのアダプターは `status`）を持ち、状態の型はdomain/ports層に置く。`DashboardSourcePort` はそれらを呼ぶ関数の集まりで、dashboard プラグインが配線する。Home Assistant と Minecraft は任意のプラグインで、読み込まれていなければ `null` を返す。状態の変更通知の仕組みは持たず、取得のたびにメモリ上の状態を読む。
 - 直近の出来事は、標準出力のロガーと同じ呼び出しを受ける `RecentLogBuffer` が保持する。標準出力と違い `LOG_LEVEL` に関係なくinfo以上を本文付きで残すため、ログレベルを上げずに会話の中身を追える。秘匿フィールドのマスクは標準出力と同じ直列化を使う。
 - ページは外部ライブラリを使わない単一のHTML文字列で、表示する文字列はすべて `textContent` で入れる。Discordの本文をHTMLとして解釈しないため。

@@ -1,13 +1,12 @@
-import type { Hono } from "hono";
-
 import { readJsonRequestBody } from "../../../shared/hono-server";
+import type { HttpRouteHandler } from "../../../shared/hono-server";
 import type { AssistService } from "../application/assist-service";
 import { assistRequestSchema } from "../domain/assist-request";
 
 export const ASSIST_ROUTE_PATH = "/home-assistant/conversation";
 
-export function registerAssistRoute(app: Hono, service: AssistService): void {
-	app.post(ASSIST_ROUTE_PATH, async (context) => {
+export function createAssistRouteHandler(service: AssistService): HttpRouteHandler {
+	return async (context) => {
 		const body = await readJsonRequestBody(context);
 		if (body.kind === "rejected") return body.response;
 		const parsed = assistRequestSchema.safeParse(body.body);
@@ -27,5 +26,5 @@ export function registerAssistRoute(app: Hono, service: AssistService): void {
 			default:
 				throw new Error(`Unknown assist result: ${JSON.stringify(result satisfies never)}`);
 		}
-	});
+	};
 }

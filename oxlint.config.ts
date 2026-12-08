@@ -21,6 +21,11 @@ export default shun_shobon(
 						{
 							patterns: [
 								{
+									group: ["@deepseek-ai/cordis", "**/kernel/**"],
+									message:
+										"application層はCordisと土台サービスに依存しないこと。配線は <module>-plugin.ts に書く（AGENTS.md の「設計方針」）。",
+								},
+								{
 									group: ["**/adapters/**"],
 									message: "application層からadapters層へ直接依存しないこと。",
 								},
@@ -40,6 +45,11 @@ export default shun_shobon(
 						"error",
 						{
 							patterns: [
+								{
+									group: ["@deepseek-ai/cordis", "**/kernel/**"],
+									message:
+										"ports層はCordisと土台サービスに依存しないこと。配線は <module>-plugin.ts に書く（AGENTS.md の「設計方針」）。",
+								},
 								{
 									group: ["**/adapters/**"],
 									message: "ports層からadapters層へ直接依存しないこと。",
@@ -64,6 +74,11 @@ export default shun_shobon(
 						"error",
 						{
 							patterns: [
+								{
+									group: ["@deepseek-ai/cordis", "**/kernel/**"],
+									message:
+										"domain層はCordisと土台サービスに依存しないこと。配線は <module>-plugin.ts に書く（AGENTS.md の「設計方針」）。",
+								},
 								{
 									group: ["**/adapters/**"],
 									message: "domain層からadapters層へ直接依存しないこと。",

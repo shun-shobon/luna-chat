@@ -31,7 +31,7 @@ const STARTER_WORKSPACE_FILES = [
 	".agents/skills/x-status-fetch/scripts/fetch_x_status.py",
 ] as const;
 
-type InitializedWorkspace = {
+export type InitializedWorkspace = {
 	config: WorkspaceConfig;
 	configPath: string;
 	cronPath: string;

@@ -7,7 +7,7 @@ import { HttpEventService } from "../../http/application/http-event-service";
 import { HttpResponseRegistry } from "../../http/application/http-response-registry";
 import { AssistResponseRegistry } from "../application/assist-response-registry";
 import { AssistService } from "../application/assist-service";
-import { ASSIST_ROUTE_PATH, registerAssistRoute } from "./assist-route";
+import { ASSIST_ROUTE_PATH, createAssistRouteHandler } from "./assist-route";
 
 const servers: HonoServerHandle[] = [];
 
@@ -26,7 +26,7 @@ const REQUEST = {
 	user_name: null,
 };
 
-describe("registerAssistRoute", () => {
+describe("createAssistRouteHandler", () => {
 	it("assist_respondの読み上げ文とcontinue_conversationを200で返す", async () => {
 		const { url } = await start({
 			onAccept: (input, responses) => {
@@ -133,7 +133,10 @@ async function start(options: {
 			responses: new HttpResponseRegistry(),
 		}),
 		onError: () => {},
-		configure: (app) => registerAssistRoute(app, service),
+		findRoute: (method, path) =>
+			method === "POST" && path === ASSIST_ROUTE_PATH
+				? createAssistRouteHandler(service)
+				: undefined,
 	});
 	servers.push(server);
 	return { service, url: `http://127.0.0.1:${String(server.port)}${ASSIST_ROUTE_PATH}` };

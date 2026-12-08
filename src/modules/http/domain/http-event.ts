@@ -6,7 +6,7 @@ import { jsonValueSchema } from "../../../shared/json";
 import type { ConversationSession } from "../../conversation/domain/conversation-session";
 import type { LunaEvent } from "../../event/domain/luna-event";
 
-export const HTTP_EVENT_SOURCE = "http";
+const HTTP_EVENT_SOURCE = "http";
 
 const eventInputSchema = z.strictObject({
 	type: z.string().min(1),

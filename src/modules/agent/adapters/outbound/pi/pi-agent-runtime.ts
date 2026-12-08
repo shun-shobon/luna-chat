@@ -22,7 +22,6 @@ import type {
 	HarnessToolSet,
 	PiCompactionSettings,
 } from "./pi-agent-session";
-import { toPiAgentTool } from "./pi-tool-adapter";
 import { pruneTranscripts, TranscriptWriter, transcriptFilePath } from "./pi-transcript";
 
 export type PiAgentRuntimeOptions = Readonly<{
@@ -79,43 +78,7 @@ export class PiAgentRuntime implements AgentRuntimePort {
 				stopped: () => opened?.onActivityStopped(),
 			},
 		});
-		const tools = [...spec.tools.map(toPiAgentTool), ...harness.tools];
-		const duplicated = findDuplicatedName(tools.map((tool) => tool.name));
-		if (duplicated !== undefined) {
-			void harness.dispose().catch((error: unknown) => {
-				this.#options.logger.error("agent.pi.harness_dispose_failed", {
-					error: error instanceof Error ? error.message : String(error),
-				});
-			});
-			throw new Error(`Duplicated agent tool name: ${duplicated}`);
-		}
-
-		const session = new PiAgentSession({
-			id,
-			spec: sessionSpec,
-			tools,
-			harness,
-			models: this.#options.models,
-			retryDelaysMs: this.#options.retryDelaysMs,
-			requestTimeoutMs: this.#options.requestTimeoutMs,
-			compaction: this.#options.compaction,
-			transcript: new TranscriptWriter({
-				filePath: transcriptFilePath(this.#options.transcriptDir, this.#options.now(), id),
-				logger: this.#options.logger,
-				sessionId: id,
-			}),
-			logger: this.#options.logger,
-			now: this.#options.now,
-			onRunCompleted: () => {
-				this.#authFailed = false;
-			},
-			onRunFailed: (reason, message) => {
-				this.#recordFailure(reason, message);
-			},
-			onClosed: (sessionId) => {
-				this.#sessions.delete(sessionId);
-			},
-		});
+		const session = this.#createSession(id, sessionSpec, harness);
 		opened = session;
 		this.#sessions.set(id, session);
 		return session;
@@ -156,6 +119,44 @@ export class PiAgentRuntime implements AgentRuntimePort {
 		return pruneTranscripts(this.#options.transcriptDir, now, retentionMs);
 	}
 
+	// ツール名が重複していればセッションを作れないため、作った汎用ツールを片付けてから投げる。
+	#createSession(id: string, spec: AgentSessionSpec, harness: HarnessToolSet): PiAgentSession {
+		try {
+			return new PiAgentSession({
+				id,
+				spec,
+				harness,
+				models: this.#options.models,
+				retryDelaysMs: this.#options.retryDelaysMs,
+				requestTimeoutMs: this.#options.requestTimeoutMs,
+				compaction: this.#options.compaction,
+				transcript: new TranscriptWriter({
+					filePath: transcriptFilePath(this.#options.transcriptDir, this.#options.now(), id),
+					logger: this.#options.logger,
+					sessionId: id,
+				}),
+				logger: this.#options.logger,
+				now: this.#options.now,
+				onRunCompleted: () => {
+					this.#authFailed = false;
+				},
+				onRunFailed: (reason, message) => {
+					this.#recordFailure(reason, message);
+				},
+				onClosed: (sessionId) => {
+					this.#sessions.delete(sessionId);
+				},
+			});
+		} catch (error: unknown) {
+			void harness.dispose().catch((disposeError: unknown) => {
+				this.#options.logger.error("agent.pi.harness_dispose_failed", {
+					error: disposeError instanceof Error ? disposeError.message : String(disposeError),
+				});
+			});
+			throw error;
+		}
+	}
+
 	#recordFailure(reason: AgentRunFailureReason, message: string): void {
 		this.#lastFailure = { at: this.#options.now().toISOString(), message };
 		if (reason === "auth_required") {
@@ -170,15 +171,4 @@ function describeScratchDir(scratchDir: string): string {
 
 function isLunaThinkingLevel(level: ModelThinkingLevel): level is ThinkingLevel {
 	return level !== "max";
-}
-
-function findDuplicatedName(names: readonly string[]): string | undefined {
-	const seen = new Set<string>();
-	for (const name of names) {
-		if (seen.has(name)) {
-			return name;
-		}
-		seen.add(name);
-	}
-	return undefined;
 }

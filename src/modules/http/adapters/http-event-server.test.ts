@@ -222,6 +222,7 @@ async function start(overrides: {
 		port: 0,
 		service,
 		onError: vi.fn(),
+		findRoute: () => undefined,
 	});
 	servers.push(server);
 	return { registry, service, url: `http://127.0.0.1:${server.port}/events` };

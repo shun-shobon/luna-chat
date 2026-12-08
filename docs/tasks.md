@@ -123,10 +123,10 @@ type TaskSummary = {
 ```
 
 - `TaskService` はタスクをメモリ上の `Map` で保持し、更新のたびにタスクごとに直列化した書き込みで `TaskStorePort` へ保存する。`question` で待機したセッションはプロセス内の `parked` 表に保持する。
-- 作業セッションのツール集合は、Discordの読み取り、`task_report`、`wait` で構成する（汎用ツールはアダプターが加える）。
+- 作業セッションのツールは、`worker` のプロファイルに登録された Discordの読み取り、`task_report`、`wait`（Home Assistantがあれば HA のツール）で構成する（汎用ツールはアダプターが加える）。
 - 通知は `TaskDeliveryPort` を介して、会話には `ConversationCoordinator.accept`、イベント起点にはEventExecutorの新規実行として渡す。配送の受理時刻を報告に記録し、未受理の通知は起動時に再配送する。
-- 会話とイベントの入力に同梱するタスク一覧は、`ConversationTaskBoardPort` / `EventTaskBoardPort` を介して `TaskService.listFor` から取得する。conversation・eventモジュールをtaskモジュールに依存させないため。
+- 会話とイベントの入力に同梱するタスク一覧は、`ConversationTaskBoardPort` / `EventTaskBoardPort` を介して `TaskService.listFor` から取得する。conversation・eventモジュールをtaskモジュールに依存させないため。一覧は tasks プラグインが `conversation` サービスへ登録し、登録がなければタスクはないものとして扱う。
 - 作業エージェントの選択肢（`WorkerChoice`）は、モデルと推論強度に加えて `exclusive` を持つ。`exclusive` の選択肢のタスクは共有の実行枠を使わず、終了していないものを同時に1件までとする。`TaskService` は実行を始めるたびに選択肢をタスクの `worker.name` で引き、見つからなければ失敗にする。
-- 作業セッションは `{ kind: "task", taskId, worker }` の実行元で開く。セッションファクトリは `worker`（選択肢の名前）からプロファイル（ツール集合と開発者指示）を選ぶ。どの名前にどのプロファイルを使うかはコンポジションルートが決めるため、task モジュールは個々の種類を知らない。コンポジションルートは `[minecraft]` があれば `minecraft` の選択肢（`exclusive`）を足し、その名前に minecraft モジュールのツールと開発者指示を足したプロファイルを使う（[minecraft.md](./minecraft.md)）。
+- 作業セッションは `{ kind: "task", taskId, worker }` の実行元で開き、`worker:<選択肢の名前>` のプロファイルのツールと開発者指示を受け取る。task モジュールは個々の種類を知らない。選択肢は設定の `[models.worker]` に、プラグインが `tasks` サービスの `worker(choice)` で足したものを続ける。minecraft プラグインは `minecraft` の選択肢（`exclusive`）を足し、`worker:minecraft` に Minecraft のツールと開発者指示を登録する（[minecraft.md](./minecraft.md)）。`task_create` の説明と選べる名前は選択肢から作るため、選択肢が変わると tasks プラグインがツールを登録し直す。
 - `question` で保持したセッションは `waitForActivity("urgent")` を待ち、急ぎの通知が届いたらタスクを `queued` に戻す。再開した実行は、未配送のメッセージがあれば `task_message`、なければ空の入力（保留中の通知だけ）で続ける。
-- 取消・シャットダウンでは、作業セッションの `ownerId` で `ToolSet.release` を呼んで `wait` を打ち切り、セッションを `abort` してバックグラウンド実行を止める。
+- 取消・シャットダウンでは、作業セッションの `ownerId` で `tools.release` を呼んで `wait` を打ち切り、セッションを `abort` してバックグラウンド実行を止める。

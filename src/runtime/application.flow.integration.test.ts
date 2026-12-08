@@ -12,9 +12,9 @@ import {
 import { ChannelType } from "discord.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type * as AgentRuntimeModule from "../kernel/agent-runtime";
 import type * as DiscordGatewayAdapterModule from "../modules/discord/adapters/discord-gateway-adapter";
-import type * as AgentRuntimeModule from "./agent-runtime";
-import { startLunaApplication } from "./composition-root";
+import { startLunaApplication } from "./application";
 
 const fakes = vi.hoisted(() => {
 	const listeners = new Map<string, Set<(payload: unknown) => void>>();
@@ -57,7 +57,7 @@ const faux = vi.hoisted(() => ({
 	handle: undefined as ReturnType<typeof fauxProvider> | undefined,
 }));
 
-vi.mock("./agent-runtime", async (importOriginal) => {
+vi.mock("../kernel/agent-runtime", async (importOriginal) => {
 	const original = await importOriginal<typeof AgentRuntimeModule>();
 	return {
 		...original,
@@ -161,9 +161,9 @@ afterEach(async () => {
 	vi.clearAllMocks();
 });
 
-describe("composition root flow", () => {
+describe("startLunaApplication flow", () => {
 	it("Discordの投稿をpiのセッションへ渡し、送信ツールでDiscordへ返して記憶保存後に閉じる", async () => {
-		const root = await mkdtemp(join(tmpdir(), "luna-composition-flow-"));
+		const root = await mkdtemp(join(tmpdir(), "luna-application-flow-"));
 		temporaryDirectories.push(root);
 		fakes.lunaHome = join(root, "home");
 		fakes.workspaceDir = join(fakes.lunaHome, "workspace");
@@ -173,8 +173,8 @@ describe("composition root flow", () => {
 			writeFile(join(fakes.workspaceDir, "LUNA.md"), "Luna persona"),
 			writeFile(join(fakes.workspaceDir, "MEMORY.md"), "Memory core"),
 		]);
+		// ホストの環境変数（Home Assistant など）を拾わないよう、テストで使う変数だけで組み立てる。
 		process.env = {
-			...originalEnvironment,
 			DISCORD_BOT_TOKEN: "discord-token",
 			LOG_LEVEL: "error",
 			LUNA_HOME: fakes.lunaHome,

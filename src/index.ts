@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { defineCommand, runMain } from "citty";
 
-import { startLunaApplication } from "./runtime/composition-root";
+import { startLunaApplication } from "./runtime/application";
 import { runLogin } from "./runtime/login";
 import { parseReplayVariants, runReplayCommand } from "./runtime/replay";
 

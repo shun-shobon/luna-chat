@@ -7,11 +7,12 @@ import type {
 	PrepareRequestContext,
 	StreamFn,
 } from "@earendil-works/pi-agent-core";
-import { cleanupSessionResources } from "@earendil-works/pi-ai";
+import { cleanupSessionResources, getToolStateChanges } from "@earendil-works/pi-ai";
 import type { Api, Message, Model, Models } from "@earendil-works/pi-ai";
 import { generateSummaryWithUsage, shouldCompact } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 
+import { compareCodePoints } from "../../../../../shared/code-point-order";
 import type { LoggerPort } from "../../../../observability/ports/logger-port";
 import type {
 	ActivityNotice,
@@ -24,6 +25,8 @@ import type {
 	AgentSessionPhase,
 	AgentSessionSpec,
 	AgentSessionStatus,
+	AgentSessionTools,
+	AgentTool,
 	ModelSelection,
 } from "../../../ports/outbound/agent-session-port";
 import { createLunaInputMessage, toLlmMessages } from "./luna-input-message";
@@ -40,6 +43,7 @@ import {
 	parseProviderErrorEvent,
 } from "./pi-error-classification";
 import type { RequestFailureSignals } from "./pi-error-classification";
+import { toPiAgentTool } from "./pi-tool-adapter";
 import type { TranscriptWriter } from "./pi-transcript";
 
 const FAST_SERVICE_TIER = "priority";
@@ -98,7 +102,6 @@ export function resolveModel(models: Models, selection: ModelSelection): Model<A
 export type PiAgentSessionInput = Readonly<{
 	id: string;
 	spec: AgentSessionSpec;
-	tools: readonly AnyPiAgentTool[];
 	harness: HarnessToolSet;
 	models: Models;
 	retryDelaysMs: readonly number[];
@@ -124,6 +127,8 @@ export class PiAgentSession implements AgentSession {
 	readonly #transcript: TranscriptWriter;
 
 	#abortRequested = false;
+	// agent.state.tools に反映済みのツールの一覧。spec.tools() が同じオブジェクトを返す間は差し替えない。
+	#appliedTools: AgentSessionTools | undefined;
 	#activityWaiters: Array<{
 		filter: ActivityWaitFilter;
 		resolve: (wakeup: ActivityWakeup) => void;
@@ -144,6 +149,14 @@ export class PiAgentSession implements AgentSession {
 	#signals: RequestFailureSignals = EMPTY_REQUEST_FAILURE_SIGNALS;
 
 	constructor(input: PiAgentSessionInput) {
+		const opened = input.spec.tools();
+		// 遅延ツールはセッション冒頭の tools に入れないが、名前の重複は開く時点で弾く。
+		const deferredNames = new Set(opened.deferred.map((tool) => tool.name));
+		const initialTools = composeTools(
+			[...opened.tools, ...opened.deferred],
+			input.harness.tools,
+		).filter((tool) => !deferredNames.has(tool.name));
+
 		this.id = input.id;
 		this.#input = input;
 		this.#compactionSettings = input.compaction;
@@ -154,13 +167,14 @@ export class PiAgentSession implements AgentSession {
 		this.#transcript = input.transcript;
 		this.#modelSelection = input.spec.model;
 		this.#phaseSince = input.now().toISOString();
+		this.#appliedTools = deferredNames.size === 0 ? opened : undefined;
 
 		this.#agent = new Agent({
 			initialState: {
 				systemPrompt: input.spec.systemPrompt,
 				model: resolveModel(input.models, input.spec.model),
 				thinkingLevel: input.spec.model.thinking,
-				tools: [...input.tools],
+				tools: initialTools,
 			},
 			convertToLlm: toLlmMessages,
 			transformContext: (messages) => Promise.resolve(this.#transformContext(messages)),
@@ -206,6 +220,7 @@ export class PiAgentSession implements AgentSession {
 		if (input.length === 0) {
 			throw new Error(`Agent run requires input: ${this.id}`);
 		}
+		this.#refreshTools();
 		this.#pendingNotices = [];
 		this.#running = true;
 		const settled = Promise.withResolvers<void>();
@@ -401,6 +416,28 @@ export class PiAgentSession implements AgentSession {
 			this.#setPhase("running");
 			await this.#agent.continue();
 		}
+	}
+
+	// ツールの増減は run の境目でだけ反映する。run の中で変えると、ツール呼び出しの往復のたびに
+	// 宣言が挟まってプロンプトキャッシュが崩れるため。差分は pi が会話の後ろの system で宣言する。
+	#refreshTools(): void {
+		const next = this.#spec.tools();
+		if (next === this.#appliedTools) {
+			return;
+		}
+		const tools = composeTools([...next.tools, ...next.deferred], this.#harness.tools);
+		const changes = getToolStateChanges(this.#agent.state.tools, tools);
+		// 宣言が同じでも、入れ直されたツールは新しい登録で実行させるため、常に差し替える。
+		this.#agent.state.tools = tools;
+		this.#appliedTools = next;
+		if (changes.toolsAdded.length === 0 && changes.toolsRemoved.length === 0) {
+			return;
+		}
+		this.#logger.info("agent.pi.tools_changed", {
+			added: changes.toolsAdded.map((tool) => tool.name),
+			removed: changes.toolsRemoved.map((tool) => tool.name),
+			sessionId: this.id,
+		});
 	}
 
 	#activityCount(): number {
@@ -606,6 +643,33 @@ export class PiAgentSession implements AgentSession {
 			throw new SessionClosedError(this.id);
 		}
 	}
+}
+
+// 同じ構成なら同じバイト列になるよう、登録されたツールは名前順に並べ、汎用ツールは決まった順で後ろに置く。
+function composeTools(
+	tools: readonly AgentTool[],
+	harness: readonly AnyPiAgentTool[],
+): AnyPiAgentTool[] {
+	const composed = [
+		...tools.toSorted((left, right) => compareCodePoints(left.name, right.name)).map(toPiAgentTool),
+		...harness,
+	];
+	const duplicated = findDuplicatedName(composed.map((tool) => tool.name));
+	if (duplicated !== undefined) {
+		throw new Error(`Duplicated agent tool name: ${duplicated}`);
+	}
+	return composed;
+}
+
+function findDuplicatedName(names: readonly string[]): string | undefined {
+	const seen = new Set<string>();
+	for (const name of names) {
+		if (seen.has(name)) {
+			return name;
+		}
+		seen.add(name);
+	}
+	return undefined;
 }
 
 function extractFinalText(message: AgentMessage | undefined): string | null {

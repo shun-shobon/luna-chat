@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 
 import { listenHono, readJsonRequestBody } from "../../../shared/hono-server";
-import type { HonoServerHandle } from "../../../shared/hono-server";
+import type { HonoServerHandle, HttpRouteHandler } from "../../../shared/hono-server";
 import type { HttpEventService } from "../application/http-event-service";
 import { httpEventRequestSchema } from "../domain/http-event";
 
@@ -11,7 +11,7 @@ export async function startHttpEventServer(
 		port: number;
 		service: HttpEventService;
 		onError(error: Error): void;
-		configure?(app: Hono): void;
+		findRoute(method: string, path: string): HttpRouteHandler | undefined;
 	}>,
 ): Promise<HonoServerHandle> {
 	const app = new Hono();
@@ -37,6 +37,11 @@ export async function startHttpEventServer(
 		});
 	});
 
-	input.configure?.(app);
+	app.all("*", async (context) => {
+		const handle = input.findRoute(context.req.method, context.req.path);
+		if (handle === undefined) return await context.notFound();
+		return await handle(context);
+	});
+
 	return await listenHono(app, input);
 }

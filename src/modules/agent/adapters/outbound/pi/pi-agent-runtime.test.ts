@@ -5,6 +5,7 @@ import path from "node:path";
 import {
 	createModels,
 	fauxAssistantMessage,
+	getCurrentTools,
 	fauxProvider,
 	fauxText,
 	fauxToolCall,
@@ -27,6 +28,7 @@ import { createActivityTable } from "../../../../tool/application/activity-table
 import type {
 	AgentSession,
 	AgentSessionSpec,
+	AgentSessionTools,
 	AgentTool,
 	AgentToolResult,
 } from "../../../ports/outbound/agent-session-port";
@@ -142,12 +144,20 @@ function spec(overrides: Partial<AgentSessionSpec> = {}): AgentSessionSpec {
 		cwd: "/workspace",
 		systemPrompt: "あなたはルナです。",
 		model: { provider: "faux", model: "faux-1", thinking: "off" },
-		tools: [],
+		tools: fixedTools([]),
 		harnessTools: [],
 		fastMode: () => false,
 		activities: createActivityTable(),
 		...overrides,
 	};
+}
+
+function fixedTools(
+	tools: readonly AgentTool[],
+	deferred: readonly AgentTool[] = [],
+): AgentSessionSpec["tools"] {
+	const list = { tools, deferred };
+	return () => list;
 }
 
 function tool(name: string, execute: AgentTool["execute"]): AgentTool {
@@ -310,7 +320,7 @@ describe("ツール", () => {
 			),
 			capture(requests, "完了"),
 		]);
-		const session = runtime.open(spec({ tools: [ok, imageOnly, failing, throwing] }));
+		const session = runtime.open(spec({ tools: fixedTools([ok, imageOnly, failing, throwing]) }));
 
 		const result = await session.run([input("使って")]);
 
@@ -360,8 +370,187 @@ describe("ツール", () => {
 		]);
 		expect(() =>
 			runtime.open(
-				spec({ tools: [tool("read", async () => ({ text: "", images: [], isError: false }))] }),
+				spec({
+					tools: fixedTools([tool("read", async () => ({ text: "", images: [], isError: false }))]),
+				}),
 			),
+		).toThrow("Duplicated agent tool name: read");
+		await vi.waitFor(() => {
+			expect(harnessDispose).toHaveBeenCalledTimes(1);
+		});
+	});
+});
+
+describe("ツールの差し替え", () => {
+	const ok = async (): Promise<AgentToolResult> => ({ text: "ok", images: [], isError: false });
+
+	function mutableTools(initial: Readonly<{ tools: AgentTool[]; deferred?: AgentTool[] }>) {
+		let list: AgentSessionTools = { tools: initial.tools, deferred: initial.deferred ?? [] };
+		return {
+			read: () => list,
+			set: (next: Readonly<{ tools: AgentTool[]; deferred?: AgentTool[] }>) => {
+				list = { tools: next.tools, deferred: next.deferred ?? [] };
+			},
+		};
+	}
+
+	function toolNames(context: TranscriptContext | undefined): string[] {
+		return getCurrentTools(context?.messages ?? []).map((declared) => declared.name);
+	}
+
+	function systemMessages(context: TranscriptContext | undefined) {
+		return (context?.messages ?? []).flatMap((message) =>
+			message.role === "system" ? [message] : [],
+		);
+	}
+
+	it("run の途中で増えたツールはその run では使わせず、次の run の始めに会話の後ろで宣言する", async () => {
+		const { runtime, faux, logger } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		const tools = mutableTools({ tools: [] });
+		const register = tool("register_tool", async () => {
+			tools.set({ tools: [register, tool("late_tool", ok)] });
+			return { text: "足した", images: [], isError: false };
+		});
+		tools.set({ tools: [register] });
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("register_tool", { value: "x" })], {
+				stopReason: "toolUse",
+			}),
+			capture(requests, "足した"),
+			capture(requests, "使える"),
+		]);
+		const session = runtime.open(spec({ tools: tools.read }));
+
+		await session.run([input("足して")]);
+		await session.run([input("次")]);
+
+		const [duringRun, nextRun] = [requests[0]?.context, requests[1]?.context];
+		expect(toolNames(duringRun)).toEqual(["register_tool"]);
+		expect(systemMessages(duringRun)).toHaveLength(1);
+		expect(toolNames(nextRun)).toEqual(["register_tool", "late_tool"]);
+		const [head, update] = systemMessages(nextRun);
+		expect(head).toEqual(systemMessages(duringRun)[0]);
+		expect(update?.toolsAdded?.map((declared) => declared.name)).toEqual(["late_tool"]);
+		expect(update?.toolsRemoved).toBeUndefined();
+		expect(logger.entries).toContainEqual({
+			level: "info",
+			event: "agent.pi.tools_changed",
+			context: {},
+			details: { added: ["late_tool"], removed: [], sessionId: session.id },
+		});
+	});
+
+	it("遅延ツールはセッション冒頭の tools に入れず、最初の run で後ろに宣言する", async () => {
+		const { runtime, faux } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([capture(requests, "ok")]);
+		const session = runtime.open(
+			spec({
+				tools: fixedTools(
+					[tool("eager_tool", ok)],
+					[tool("lazy_b_tool", ok), tool("lazy_a_tool", ok)],
+				),
+			}),
+		);
+
+		await session.run([input("やあ")]);
+
+		const [head, update] = systemMessages(requests[0]?.context);
+		expect(head?.toolsAdded?.map((declared) => declared.name)).toEqual(["eager_tool"]);
+		expect(update?.toolsAdded?.map((declared) => declared.name)).toEqual([
+			"lazy_a_tool",
+			"lazy_b_tool",
+		]);
+	});
+
+	it("外されたツールは次の run の始めに toolsRemoved で宣言する", async () => {
+		const { runtime, faux, logger } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		const tools = mutableTools({ tools: [tool("keep_tool", ok), tool("gone_tool", ok)] });
+		faux.setResponses([capture(requests, "1"), capture(requests, "2")]);
+		const session = runtime.open(spec({ tools: tools.read }));
+
+		await session.run([input("1")]);
+		tools.set({ tools: [tool("keep_tool", ok)] });
+		await session.run([input("2")]);
+
+		expect(toolNames(requests[0]?.context)).toEqual(["gone_tool", "keep_tool"]);
+		expect(toolNames(requests[1]?.context)).toEqual(["keep_tool"]);
+		expect(systemMessages(requests[1]?.context).at(-1)?.toolsRemoved).toEqual([
+			{ name: "gone_tool" },
+		]);
+		expect(logger.entries).toContainEqual({
+			level: "info",
+			event: "agent.pi.tools_changed",
+			context: {},
+			details: { added: [], removed: ["gone_tool"], sessionId: session.id },
+		});
+	});
+
+	it("宣言が同じまま入れ直されたツールは、宣言を足さずに新しい実行先で呼ぶ", async () => {
+		const { runtime, faux, logger } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		const tools = mutableTools({
+			tools: [tool("echo_tool", async () => ({ text: "古い", images: [], isError: false }))],
+		});
+		faux.setResponses([
+			capture(requests, "1"),
+			fauxAssistantMessage([fauxToolCall("echo_tool", { value: "x" }, { id: "call-1" })], {
+				stopReason: "toolUse",
+			}),
+			capture(requests, "2"),
+		]);
+		const session = runtime.open(spec({ tools: tools.read }));
+
+		await session.run([input("1")]);
+		tools.set({
+			tools: [tool("echo_tool", async () => ({ text: "新しい", images: [], isError: false }))],
+		});
+		await session.run([input("2")]);
+
+		expect(systemMessages(requests[1]?.context)).toHaveLength(1);
+		expect(toolResults(requests[1]?.context.messages ?? [])[0]?.content).toEqual([
+			fauxText("新しい"),
+		]);
+		expect(logger.entries.map((entry) => entry.event)).not.toContain("agent.pi.tools_changed");
+	});
+
+	it("差し替えで汎用ツールと名前が重なれば、その run を始めずに失敗する", async () => {
+		const harnessTool = {
+			name: "read",
+			label: "read",
+			description: "read a file",
+			parameters: { type: "object", properties: {} },
+			execute: async () => ({ content: [fauxText("中身")], details: undefined }),
+		};
+		const { runtime, faux } = await setup({ harnessTools: [harnessTool] });
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([capture(requests, "ok")]);
+		const tools = mutableTools({ tools: [] });
+		const session = runtime.open(spec({ tools: tools.read, harnessTools: ["read"] }));
+
+		tools.set({ tools: [tool("read", ok)] });
+
+		await expect(session.run([input("読んで")])).rejects.toThrow(
+			"Duplicated agent tool name: read",
+		);
+		expect(requests).toEqual([]);
+		expect(session.status().phase).toBe("idle");
+	});
+
+	it("遅延ツールが汎用ツールと名前が重なれば、開く時に断る", async () => {
+		const harnessTool = {
+			name: "read",
+			label: "read",
+			description: "read a file",
+			parameters: { type: "object", properties: {} },
+			execute: async () => ({ content: [fauxText("中身")], details: undefined }),
+		};
+		const { runtime, harnessDispose } = await setup({ harnessTools: [harnessTool] });
+
+		expect(() =>
+			runtime.open(spec({ tools: fixedTools([], [tool("read", ok)]), harnessTools: ["read"] })),
 		).toThrow("Duplicated agent tool name: read");
 		await vi.waitFor(() => {
 			expect(harnessDispose).toHaveBeenCalledTimes(1);
@@ -409,7 +598,7 @@ describe("続いている作業", () => {
 			}),
 			capture(requests, "見た"),
 		]);
-		const session = runtime.open(spec({ tools: [finishing] }));
+		const session = runtime.open(spec({ tools: fixedTools([finishing]) }));
 
 		await session.run([input("始めて")]);
 
@@ -519,7 +708,7 @@ describe("steer", () => {
 			fauxAssistantMessage([fauxToolCall("wait_tool", { value: "x" })], { stopReason: "toolUse" }),
 			capture(requests, "了解"),
 		]);
-		const session = runtime.open(spec({ tools: [waiting] }));
+		const session = runtime.open(spec({ tools: fixedTools([waiting]) }));
 
 		const running = session.run([input("始めて")]);
 		await started.promise;
@@ -564,7 +753,7 @@ describe("abort", () => {
 		faux.setResponses([
 			fauxAssistantMessage([fauxToolCall("block_tool", { value: "x" })], { stopReason: "toolUse" }),
 		]);
-		const session = runtime.open(spec({ tools: [blocking] }));
+		const session = runtime.open(spec({ tools: fixedTools([blocking]) }));
 
 		const running = session.run([input("始めて")]);
 		await started.promise;
