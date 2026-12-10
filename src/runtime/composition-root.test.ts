@@ -31,8 +31,8 @@ describe("application composition lifecycle", () => {
 				calls.push("dashboard.close");
 			},
 			events: {
-				stopActivities: vi.fn(async () => {
-					calls.push("events.stopActivities");
+				stopBackground: vi.fn(async () => {
+					calls.push("events.stopBackground");
 				}),
 			},
 			gateway: {
@@ -93,7 +93,7 @@ describe("application composition lifecycle", () => {
 				"http.stopIntake",
 				"homeAssistant.stopIntake",
 				"tasks.stopIntake",
-				"events.stopActivities",
+				"events.stopBackground",
 				"voice.stop",
 				"conversation.drain",
 				"automation.drain",

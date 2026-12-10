@@ -110,15 +110,8 @@ describe("createSessionFactory", () => {
 					"image_gen",
 				],
 				fastMode: expect.any(Function),
-				activities: expect.any(Object),
 			});
-			// ツールが始める作業と、セッションが受ける作業は同じ表でなければ通知が届かない。
-			const activities = harness.agent.open.mock.calls[0]?.[0].activities;
-			expect(harness.toolSets[kind].bind).toHaveBeenCalledWith({
-				ownerId: "owner-1",
-				origin,
-				activities,
-			});
+			expect(harness.toolSets[kind].bind).toHaveBeenCalledWith({ ownerId: "owner-1", origin });
 		},
 	);
 
@@ -190,9 +183,9 @@ function createHarness(workspaceDir: string) {
 		run: vi.fn(),
 		steer: vi.fn(),
 		abort: vi.fn(),
-		hasActivity: vi.fn(),
-		waitForActivity: vi.fn(),
-		stopActivities: vi.fn(),
+		hasBackground: vi.fn(),
+		waitForBackground: vi.fn(),
+		stopBackground: vi.fn(),
 		setModel: vi.fn(),
 		close: vi.fn(),
 		status: vi.fn(),
