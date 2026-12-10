@@ -24,9 +24,6 @@
 | `ha_list_entities` / `ha_get_state` / `ha_list_services` / `ha_call_service`                                                               | Home Assistantの状態の取得と操作（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ                | ◯              | ◯                |
 | `assist_respond`                                                                                                                           | Assistへの返答                                                                                                          | ◯              | ×                |
 | `voice_join` / `voice_leave` / `voice_report`                                                                                              | ボイスチャンネルへの参加・退出、音声モードの依頼の結果の報告（[voice.md](./voice.md)）。`[voice]` を設定した場合のみ    | ◯              | ×                |
-| `minecraft_goal` / `minecraft_observe` / `minecraft_name_place`                                                                            | Minecraftの目標の設定、観測、場所の命名（[minecraft.md](./minecraft.md)）。Minecraftの種類の作業エージェントのみ        | ×              | △                |
-
-- △は、Minecraftの種類の作業エージェントにだけ渡すことを表す。
 
 ツールの引数に `.agents/skills/<名前>/SKILL.md` のパスが含まれる `read` と `exec_command` の呼び出しを、そのskillの使用として `LUNA_HOME/state/skill-usage.json`（skill名ごとの最終使用時刻と回数）に記録する。日次整理が使われていないskillを見つけるのに使う。
 
