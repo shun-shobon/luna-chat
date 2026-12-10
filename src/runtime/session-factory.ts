@@ -24,7 +24,7 @@ const HARNESS_TOOLS: readonly HarnessToolName[] = [
 	"image_gen",
 ];
 
-export type SessionProfile = Readonly<{
+type SessionProfile = Readonly<{
 	developerInstructions: readonly string[];
 	// 作業エージェントは依頼文だけで動けるため、人格と記憶は必要な時に自分で読ませる。
 	includeWorkspaceInstructions: boolean;
@@ -54,19 +54,14 @@ export function createSessionFactory(input: {
 	createOwnerId?: (() => string) | undefined;
 	// 実行元ごとに、今のリクエストを高速モードで送るかを決める。VCに紐づいた会話を速く返すため。
 	fastMode: (origin: ToolOrigin) => boolean;
-	// 作業エージェントは、選択肢の名前（task_create の worker）ごとにツールと指示を選ぶ。
-	profiles: Readonly<{
-		conversation: SessionProfile;
-		event: SessionProfile;
-		worker: (workerName: string) => SessionProfile;
-	}>;
+	profiles: Readonly<Record<AgentSessionKind, SessionProfile>>;
 	readSkillsPrompt: () => string;
 	workspaceDir: string;
 }): OpenAgentSession {
 	const createOwnerId = input.createOwnerId ?? randomUUID;
 	return async (origin: ToolOrigin, model?: ModelSelection) => {
 		const kind = sessionKindOf(origin);
-		const profile = profileOf(input.profiles, origin);
+		const profile = input.profiles[kind];
 		const selected = model ?? profile.model?.();
 		if (selected === undefined) throw new Error(`A ${kind} session needs a model`);
 		const ownerId = createOwnerId();
@@ -92,14 +87,6 @@ export function createSessionFactory(input: {
 		});
 		return { ownerId, session };
 	};
-}
-
-function profileOf(
-	profiles: Parameters<typeof createSessionFactory>[0]["profiles"],
-	origin: ToolOrigin,
-): SessionProfile {
-	if (origin.kind === "task") return profiles.worker(origin.worker);
-	return profiles[origin.kind];
 }
 
 function sessionKindOf(origin: ToolOrigin): AgentSessionKind {
