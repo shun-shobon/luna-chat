@@ -82,15 +82,6 @@ import { HttpResponseRegistry } from "../modules/http/application/http-response-
 import { HTTP_EVENT_SOURCE } from "../modules/http/domain/http-event";
 import { IntentFileStore } from "../modules/intent/adapters/intent-file-store";
 import { IntentMatcher } from "../modules/intent/application/intent-matcher";
-import { JsonWorldMemoryStore } from "../modules/minecraft/adapters/json-world-memory-store";
-import { createMinecraftToolProvider } from "../modules/minecraft/adapters/minecraft-tool-provider";
-import {
-	createMineflayerConnector,
-	spawnMineflayerWorker,
-} from "../modules/minecraft/adapters/mineflayer-connection";
-import { PiDecisionModel } from "../modules/minecraft/adapters/pi-decision-model";
-import { MinecraftPlayService } from "../modules/minecraft/application/minecraft-play-service";
-import { MINECRAFT_WORKER_INSTRUCTIONS } from "../modules/minecraft/minecraft-instructions";
 import { createPinoLogger } from "../modules/observability/adapters/pino-logger";
 import { RecentLogBuffer } from "../modules/observability/adapters/recent-log-buffer";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
@@ -100,7 +91,6 @@ import {
 	createTaskReportToolProvider,
 } from "../modules/task/adapters/task-tool-provider";
 import { TaskService } from "../modules/task/application/task-service";
-import type { WorkerCatalog } from "../modules/task/domain/task";
 import { createWaitToolProvider } from "../modules/tool/adapters/wait-tool-provider";
 import { createToolSet } from "../modules/tool/application/tool-set";
 import { AivisSpeechSynthesizer } from "../modules/voice/adapters/aivis-speech-synthesizer";
@@ -137,12 +127,7 @@ import {
 	readHeartbeatContext,
 	readWorkspaceBaseInstructions,
 } from "../modules/workspace/application/workspace-instructions";
-import { MINECRAFT_WORKER_NAME } from "../modules/workspace/domain/workspace-config";
-import type {
-	MinecraftSetting,
-	TtsSetting,
-	VoiceSetting,
-} from "../modules/workspace/domain/workspace-config";
+import type { TtsSetting, VoiceSetting } from "../modules/workspace/domain/workspace-config";
 import {
 	createChatGptBackend,
 	createAgentModels,
@@ -153,7 +138,6 @@ import {
 } from "./agent-runtime";
 import { readRuntimeEnvironment } from "./runtime-environment";
 import { buildSystemPrompt, createSessionFactory } from "./session-factory";
-import type { SessionProfile } from "./session-factory";
 import { SESSION_DEVELOPER_INSTRUCTIONS } from "./session-instructions";
 
 const TYPING_REFRESH_INTERVAL_MS = 8_000;
@@ -246,36 +230,6 @@ export async function startLunaApplication(
 					accept: (input) => conversation?.accept(input) ?? false,
 					logger,
 				});
-	const minecraftSetting = workspace.config.minecraft;
-	const minecraft =
-		minecraftSetting === undefined
-			? undefined
-			: await createMinecraft({
-					setting: minecraftSetting,
-					lunaHomeDir: workspace.lunaHomeDir,
-					workspaceDir: workspace.workspaceDir,
-					logger,
-				});
-	const generalWorkers = workerCatalogOf(workspace.config.models.worker);
-	const workerCatalog: WorkerCatalog =
-		minecraftSetting === undefined
-			? generalWorkers
-			: {
-					...generalWorkers,
-					choices: [
-						...generalWorkers.choices,
-						{
-							name: MINECRAFT_WORKER_NAME,
-							description: minecraftSetting.planner.description,
-							model: {
-								provider: minecraftSetting.planner.provider,
-								model: minecraftSetting.planner.model,
-								thinking: minecraftSetting.planner.thinking,
-							},
-							exclusive: true,
-						},
-					],
-				};
 	const readAdapter = new DiscordReadAdapter(createDiscordReadClient(client));
 	const discordHistory = new DiscordConversationHistory(readAdapter);
 	const waitTools = createWaitToolProvider();
@@ -284,7 +238,7 @@ export async function startLunaApplication(
 			createDiscordToolProvider({ actions: actionAdapter, delegation, read: readAdapter }),
 			createHttpResponseToolProvider(httpResponses),
 			createAssistToolProvider(assistResponses),
-			createTaskBoardToolProvider(taskBoard, workerCatalog),
+			createTaskBoardToolProvider(taskBoard, workerCatalogOf(workspace.config.models.worker)),
 			waitTools,
 			...(homeAssistant === undefined ? [] : [homeAssistant.tools]),
 			...(voice === undefined ? [] : [createVoiceToolProvider(voice)]),
@@ -298,16 +252,8 @@ export async function startLunaApplication(
 		...(homeAssistant === undefined ? [] : [homeAssistant.tools]),
 	];
 	const workerTools = createToolSet(workerProviders, logger);
-	const minecraftTools =
-		minecraft === undefined
-			? undefined
-			: createToolSet([...workerProviders, createMinecraftToolProvider(minecraft)], logger);
 	const releaseTools = async (ownerId: string): Promise<void> => {
-		await Promise.all([
-			tools.release(ownerId),
-			workerTools.release(ownerId),
-			minecraftTools?.release(ownerId),
-		]);
+		await Promise.all([tools.release(ownerId), workerTools.release(ownerId)]);
 	};
 	const backend = createChatGptBackend(models);
 	const agent = createPiAgentRuntime({
@@ -320,10 +266,7 @@ export async function startLunaApplication(
 		requestTimeoutMs: workspace.config.agent.requestTimeoutMs,
 		skillUsage: new SkillUsageStore(resolve(workspace.lunaHomeDir, "state", "skill-usage.json")),
 	});
-	validateModelSelections(agent, {
-		...modelSelectionsOf(workspace.config.models),
-		...(minecraftSetting === undefined ? {} : { minecraft: minecraftSetting.planner }),
-	});
+	validateModelSelections(agent, modelSelectionsOf(workspace.config.models));
 	const usage = new UsagePoller({
 		fetch: async (signal) => await fetchUsage(backend, signal),
 		filePath: resolve(workspace.lunaHomeDir, "state", "usage.json"),
@@ -340,25 +283,6 @@ export async function startLunaApplication(
 		HOME_ASSISTANT_TOOL_INSTRUCTIONS,
 		HOME_ASSISTANT_WATCH_INSTRUCTIONS,
 	];
-	const generalWorkerProfile: SessionProfile = {
-		developerInstructions: withHomeAssistant(SESSION_DEVELOPER_INSTRUCTIONS.worker, [
-			HOME_ASSISTANT_TOOL_INSTRUCTIONS,
-		]),
-		includeWorkspaceInstructions: false,
-		model: undefined,
-		tools: workerTools,
-	};
-	const minecraftProfile: SessionProfile | undefined =
-		minecraftTools === undefined
-			? undefined
-			: {
-					...generalWorkerProfile,
-					developerInstructions: [
-						...generalWorkerProfile.developerInstructions,
-						MINECRAFT_WORKER_INSTRUCTIONS,
-					],
-					tools: minecraftTools,
-				};
 	const openSession = createSessionFactory({
 		agent,
 		fastMode: (origin) =>
@@ -384,10 +308,14 @@ export async function startLunaApplication(
 				model: () => workspace.config.models.event,
 				tools,
 			},
-			worker: (name) =>
-				name === MINECRAFT_WORKER_NAME && minecraftProfile !== undefined
-					? minecraftProfile
-					: generalWorkerProfile,
+			worker: {
+				developerInstructions: withHomeAssistant(SESSION_DEVELOPER_INSTRUCTIONS.worker, [
+					HOME_ASSISTANT_TOOL_INSTRUCTIONS,
+				]),
+				includeWorkspaceInstructions: false,
+				model: undefined,
+				tools: workerTools,
+			},
 		},
 		readSkillsPrompt: () => readWorkspaceSkillsPrompt(workspace.workspaceDir),
 		workspaceDir: workspace.workspaceDir,
@@ -399,7 +327,6 @@ export async function startLunaApplication(
 		() => homeAssistant?.connection.stop(),
 		() => typing.releaseAll(),
 		async () => await voice?.stop(),
-		async () => await minecraft?.stop(),
 		async () => await client.destroy(),
 		async () => await usage.stop(),
 	];
@@ -439,7 +366,6 @@ export async function startLunaApplication(
 			store: new JsonFileTaskStore(workspace.tasksDir, (path, error) => {
 				logger.error("task.file_invalid", { error, path });
 			}),
-			workers: workerCatalog,
 		});
 		tasks = taskService;
 		const intentMatcher = new IntentMatcher(
@@ -641,7 +567,6 @@ export async function startLunaApplication(
 					activity: () => recentLogs.list(),
 					agent: () => agent.status(),
 					homeAssistant: () => homeAssistant?.watcher.status() ?? null,
-					minecraft: () => minecraft?.snapshot() ?? null,
 					automation: () => automation.snapshot(),
 					workspace: () => trash.status(),
 					conversations: () => coordinator.snapshot(),
@@ -690,7 +615,6 @@ export async function startLunaApplication(
 					typingRelease: () => typing.releaseAll(),
 					usageStop: () => usage.stop(),
 					voiceStop: async () => await voice?.stop(),
-					minecraftStop: async () => await minecraft?.stop(),
 				});
 				await shutdownPromise;
 			},
@@ -710,14 +634,13 @@ export async function shutdownApplication(input: {
 	clientDestroy(): Promise<void>;
 	conversation: Pick<ConversationCoordinator, "drain" | "stopIntake">;
 	dashboardClose(): Promise<void>;
-	events: Pick<EventExecutor, "stopActivities">;
+	events: Pick<EventExecutor, "stopBackground">;
 	gateway: Pick<DiscordGatewayAdapter, "stop">;
 	homeAssistant: Readonly<{ stopIntake(): void; failPending(): void; stop(): void }>;
 	http: Pick<HttpEventService, "stopIntake" | "drain">;
 	httpClose(): Promise<void>;
 	httpFailPending(): void;
 	logger: LoggerPort & Readonly<{ flush(): Promise<void> }>;
-	minecraftStop(): Promise<void>;
 	tasks: Pick<TaskService, "drain" | "stopIntake">;
 	typingRelease(): void;
 	usageStop(): Promise<void>;
@@ -733,7 +656,7 @@ export async function shutdownApplication(input: {
 			runCleanup(() => input.homeAssistant.stopIntake()),
 			runCleanup(() => input.tasks.stopIntake()),
 			input.automation.stopIntake(),
-			input.events.stopActivities(),
+			input.events.stopBackground(),
 			input.voiceStop(),
 		],
 		failures,
@@ -749,8 +672,6 @@ export async function shutdownApplication(input: {
 			runCleanup(() => input.homeAssistant.stop()),
 			input.httpClose(),
 			input.dashboardClose(),
-			// タスクのセッションを閉じるとプレイも終わるが、ワーカーが残らないよう直接も止める。
-			input.minecraftStop(),
 			runCleanup(() => input.typingRelease()),
 			input.usageStop(),
 			input.clientDestroy(),
@@ -812,48 +733,6 @@ const VOICE_EVENT_TYPES: ReadonlySet<string> = new Set([
 	VOICE_DELEGATED_EVENT_TYPE,
 	VOICE_TRANSCRIPT_EVENT_TYPE,
 ]);
-
-async function createMinecraft(
-	input: Readonly<{
-		setting: MinecraftSetting;
-		lunaHomeDir: string;
-		workspaceDir: string;
-		logger: LoggerPort;
-	}>,
-): Promise<MinecraftPlayService> {
-	const { setting } = input;
-	const decisions = await PiDecisionModel.create({
-		...setting.decisionModel,
-		timeoutMs: setting.decisionTimeoutMs,
-		fetch: globalThis.fetch,
-	});
-	return new MinecraftPlayService({
-		connect: createMineflayerConnector(
-			{
-				host: setting.host,
-				port: setting.port,
-				username: setting.username,
-				actionsDir: resolve(input.workspaceDir, "minecraft", "actions"),
-			},
-			spawnMineflayerWorker,
-		),
-		decisions,
-		memory: new JsonWorldMemoryStore(
-			resolve(input.lunaHomeDir, "minecraft", setting.world, "memory.json"),
-		),
-		logger: input.logger,
-		now: () => new Date(),
-		schedule: (callback, milliseconds) => {
-			const timer = setTimeout(callback, milliseconds);
-			return () => clearTimeout(timer);
-		},
-		settings: {
-			world: setting.world,
-			decisionTimeoutMs: setting.decisionTimeoutMs,
-			plannerIntervalMs: setting.plannerIntervalMs,
-		},
-	});
-}
 
 async function createVoice(
 	input: Readonly<{
