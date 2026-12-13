@@ -10,7 +10,7 @@ export type ConversationPhase =
 	| "closing"
 	| "closed";
 
-export type ConversationRunPurpose = "conversation" | "session_memory";
+export type ConversationRunPurpose = "conversation" | "memory_checkpoint" | "session_memory";
 
 export type ConversationStatus = Readonly<{
 	context: JsonValue;

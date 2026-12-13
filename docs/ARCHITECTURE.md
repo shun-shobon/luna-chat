@@ -136,7 +136,9 @@ ABSENT
 COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── 実行中の入力は steer
      ▲                                          │ run 完了
      │                                          ▼
-     └──── queued input / debounce ◄──────── IDLE
+     └──── queued input / debounce ◄──────── IDLE ◄──────────┐
+                                                │ │ 間隔と短いアイドル │ run 完了
+                                                │ └──► RUNNING（memory_checkpoint）
                                                 │ idle deadline / end / shutdown
                                                 ▼
                                        RUNNING（session_end）
@@ -151,6 +153,7 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 - `RUNNING` の中の再試行待ちと圧縮は、エージェントのセッションの `status()` から読み、ダッシュボードには `retry_wait`・`compacting` として出す。
 - `IDLE` に入る時、バックグラウンド実行が残っていればアイドルタイマーの代わりに `waitForBackground()` を待つ。通知が届けば同じセッションで `RUNNING` に戻り、通知なしにすべて止まっていればアイドルタイマーを始める。待っている間に入力が届いた場合は、トークンを進めて待ちの結果を捨てる。
 - 記憶保存（`session_end`）を始める前に `stopBackground()` を呼ぶ。
+- 途中の記憶保存（`memory_checkpoint`）のタイマーはアイドルタイマーと同じトークンで管理し、入力が届けば両方を止める。途中の保存の実行中に届いた入力は steer せずにキューへ積み、完了後にすぐ会話として渡す。完了後はアイドルの期限を延ばさず、残りの時間で `IDLE` に戻る。
 - アクターはセッションが知っているIDの集合を持つ。受け付けた入力と初回コンテキストのイベントID、`remember` で渡されたIDを加え、セッションを閉じる時にキューに残った入力のIDだけにする。`acceptFollowUp(input, targetId)` は対象IDを知っていて終了処理に入っていない時だけ、`accept` と同じ経路で入力を扱う。アクターがなければ何もせず、セッションを開かない。
 
 ## 起動と終了

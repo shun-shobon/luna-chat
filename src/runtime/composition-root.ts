@@ -141,6 +141,8 @@ import { buildSystemPrompt, createSessionFactory } from "./session-factory";
 import { SESSION_DEVELOPER_INSTRUCTIONS } from "./session-instructions";
 
 const TYPING_REFRESH_INTERVAL_MS = 8_000;
+const MEMORY_CHECKPOINT_INTERVAL_MS = 30 * 60_000;
+const MEMORY_CHECKPOINT_IDLE_MS = 5 * 60_000;
 const SCHEDULE_RELOAD_DEBOUNCE_MS = 250;
 const SCHEDULE_CHECK_TIMEOUT_MS = 120_000;
 const SCHEDULE_CHECK_KILL_GRACE_MS = 5_000;
@@ -407,6 +409,8 @@ export async function startLunaApplication(
 				isImmediate: (event) =>
 					event.type === ASSIST_REQUESTED_EVENT_TYPE || VOICE_EVENT_TYPES.has(event.type),
 				initialHistoryLimit: workspace.config.discord.initialHistoryLimit,
+				memoryCheckpointIntervalMs: MEMORY_CHECKPOINT_INTERVAL_MS,
+				memoryCheckpointIdleMs: MEMORY_CHECKPOINT_IDLE_MS,
 				sessionMemoryEnabled: workspace.config.memory.enabled,
 				sessionIdleMs: workspace.config.discord.sessionIdleMs,
 				typingIdleMs: workspace.config.discord.typingIdleMs,

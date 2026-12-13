@@ -30,6 +30,9 @@ type ConversationCoordinatorOptions = Readonly<{
 	// 集約の待機（debounce・入力中の待機）をせずにすぐ実行へ渡す入力。音声の発話など。
 	isImmediate: (event: LunaEvent) => boolean;
 	initialHistoryLimit: number;
+	// 前回の記憶の保存からこれだけ経ち、かつアイドルがこれだけ続いたら、会話の途中でも記憶を保存する。
+	memoryCheckpointIntervalMs: number;
+	memoryCheckpointIdleMs: number;
 	sessionMemoryEnabled: boolean;
 	sessionIdleMs: number;
 	typingIdleMs: number;
@@ -129,6 +132,7 @@ type Command =
 	| Readonly<{ kind: "typing_idle"; userId: string; token: number }>
 	| Readonly<{ kind: "debounce"; token: number }>
 	| Readonly<{ kind: "idle"; token: number }>
+	| Readonly<{ kind: "memory_checkpoint"; token: number }>
 	| Readonly<{ kind: "background"; token: number; arrived: boolean }>
 	| Readonly<{
 			kind: "session_ready";
@@ -161,6 +165,10 @@ class ConversationActor {
 	#typingTimers = new Map<string, ScheduledTimeout>();
 	#debounceTimer: ScheduledTimeout | undefined;
 	#idleTimer: ScheduledTimeout | undefined;
+	#checkpointTimer: ScheduledTimeout | undefined;
+	// 前回の記憶の保存（なければセッションを開いた時）と、その後に会話の実行を終えたか。
+	#memorySavedAt: Date | undefined;
+	#unsavedConversation = false;
 	#shutdownRequested = false;
 	#shutdownWaiters: Array<() => void> = [];
 	#sessionStarted = false;
@@ -340,8 +348,13 @@ class ConversationActor {
 				return;
 			case "idle":
 				if (command.token !== this.#idleToken) return;
-				this.#idleTimer = undefined;
+				this.#cancelIdleTimers();
 				if (this.#phase === "idle") this.#preserveSessionMemory();
+				return;
+			case "memory_checkpoint":
+				if (command.token !== this.#idleToken || this.#phase !== "idle") return;
+				this.#checkpointTimer = undefined;
+				this.#saveMemoryCheckpoint();
 				return;
 			case "background":
 				if (command.token !== this.#idleToken || this.#phase !== "idle") return;
@@ -351,6 +364,7 @@ class ConversationActor {
 			case "session_ready":
 				this.#openingBatch = [];
 				this.#opened = command.opened;
+				this.#memorySavedAt = this.dependencies.now();
 				for (const event of command.history) this.#knownIds.add(event.id);
 				this.#logger.info("conversation.session_opened", {
 					eventCount: command.batch.length,
@@ -398,13 +412,18 @@ class ConversationActor {
 	}
 
 	#handleAccept(event: LunaEvent): void {
-		if (this.#endRequested || this.#purpose === "session_memory" || this.#phase === "closing") {
+		// 記憶の保存中に届いた入力は、保存の実行に混ぜず、終わってから会話として渡す。
+		if (
+			this.#endRequested ||
+			this.#purpose === "session_memory" ||
+			this.#purpose === "memory_checkpoint" ||
+			this.#phase === "closing"
+		) {
 			this.#queue.push(event);
 			return;
 		}
 		this.#idleToken += 1;
-		this.#idleTimer?.cancel();
-		this.#idleTimer = undefined;
+		this.#cancelIdleTimers();
 		if (this.#phase === "running" && this.#opened !== undefined) {
 			this.#activeEventIds.add(event.id);
 			this.#opened.session.steer(toEventMessage(event));
@@ -547,6 +566,8 @@ class ConversationActor {
 			this.#closeSession();
 			return;
 		}
+		const checkpointed = this.#purpose === "memory_checkpoint";
+		if (!checkpointed) this.#unsavedConversation = true;
 		if (this.#shutdownRequested || this.#endRequested) {
 			this.#preserveSessionMemory();
 			return;
@@ -554,12 +575,18 @@ class ConversationActor {
 		if (this.#queue.length > 0) this.#beginCollecting(true);
 		else {
 			this.#enter("idle");
-			this.#armIdle();
+			// 記憶の保存は会話ではないため、アイドルの期限を延ばさない。
+			this.#armIdle(checkpointed ? this.#idleDeadlineAt : undefined);
 		}
 	}
 
 	#preserveSessionMemory(): void {
-		if (this.#opened === undefined || !this.options.sessionMemoryEnabled) {
+		// 途中の保存の後に会話がなければ、保存するものが残っていない。
+		if (
+			this.#opened === undefined ||
+			!this.options.sessionMemoryEnabled ||
+			!this.#unsavedConversation
+		) {
 			this.#closeSession();
 			return;
 		}
@@ -574,30 +601,69 @@ class ConversationActor {
 		);
 	}
 
+	#saveMemoryCheckpoint(): void {
+		const opened = this.#opened;
+		if (opened === undefined) return;
+		this.#cancelIdleTimers();
+		this.#unsavedConversation = false;
+		this.#memorySavedAt = this.dependencies.now();
+		const date = formatLocalDate(this.#memorySavedAt);
+		this.#startRun(
+			[{ kind: "memory_checkpoint", text: JSON.stringify({ date, sessionId: opened.session.id }) }],
+			"memory_checkpoint",
+		);
+	}
+
 	// バックグラウンド実行が残っている間はアイドル時間を数えず、完了通知を待って同じセッションで続ける。
-	#armIdle(): void {
+	#armIdle(deadline?: Date): void {
 		const session = this.#opened?.session;
 		if (session === undefined || !session.hasBackground()) {
-			this.#resetIdleTimer();
+			this.#resetIdleTimer(deadline);
 			return;
 		}
 		const token = ++this.#idleToken;
-		this.#idleTimer?.cancel();
-		this.#idleTimer = undefined;
+		this.#cancelIdleTimers();
 		void session.waitForBackground().then((arrived) => {
 			this.#post({ kind: "background", token, arrived });
 		});
 	}
 
-	#resetIdleTimer(): void {
+	#resetIdleTimer(deadline?: Date): void {
 		if (this.#shutdownRequested) return;
 		const token = ++this.#idleToken;
-		this.#idleTimer?.cancel();
-		this.#idleDeadlineAt = new Date(this.dependencies.now().getTime() + this.options.sessionIdleMs);
-		this.#idleTimer = scheduleTimeout(
-			() => this.#post({ kind: "idle", token }),
-			this.options.sessionIdleMs,
+		this.#cancelIdleTimers();
+		const now = this.dependencies.now().getTime();
+		this.#idleDeadlineAt = deadline ?? new Date(now + this.options.sessionIdleMs);
+		const idleMs = Math.max(0, this.#idleDeadlineAt.getTime() - now);
+		this.#idleTimer = scheduleTimeout(() => this.#post({ kind: "idle", token }), idleMs);
+		this.#armMemoryCheckpoint(token, now, idleMs);
+	}
+
+	#armMemoryCheckpoint(token: number, now: number, idleMs: number): void {
+		if (
+			!this.options.sessionMemoryEnabled ||
+			!this.#unsavedConversation ||
+			this.#memorySavedAt === undefined
+		) {
+			return;
+		}
+		const checkpointMs = Math.max(
+			this.options.memoryCheckpointIdleMs,
+			this.#memorySavedAt.getTime() + this.options.memoryCheckpointIntervalMs - now,
 		);
+		// アイドルの期限までに間に合わなければ、閉じる時の保存に任せる。
+		if (checkpointMs >= idleMs) return;
+		this.#checkpointTimer = scheduleTimeout(
+			() => this.#post({ kind: "memory_checkpoint", token }),
+			checkpointMs,
+		);
+	}
+
+	#cancelIdleTimers(): void {
+		this.#idleTimer?.cancel();
+		this.#checkpointTimer?.cancel();
+		this.#idleTimer = undefined;
+		this.#checkpointTimer = undefined;
 	}
 
 	#beginCollecting(immediate: boolean): void {
@@ -640,6 +706,8 @@ class ConversationActor {
 		this.#opened = undefined;
 		this.#purpose = undefined;
 		this.#modelSettings = undefined;
+		this.#memorySavedAt = undefined;
+		this.#unsavedConversation = false;
 		this.#endRequested = false;
 		this.#endPending = false;
 	}
@@ -674,9 +742,8 @@ class ConversationActor {
 	#clearTimers(): void {
 		this.#clearTypingTimers();
 		this.#debounceTimer?.cancel();
-		this.#idleTimer?.cancel();
 		this.#debounceTimer = undefined;
-		this.#idleTimer = undefined;
+		this.#cancelIdleTimers();
 	}
 
 	#clearTypingTimers(): void {
