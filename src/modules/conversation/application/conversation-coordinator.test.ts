@@ -444,7 +444,10 @@ describe("ConversationCoordinator", () => {
 			expect(harness.runs[1]).toEqual({
 				sessionId: "session-1",
 				messages: [
-					{ kind: "session_end", text: JSON.stringify({ date: formatLocalDate(new Date()) }) },
+					{
+						kind: "session_end",
+						text: JSON.stringify({ date: formatLocalDate(new Date()), sessionId: "session-1" }),
+					},
 				],
 			});
 			expect(harness.coordinator.snapshot()).toMatchObject([
