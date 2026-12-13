@@ -25,8 +25,29 @@ export function createLunaInputMessage(
 
 function formatLunaInput(message: LunaInputMessage): string {
 	// 本文はJSONなので、`</` を同じ意味の `<\/` にしてDiscordの投稿などから外側のタグを閉じられないようにする。
-	return `<luna_input kind="${escapeAttribute(message.kind)}">\n${message.text.replaceAll("</", "<\\/")}\n</luna_input>`;
+	return `<luna_input kind="${escapeAttribute(message.kind)}">\n${formatArrivedAt(message.timestamp)}\n${message.text.replaceAll("</", "<\\/")}\n</luna_input>`;
 }
+
+// UTCの occurredAt から現地時刻を毎回計算させると読み違えるため、届いた時刻を現地時刻（TZ）で添える。
+function formatArrivedAt(timestamp: number): string {
+	const parts = Object.fromEntries(
+		new Intl.DateTimeFormat("ja-JP", ARRIVED_AT_FORMAT)
+			.formatToParts(timestamp)
+			.map((part) => [part.type, part.value]),
+	);
+	return `現在 ${parts["year"]}-${parts["month"]}-${parts["day"]} ${parts["hour"]}:${parts["minute"]} ${parts["timeZoneName"]}（${parts["weekday"]}）`;
+}
+
+const ARRIVED_AT_FORMAT: Intl.DateTimeFormatOptions = {
+	year: "numeric",
+	month: "2-digit",
+	day: "2-digit",
+	hour: "2-digit",
+	minute: "2-digit",
+	hourCycle: "h23",
+	weekday: "short",
+	timeZoneName: "short",
+};
 
 export function toLlmMessage(message: AgentMessage): Message | undefined {
 	switch (message.role) {

@@ -567,7 +567,11 @@ class ConversationActor {
 			this.#logError(error, "background/stop");
 		});
 		const date = formatLocalDate(this.dependencies.now());
-		this.#startRun([{ kind: "session_end", text: JSON.stringify({ date }) }], "session_memory");
+		const sessionId = this.#opened.session.id;
+		this.#startRun(
+			[{ kind: "session_end", text: JSON.stringify({ date, sessionId }) }],
+			"session_memory",
+		);
 	}
 
 	// バックグラウンド実行が残っている間はアイドル時間を数えず、完了通知を待って同じセッションで続ける。
