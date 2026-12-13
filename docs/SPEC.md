@@ -94,6 +94,7 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 | `task_board`                                          | `TaskSummary[]`                                                            | 会話とイベント実行の各実行の開始時                         |
 | `session_end`                                         | `{ date: string, sessionId: string }`（ローカル日付、記録のセッションID）  | セッション記憶保存                                         |
 | `memory_checkpoint`                                   | `{ date: string, sessionId: string }`                                      | 会話の途中の記憶保存                                       |
+| `memory_changed`                                      | `{ files: MemoryFileChange[] }`                                            | 記憶ファイルが外で変わった後の最初の入力                   |
 | `task_assignment` / `task_message` / `task_check`     | [tasks.md](./tasks.md) を参照                                              | 作業エージェント                                           |
 | `background_exit`                                     | `BackgroundExit`                                                           | バックグラウンド実行の終了                                 |
 
@@ -106,6 +107,22 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 アイドル期限に達した場合、`/luna end` を受けた場合、あるいは安全なシャットダウン時に処理中の実行が完了した場合、セッション記憶保存を実行する（`[memory].enabled = false` なら行わずに閉じる）。その前に、残っているバックグラウンド実行を止める。セッション記憶保存では、同じエージェントのセッションへ `session_end` を渡して実行し、エージェントが会話全体を要約して `memory/YYYY-MM-DD.md`（当日のローカル日付）に追記する。要約の見出しにはセッションIDを書かせ、日次メモからそのセッションの記録へ辿れるようにする。保存処理が完了すると、セッションを閉じる。
 
 会話が続いている間も、前回の記憶保存（なければセッションを開いた時）から30分以上経ち、かつアイドルが5分続いた時に、同じセッションへ `memory_checkpoint` を渡して途中の記憶保存を実行する。返事の途中には挟まず、その後に会話の実行がなければ行わない。アイドルの期限までに条件がそろわなければ行わず、閉じる時の保存に任せる。途中の保存の実行中に届いた入力は、保存の後に会話として渡す。途中の保存はアイドルの期限を延ばさない。エージェントには、`memory_checkpoint`・`session_end` のどちらでも、前回の `memory_checkpoint` より後の会話だけを書かせる。途中の保存の後に会話の実行がないまま閉じる時は、`session_end` を渡さずに閉じる。`[memory].enabled = false` なら途中の保存も行わない。
+
+### 記憶ファイルの変化
+
+会話セッションごとに、最後に見た `LUNA.md`・`MEMORY.md` と今日の日次メモ（`memory/YYYY-MM-DD.md`、ローカル日付）の版を覚える。開いた時は、`LUNA.md`・`MEMORY.md` はシステムプロンプトに入れた版、日次メモはその時の版とする。日付が変わった後の最初の入力では、前の日の日次メモの最後の変化と、新しい日の日次メモの変化を渡し、以後は新しい日の日次メモだけを見る。開いているセッションに入力（新しいバッチの開始か実行中の steer）を渡す時、ファイルが覚えた版から変わっていれば、入力の前に `memory_changed` を添え、今の版を覚え直す。閉じかけのセッションへは押し込まない。
+
+```ts
+type MemoryFileChange =
+	| { file: MemoryFileName; added: string[]; removed: string[] }
+	| { file: MemoryFileName; content: string | null };
+type MemoryFileName = "LUNA.md" | "MEMORY.md" | `memory/${string}.md`;
+```
+
+- 差分は空行を除いた行の出現回数で比べ、増えた行と消えた行を返す。消えた行があり、増減した行の文字数がファイルの半分を超える書き換えでは全文を渡す。追記だけなら、ファイルが現れた時も増えた行で渡す。消えた時は `content: null` を渡す。
+- そのセッションのシェル（`exec_command`・`write_stdin`）・`edit`・`write` の呼び出しの引数に含まれる行は、自分で書いた行として本人には渡さない。引数は直近の256KiB分を残す。
+- 同時に書いた場合は、`edit` が元の文と一致しないと失敗することで気づけるため、ロックはしない。
+- ファイルを読めなかった時（無い場合を除く）はエラーログを残し、添えずに続ける。
 
 最終応答の本文はどこにも送らず、記録にだけ残す。Discordへの発言はすべてツールで行い、返信しないこともエージェントの判断として認める。
 

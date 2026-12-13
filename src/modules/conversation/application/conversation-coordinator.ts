@@ -23,6 +23,7 @@ import type {
 } from "../domain/conversation-status";
 import type { ConversationHistoryPort } from "../ports/conversation-history-port";
 import type { ConversationIntentPort } from "../ports/conversation-intent-port";
+import type { ConversationMemoryPort } from "../ports/conversation-memory-port";
 import type { ConversationTaskBoardPort } from "../ports/conversation-task-board-port";
 
 type ConversationCoordinatorOptions = Readonly<{
@@ -42,6 +43,7 @@ type ConversationDependencies = Readonly<{
 	history: ConversationHistoryPort;
 	intents: ConversationIntentPort;
 	logger: LoggerPort;
+	memory: ConversationMemoryPort;
 	now: () => Date;
 	onBatchSettled(eventIds: readonly string[], succeeded: boolean): void;
 	openSession: OpenAgentSession;
@@ -426,6 +428,7 @@ class ConversationActor {
 		this.#cancelIdleTimers();
 		if (this.#phase === "running" && this.#opened !== undefined) {
 			this.#activeEventIds.add(event.id);
+			for (const message of this.#memoryChanges(this.#opened)) this.#opened.session.steer(message);
 			this.#opened.session.steer(toEventMessage(event));
 			for (const intent of this.dependencies.intents.match([event])) {
 				this.#opened.session.steer(intent);
@@ -482,7 +485,10 @@ class ConversationActor {
 		const batch = this.#queue.splice(0).toSorted(compareEvents);
 		for (const event of batch) this.#activeEventIds.add(event.id);
 		if (this.#opened !== undefined) {
-			this.#startRun(this.#batchMessages(batch), "conversation");
+			this.#startRun(
+				[...this.#memoryChanges(this.#opened), ...this.#batchMessages(batch)],
+				"conversation",
+			);
 			return;
 		}
 
@@ -614,6 +620,18 @@ class ConversationActor {
 		);
 	}
 
+	#memoryChanges(opened: OpenedAgentSession): readonly AgentInputMessage[] {
+		try {
+			const files = this.dependencies.memory.changesFor(opened.session.id);
+			return files.length === 0
+				? []
+				: [{ kind: "memory_changed", text: JSON.stringify({ files }) }];
+		} catch (error: unknown) {
+			this.#logError(error, "memory/read");
+			return [];
+		}
+	}
+
 	// バックグラウンド実行が残っている間はアイドル時間を数えず、完了通知を待って同じセッションで続ける。
 	#armIdle(deadline?: Date): void {
 		const session = this.#opened?.session;
@@ -683,6 +701,7 @@ class ConversationActor {
 		}
 		const token = ++this.#operationToken;
 		this.#enter("closing");
+		this.dependencies.memory.forget(opened.session.id);
 		void (async () => {
 			await this.#releaseTools(opened.ownerId);
 			await opened.session.close().catch((error: unknown) => {
@@ -692,6 +711,7 @@ class ConversationActor {
 	}
 
 	#closeStale(opened: OpenedAgentSession): void {
+		this.dependencies.memory.forget(opened.session.id);
 		void (async () => {
 			await this.#releaseTools(opened.ownerId);
 			await opened.session.close();

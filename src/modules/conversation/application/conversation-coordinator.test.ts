@@ -17,6 +17,7 @@ import type { LogEntry, LoggerPort } from "../../observability/ports/logger-port
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import type { OpenAgentSession } from "../../tool/ports/agent-session-factory-port";
 import type { ConversationSession } from "../domain/conversation-session";
+import type { MemoryFileChange } from "../domain/memory-file-change";
 import type { ConversationHistoryPort } from "../ports/conversation-history-port";
 import type { ConversationIntentPort } from "../ports/conversation-intent-port";
 import { ConversationCoordinator } from "./conversation-coordinator";
@@ -575,6 +576,7 @@ describe("ConversationCoordinator", () => {
 			// 保存の後に会話がないため、閉じる時の保存はしない。
 			expect(harness.runs).toHaveLength(2);
 			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
+			expect(harness.memory.forget).toHaveBeenCalledExactlyOnceWith("session-1");
 		});
 
 		it("アイドルが続く前に新着が来たら保存せず、会話が止んでから保存する", async () => {
@@ -656,6 +658,81 @@ describe("ConversationCoordinator", () => {
 
 			expect(harness.runs).toHaveLength(1);
 			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
+		});
+	});
+
+	describe("記憶ファイルの変化", () => {
+		const change: MemoryFileChange = { file: "MEMORY.md", added: ["- 新しい"], removed: [] };
+		const changed: AgentInputMessage = {
+			kind: "memory_changed",
+			text: JSON.stringify({ files: [change] }),
+		};
+
+		it("開いているセッションへの次の入力の前に、変わった分を添える", async () => {
+			const harness = createHarness();
+			await harness.startFirstRun("100");
+			expect(harness.memory.changesFor).not.toHaveBeenCalled();
+			harness.finishRun(0);
+			await harness.flush();
+
+			harness.memoryChanges.push(change);
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.advance(100);
+
+			expect(harness.memory.changesFor).toHaveBeenCalledWith("session-1");
+			expect(harness.runs[1]?.messages.slice(0, 2)).toEqual([
+				changed,
+				eventMessage(event("101", "2026-07-23T00:00:01.000Z")),
+			]);
+		});
+
+		it("実行中の新着では、新着の前にsteerする", async () => {
+			const harness = createHarness();
+			await harness.startFirstRun("100");
+
+			harness.memoryChanges.push(change);
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.flush();
+
+			expect(harness.sessions[0]?.steer.mock.calls).toEqual([
+				[changed],
+				[eventMessage(event("101", "2026-07-23T00:00:01.000Z"))],
+			]);
+		});
+
+		it("変わっていなければ何も添えない", async () => {
+			const harness = createHarness();
+			await harness.startFirstRun("100");
+			harness.finishRun(0);
+			await harness.flush();
+
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.advance(100);
+
+			expect(harness.runs[1]?.messages[0]).toEqual(
+				eventMessage(event("101", "2026-07-23T00:00:01.000Z")),
+			);
+		});
+
+		it("読めなければ記録して、添えずに続ける", async () => {
+			const harness = createHarness();
+			await harness.startFirstRun("100");
+			harness.finishRun(0);
+			await harness.flush();
+			harness.memory.changesFor.mockImplementationOnce(() => {
+				throw new Error("EACCES");
+			});
+
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.advance(100);
+
+			expect(harness.runs[1]?.messages[0]?.kind).toBe("discord_message");
+			expect(harness.logs).toContainEqual(
+				expect.objectContaining({
+					event: "conversation.operation_failed",
+					details: expect.objectContaining({ operation: "memory/read" }),
+				}),
+			);
 		});
 	});
 
@@ -1056,11 +1133,17 @@ function createHarness(
 	const logger = createRecordingLogger();
 	const onBatchSettled = vi.fn<(eventIds: readonly string[], succeeded: boolean) => void>();
 	const listFor = vi.fn(() => [{ id: "task-1", status: "running" }]);
+	const memoryChanges: MemoryFileChange[] = [];
+	const memory = {
+		changesFor: vi.fn((_sessionId: string) => memoryChanges.splice(0)),
+		forget: vi.fn<(sessionId: string) => void>(),
+	};
 	const coordinator = new ConversationCoordinator(
 		{
 			history: options.history ?? { fetchBefore: vi.fn(async () => []) },
 			intents: options.intents ?? { match: () => [] },
 			logger: options.wrapLogger?.(logger) ?? logger,
+			memory,
 			now: () => new Date(),
 			onBatchSettled,
 			openSession,
@@ -1106,6 +1189,8 @@ function createHarness(
 		flush,
 		listFor,
 		logs: logger.entries,
+		memory,
+		memoryChanges,
 		onBatchSettled,
 		openSession,
 		releaseTools,

@@ -20,6 +20,7 @@ import type {
 } from "../modules/agent/adapters/outbound/pi/pi-agent-session";
 import { toPiAgentTool } from "../modules/agent/adapters/outbound/pi/pi-tool-adapter";
 import { createShellTools } from "../modules/agent/adapters/outbound/pi/shell-tools";
+import { observeToolInput } from "../modules/agent/adapters/outbound/pi/tool-input-observer";
 import { createWebRunTool } from "../modules/agent/adapters/outbound/pi/web-run-tool";
 import type {
 	AgentSessionSpec,
@@ -31,6 +32,14 @@ import type { WorkerCatalog, WorkerChoice } from "../modules/task/domain/task";
 import { findSkillNames } from "../modules/workspace/adapters/skill-usage-store";
 import type { SkillUsageStore } from "../modules/workspace/adapters/skill-usage-store";
 import type { WorkerSetting, WorkspaceConfig } from "../modules/workspace/domain/workspace-config";
+
+// ワークスペースのファイルを書き得るツール。引数を記憶ファイルの変化の見分けに使う。
+const WRITING_TOOLS: ReadonlySet<HarnessToolName> = new Set([
+	"exec_command",
+	"write_stdin",
+	"edit",
+	"write",
+]);
 
 export const TURN_RETRY_DELAYS_MS: readonly number[] = [15_000, 60_000, 180_000];
 const COMPACTION_RESERVE_TOKENS = 16_384;
@@ -143,6 +152,8 @@ export function createPiAgentRuntime(input: {
 	logger: LoggerPort;
 	models: Models;
 	parentEnvironment: NodeJS.ProcessEnv;
+	// ファイルを書き得るツール（シェル、edit、write）の呼び出しの引数の文字列を渡す。
+	recordToolInput: (sessionId: string, texts: readonly string[]) => void;
 	requestTimeoutMs: number;
 	skillUsage: SkillUsageStore;
 }): PiAgentRuntime {
@@ -166,7 +177,10 @@ export function createPiAgentRuntime(input: {
 			keepRecentTokens: COMPACTION_KEEP_RECENT_TOKENS,
 		},
 		createHarnessTools: (spec, context) =>
-			createHarnessTools(spec, context, input.backend, childEnvironment, recordSkillUse),
+			createHarnessTools(spec, context, input.backend, childEnvironment, {
+				recordSkillUse,
+				recordToolInput: (texts) => input.recordToolInput(context.sessionId, texts),
+			}),
 		hasCredentials: () => existsSync(credentialsPath(input.lunaHomeDir)),
 		logger: input.logger,
 		now: () => new Date(),
@@ -182,7 +196,10 @@ function createHarnessTools(
 	context: HarnessToolContext,
 	backend: ChatGptBackend,
 	environment: Readonly<Record<string, string | undefined>>,
-	recordSkillUse: (names: readonly string[]) => void,
+	observers: Readonly<{
+		recordSkillUse: (names: readonly string[]) => void;
+		recordToolInput: (texts: readonly string[]) => void;
+	}>,
 ): HarnessToolSet {
 	const wanted = new Set<HarnessToolName>(spec.harnessTools);
 	const shell =
@@ -231,9 +248,14 @@ function createHarnessTools(
 	return {
 		tools: candidates
 			.filter(([name]) => wanted.has(name))
-			.map(([name, tool]) =>
-				name === "read" || name === "exec_command" ? observeSkillUse(tool, recordSkillUse) : tool,
-			),
+			.map(([name, tool]) => {
+				const observed = WRITING_TOOLS.has(name)
+					? observeToolInput(tool, observers.recordToolInput)
+					: tool;
+				return name === "read" || name === "exec_command"
+					? observeSkillUse(observed, observers.recordSkillUse)
+					: observed;
+			}),
 		background: shell?.background ?? NO_BACKGROUND,
 		dispose: async () => await shell?.dispose(),
 	};

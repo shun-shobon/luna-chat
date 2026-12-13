@@ -21,6 +21,7 @@ import { MemoryMaintenanceController } from "../modules/automation/application/m
 import { RetentionCleaner } from "../modules/automation/application/retention-cleaner";
 import { ScheduleController } from "../modules/automation/application/schedule-controller";
 import type { AutomationWorkspacePort } from "../modules/automation/ports/automation-workspace-port";
+import { MemoryFileViews } from "../modules/conversation/adapters/memory-file-views";
 import { ConversationCoordinator } from "../modules/conversation/application/conversation-coordinator";
 import type { AcceptedConversationEvent } from "../modules/conversation/domain/conversation-session";
 import { startDashboardServer } from "../modules/dashboard/adapters/dashboard-server";
@@ -258,6 +259,7 @@ export async function startLunaApplication(
 		await Promise.all([tools.release(ownerId), workerTools.release(ownerId)]);
 	};
 	const backend = createChatGptBackend(models);
+	const memoryViews = new MemoryFileViews(workspace.workspaceDir, () => new Date());
 	const agent = createPiAgentRuntime({
 		backend,
 		compactionModel: workspace.config.models.compaction,
@@ -265,6 +267,7 @@ export async function startLunaApplication(
 		logger,
 		models,
 		parentEnvironment: process.env,
+		recordToolInput: (sessionId, texts) => memoryViews.recordToolInput(sessionId, texts),
 		requestTimeoutMs: workspace.config.agent.requestTimeoutMs,
 		skillUsage: new SkillUsageStore(resolve(workspace.lunaHomeDir, "state", "skill-usage.json")),
 	});
@@ -320,6 +323,7 @@ export async function startLunaApplication(
 			},
 		},
 		readSkillsPrompt: () => readWorkspaceSkillsPrompt(workspace.workspaceDir),
+		trackConversationMemory: (sessionId, files) => memoryViews.track(sessionId, files),
 		workspaceDir: workspace.workspaceDir,
 	});
 
@@ -389,6 +393,7 @@ export async function startLunaApplication(
 					},
 				},
 				logger,
+				memory: memoryViews,
 				now: () => new Date(),
 				onBatchSettled: (eventIds, succeeded) => {
 					for (const eventId of eventIds) {

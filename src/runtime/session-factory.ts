@@ -55,6 +55,11 @@ export function createSessionFactory(input: {
 	fastMode: (origin: ToolOrigin) => boolean;
 	profiles: Readonly<Record<AgentSessionKind, SessionProfile>>;
 	readSkillsPrompt: () => string;
+	// 会話セッションが記憶ファイルのどの版を見て始めたかを覚えさせる。
+	trackConversationMemory: (
+		sessionId: string,
+		files: Readonly<{ luna: string | undefined; memory: string | undefined }>,
+	) => void;
 	workspaceDir: string;
 }): OpenAgentSession {
 	const createOwnerId = input.createOwnerId ?? randomUUID;
@@ -82,6 +87,7 @@ export function createSessionFactory(input: {
 			harnessTools: HARNESS_TOOLS,
 			fastMode: () => input.fastMode(origin),
 		});
+		if (kind === "conversation") input.trackConversationMemory(session.id, instructions);
 		return { ownerId, session };
 	};
 }
