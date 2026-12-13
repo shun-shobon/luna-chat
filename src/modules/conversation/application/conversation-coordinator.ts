@@ -415,10 +415,11 @@ class ConversationActor {
 
 	#handleAccept(event: LunaEvent): void {
 		// 記憶の保存中に届いた入力は、保存の実行に混ぜず、終わってから会話として渡す。
+		// #purpose は次の実行まで残るため、途中の保存は実行中に限る。
 		if (
 			this.#endRequested ||
 			this.#purpose === "session_memory" ||
-			this.#purpose === "memory_checkpoint" ||
+			(this.#phase === "running" && this.#purpose === "memory_checkpoint") ||
 			this.#phase === "closing"
 		) {
 			this.#queue.push(event);
