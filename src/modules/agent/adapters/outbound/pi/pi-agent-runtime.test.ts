@@ -336,6 +336,87 @@ describe("ツール", () => {
 		]);
 	});
 
+	describe("JSON文字列で届いた引数", () => {
+		const sendTool = (received: unknown[]): AgentTool => ({
+			name: "send_tool",
+			description: "send",
+			parameters: {
+				type: "object",
+				properties: {
+					target: {
+						oneOf: [
+							{
+								type: "object",
+								properties: { kind: { type: "string", const: "channel" } },
+								required: ["kind"],
+							},
+							{
+								type: "object",
+								properties: { kind: { type: "string", const: "dm_user" } },
+								required: ["kind"],
+							},
+						],
+					},
+					files: { type: "array", items: { type: "object" } },
+					content: { type: "string" },
+					note: { anyOf: [{ type: "string" }, { type: "null" }] },
+				},
+				required: ["target"],
+			},
+			execute: async (args) => {
+				received.push(args);
+				return { text: "送った", images: [], isError: false };
+			},
+		});
+
+		it("文字列を受け付けない引数だけを戻し、文字列の引数はJSONの形でもそのまま渡す", async () => {
+			const { runtime, faux } = await setup();
+			const received: unknown[] = [];
+			faux.setResponses([
+				fauxAssistantMessage(
+					[
+						fauxToolCall("send_tool", {
+							target: '{"kind": "channel"}',
+							files: '[{"path":"/a.png"}]',
+							content: '{"kind":"channel"}',
+							note: "[1]",
+						}),
+					],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage("完了"),
+			]);
+
+			await runtime.open(spec({ tools: [sendTool(received)] })).run([input("送って")]);
+
+			expect(received).toEqual([
+				{
+					target: { kind: "channel" },
+					files: [{ path: "/a.png" }],
+					content: '{"kind":"channel"}',
+					note: "[1]",
+				},
+			]);
+		});
+
+		it("JSONとして読めない文字列は戻さず、検証エラーを返す", async () => {
+			const { runtime, faux } = await setup();
+			const requests: { context: TranscriptContext; model: string }[] = [];
+			const received: unknown[] = [];
+			faux.setResponses([
+				fauxAssistantMessage([fauxToolCall("send_tool", { target: "{kind: channel" })], {
+					stopReason: "toolUse",
+				}),
+				capture(requests, "失敗"),
+			]);
+
+			await runtime.open(spec({ tools: [sendTool(received)] })).run([input("送って")]);
+
+			expect(received).toEqual([]);
+			expect(toolResults(requests[0]?.context.messages ?? [])[0]?.isError).toBe(true);
+		});
+	});
+
 	it("汎用ツールを Luna のツールと一緒に渡し、名前の重複は拒否する", async () => {
 		const harnessTool = {
 			name: "read",
