@@ -48,29 +48,30 @@ describe("MemoryFileViews", () => {
 		]);
 	});
 
-	it("今日の日次メモは開いた時の版からの追記を渡し、日付が変わったら新しい日へ移る", async () => {
-		const now = { value: new Date(2026, 11, 13, 23, 50) };
-		const { workspaceDir, views } = await setup(
-			{
-				"LUNA.md": "私はルナ",
-				"MEMORY.md": MEMORY,
-				"memory/2026-12-13.md": "## 朝の会話\n- 起きた",
-			},
-			() => now.value,
-		);
+	it("memory/ 以下の .md は開いた時の版からの変化を渡し、ほかのファイルは見ない", async () => {
+		const { workspaceDir, views } = await setup({
+			"LUNA.md": "私はルナ",
+			"MEMORY.md": MEMORY,
+			"memory/2026-12-13.md": "## 朝の会話\n- 起きた",
+			"memory/topics/cats.md": "- 猫は三毛",
+		});
 		views.track("session-1", files);
 		expect(views.changesFor("session-1")).toEqual([]);
 
 		await appendFile(join(workspaceDir, "memory/2026-12-13.md"), "\n## 夜の会話\n- 寝る");
 		await writeFile(join(workspaceDir, "memory/2026-12-14.md"), "## 深夜\n- まだ起きてる");
-		now.value = new Date(2026, 11, 14, 0, 10);
+		await writeFile(join(workspaceDir, "memory/topics/cats.md"), "- 猫は黒");
+		await writeFile(join(workspaceDir, "memory/heartbeat-state.json"), "{}");
 
 		expect(views.changesFor("session-1")).toEqual([
 			{ file: "memory/2026-12-13.md", added: ["## 夜の会話", "- 寝る"], removed: [] },
 			{ file: "memory/2026-12-14.md", added: ["## 深夜", "- まだ起きてる"], removed: [] },
+			{ file: "memory/topics/cats.md", content: "- 猫は黒" },
 		]);
-		await appendFile(join(workspaceDir, "memory/2026-12-13.md"), "\n- 前の日への追記");
-		expect(views.changesFor("session-1")).toEqual([]);
+		await rm(join(workspaceDir, "memory/topics/cats.md"));
+		expect(views.changesFor("session-1")).toEqual([
+			{ file: "memory/topics/cats.md", content: null },
+		]);
 	});
 
 	it("消えたファイルは null にし、忘れたセッションや知らないセッションには何も返さない", async () => {
@@ -87,6 +88,7 @@ describe("MemoryFileViews", () => {
 	it.skipIf(process.getuid?.() === 0)("無いこと以外で読めなければ例外にする", async () => {
 		const { workspaceDir, views } = await setup({ "LUNA.md": "私はルナ", "MEMORY.md": MEMORY });
 		views.track("session-1", files);
+		await writeFile(join(workspaceDir, "MEMORY.md"), `${MEMORY}\n- 犬も好き`);
 		await chmod(join(workspaceDir, "MEMORY.md"), 0o000);
 
 		expect(() => views.changesFor("session-1")).toThrow("EACCES");
@@ -95,7 +97,6 @@ describe("MemoryFileViews", () => {
 
 async function setup(
 	initial: Readonly<Record<string, string>>,
-	now: () => Date = () => new Date(2026, 11, 13, 12, 0),
 ): Promise<{ workspaceDir: string; views: MemoryFileViews }> {
 	const workspaceDir = await mkdtemp(join(tmpdir(), "luna-memory-views-"));
 	temporaryDirectories.push(workspaceDir);
@@ -106,5 +107,5 @@ async function setup(
 			await writeFile(path, content);
 		}),
 	);
-	return { workspaceDir, views: new MemoryFileViews(workspaceDir, now) };
+	return { workspaceDir, views: new MemoryFileViews(workspaceDir) };
 }
