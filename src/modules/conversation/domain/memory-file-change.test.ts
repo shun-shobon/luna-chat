@@ -71,6 +71,27 @@ describe("describeMemoryFileChange", () => {
 		).toEqual({ file: "memory/2026-12-14.md", added: ["## 朝", "- 起きた"], removed: [] });
 	});
 
+	it("載せきれない変化は増減した行の数だけを返す", () => {
+		const long = Array.from(
+			{ length: 100 },
+			(_, index) => `- ${String(index)} ${"あ".repeat(100)}`,
+		);
+
+		expect(describeMemoryFileChange("memory/topics/a.md", undefined, long.join("\n"), "")).toEqual({
+			file: "memory/topics/a.md",
+			omitted: { added: 100, removed: 0 },
+		});
+		const rewritten = long.map((line) => line.replace("あ", "い"));
+		expect(
+			describeMemoryFileChange("memory/topics/a.md", long.join("\n"), rewritten.join("\n"), ""),
+		).toEqual({ file: "memory/topics/a.md", omitted: { added: 100, removed: 100 } });
+		// 全文が短ければ、大きな書き換えでも全文を渡す。
+		expect(describeMemoryFileChange("memory/topics/a.md", long.join("\n"), "- 短い", "")).toEqual({
+			file: "memory/topics/a.md",
+			content: "- 短い",
+		});
+	});
+
 	it("消えたファイルは null を返す", () => {
 		expect(describeMemoryFileChange("MEMORY.md", BASE, undefined, "")).toEqual({
 			file: "MEMORY.md",

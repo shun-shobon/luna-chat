@@ -1,45 +1,42 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 
-import { formatLocalDate } from "../../../shared/local-date";
-import { describeMemoryFileChange } from "../domain/memory-file-change";
+import { describeMemoryFileChange, isMemoryFileName } from "../domain/memory-file-change";
 import type { MemoryFileChange, MemoryFileName } from "../domain/memory-file-change";
 import type { ConversationMemoryPort } from "../ports/conversation-memory-port";
 
 // 自分で書いた行を見分けるために残す、ツール呼び出しの引数の量。古いものから捨てる。
 const OWN_TEXT_LIMIT = 256 * 1024;
 
+type Files = ReadonlyMap<MemoryFileName, string>;
+
 type SessionView = {
-	seen: Map<MemoryFileName, string | undefined>;
+	seen: Files;
 	ownTexts: string[];
 	ownLength: number;
 };
 
+type CachedFile = Readonly<{ mtimeMs: number; size: number; content: string }>;
+
 export class MemoryFileViews implements ConversationMemoryPort {
 	readonly #workspaceDir: string;
-	readonly #now: () => Date;
 	readonly #views = new Map<string, SessionView>();
+	// memory/ には数百のファイルがあるため、更新時刻と大きさが変わったものだけを読み直し、中身はセッション間で共有する。
+	readonly #cache = new Map<MemoryFileName, CachedFile>();
 
-	constructor(workspaceDir: string, now: () => Date) {
+	constructor(workspaceDir: string) {
 		this.#workspaceDir = workspaceDir;
-		this.#now = now;
 	}
 
-	// LUNA.md・MEMORY.md はシステムプロンプトに入れた版を、日次メモは開いた時の版を、そのセッションが見た版にする。
+	// LUNA.md・MEMORY.md はシステムプロンプトに入れた版を、memory/ は開いた時の版を、そのセッションが見た版にする。
 	track(
 		sessionId: string,
 		files: Readonly<{ luna: string | undefined; memory: string | undefined }>,
 	): void {
-		const daily = this.#dailyFile();
-		this.#views.set(sessionId, {
-			seen: new Map([
-				["LUNA.md", files.luna],
-				["MEMORY.md", files.memory],
-				[daily, this.#read(daily)],
-			]),
-			ownTexts: [],
-			ownLength: 0,
-		});
+		const seen = new Map(this.#readAll());
+		setOrDelete(seen, "LUNA.md", files.luna);
+		setOrDelete(seen, "MEMORY.md", files.memory);
+		this.#views.set(sessionId, { seen, ownTexts: [], ownLength: 0 });
 	}
 
 	// セッションのツール呼び出しの引数。ここに含まれる行は、そのセッションへ差分として戻さない。
@@ -58,19 +55,19 @@ export class MemoryFileViews implements ConversationMemoryPort {
 	changesFor(sessionId: string): readonly MemoryFileChange[] {
 		const view = this.#views.get(sessionId);
 		if (view === undefined) return [];
-		const daily = this.#dailyFile();
-		// 日付が変わった後は、前の日の最後の変化を渡してから新しい日の日次メモに移る。
-		const files = new Set<MemoryFileName>([...view.seen.keys(), daily]);
+		const current = this.#readAll();
 		const ownText = view.ownTexts.join("\n");
-		const changes = [...files].flatMap((file) => {
-			const current = this.#read(file);
-			const change = describeMemoryFileChange(file, view.seen.get(file), current, ownText);
-			view.seen.set(file, current);
+		const files = new Set([...view.seen.keys(), ...current.keys()]);
+		const changes = [...files].toSorted().flatMap((file) => {
+			const change = describeMemoryFileChange(
+				file,
+				view.seen.get(file),
+				current.get(file),
+				ownText,
+			);
 			return change === undefined ? [] : [change];
 		});
-		for (const file of view.seen.keys()) {
-			if (file.startsWith("memory/") && file !== daily) view.seen.delete(file);
-		}
+		view.seen = current;
 		return changes;
 	}
 
@@ -78,18 +75,58 @@ export class MemoryFileViews implements ConversationMemoryPort {
 		this.#views.delete(sessionId);
 	}
 
-	#dailyFile(): MemoryFileName {
-		return `memory/${formatLocalDate(this.#now())}.md`;
+	#readAll(): Files {
+		const names: MemoryFileName[] = ["LUNA.md", "MEMORY.md", ...this.#listMemoryDirectory()];
+		const files = new Map<MemoryFileName, string>();
+		for (const name of names) {
+			const content = this.#read(name);
+			if (content !== undefined) files.set(name, content);
+		}
+		for (const name of this.#cache.keys()) {
+			if (!files.has(name)) this.#cache.delete(name);
+		}
+		return files;
 	}
 
-	#read(file: MemoryFileName): string | undefined {
+	#listMemoryDirectory(): MemoryFileName[] {
 		try {
-			return readFileSync(resolve(this.#workspaceDir, file), "utf8");
+			return readdirSync(resolve(this.#workspaceDir, "memory"), {
+				encoding: "utf8",
+				recursive: true,
+			}).flatMap((entry): MemoryFileName[] => {
+				const name = `memory/${entry.split(sep).join("/")}`;
+				return isMemoryFileName(name) ? [name] : [];
+			});
+		} catch (error: unknown) {
+			if (isNotFound(error)) return [];
+			throw error;
+		}
+	}
+
+	#read(name: MemoryFileName): string | undefined {
+		const path = join(this.#workspaceDir, name);
+		try {
+			const stats = statSync(path);
+			if (!stats.isFile()) return undefined;
+			const cached = this.#cache.get(name);
+			if (cached?.mtimeMs === stats.mtimeMs && cached.size === stats.size) return cached.content;
+			const content = readFileSync(path, "utf8");
+			this.#cache.set(name, { mtimeMs: stats.mtimeMs, size: stats.size, content });
+			return content;
 		} catch (error: unknown) {
 			if (isNotFound(error)) return undefined;
 			throw error;
 		}
 	}
+}
+
+function setOrDelete(
+	files: Map<MemoryFileName, string>,
+	name: MemoryFileName,
+	content: string | undefined,
+): void {
+	if (content === undefined) files.delete(name);
+	else files.set(name, content);
 }
 
 function isNotFound(error: unknown): boolean {

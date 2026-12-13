@@ -259,7 +259,7 @@ export async function startLunaApplication(
 		await Promise.all([tools.release(ownerId), workerTools.release(ownerId)]);
 	};
 	const backend = createChatGptBackend(models);
-	const memoryViews = new MemoryFileViews(workspace.workspaceDir, () => new Date());
+	const memoryViews = new MemoryFileViews(workspace.workspaceDir);
 	const agent = createPiAgentRuntime({
 		backend,
 		compactionModel: workspace.config.models.compaction,
