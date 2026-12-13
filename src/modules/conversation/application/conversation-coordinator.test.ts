@@ -628,6 +628,30 @@ describe("ConversationCoordinator", () => {
 			expect(harness.runs[3]?.messages[0]?.kind).toBe("session_end");
 		});
 
+		it("保存を終えた後の新着は、アイドルの期限を待たずに同じセッションで会話として渡す", async () => {
+			const harness = createHarness({
+				sessionMemoryEnabled: true,
+				memoryCheckpoint: { intervalMs: 0, idleMs: 300 },
+			});
+			await harness.startFirstRun("100");
+			harness.finishRun(0);
+			await harness.flush();
+			await harness.advance(300);
+			harness.finishRun(1);
+			await harness.flush();
+
+			harness.accept("101", "2026-07-23T00:00:00.500Z");
+			await harness.advance(100);
+
+			expect(harness.runs[2]).toEqual({
+				sessionId: "session-1",
+				messages: expect.arrayContaining([eventMessage(event("101", "2026-07-23T00:00:00.500Z"))]),
+			});
+			expect(harness.coordinator.snapshot()).toMatchObject([
+				{ phase: "running", purpose: "conversation" },
+			]);
+		});
+
 		it("アイドルの期限までに間隔が経たなければ、閉じる時の保存に任せる", async () => {
 			const harness = createHarness({
 				sessionMemoryEnabled: true,
