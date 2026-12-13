@@ -17,7 +17,7 @@ import type {
 	SimpleStreamOptions,
 	TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { formatLocalDate } from "../../../../../shared/local-date";
@@ -38,7 +38,12 @@ const NOW = new Date("2026-11-14T12:00:00+09:00");
 const temporaryDirectories: string[] = [];
 const openedSessions: AgentSession[] = [];
 
+beforeEach(() => {
+	vi.stubEnv("TZ", "Asia/Tokyo");
+});
+
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	// 記録の書き込みが残ったまま消すと ENOTEMPTY になるため、先に閉じて書き込みを待つ。
 	await Promise.all(openedSessions.splice(0).map((session) => session.close()));
 	await Promise.all(
@@ -231,10 +236,23 @@ describe("PiAgentRuntime の実行", () => {
 
 		expect(result).toEqual({ status: "completed", finalText: "こんにちは" });
 		expect(texts(requests[0]?.context.messages ?? [], "user")).toEqual([
-			'<luna_input kind="discord_message">\nやあ\n</luna_input>',
-			'<luna_input kind="wake">\n起きて\n</luna_input>',
+			'<luna_input kind="discord_message">\n現在 2026-11-14 12:00 JST（土）\nやあ\n</luna_input>',
+			'<luna_input kind="wake">\n現在 2026-11-14 12:00 JST（土）\n起きて\n</luna_input>',
 		]);
 		expect(session.status().phase).toBe("idle");
+	});
+
+	it("入力に添える時刻は TZ の現地時刻にする", async () => {
+		vi.stubEnv("TZ", "America/New_York");
+		const { runtime, faux } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([capture(requests, "はい")]);
+
+		await runtime.open(spec()).run([input("やあ")]);
+
+		expect(texts(requests[0]?.context.messages ?? [], "user")).toEqual([
+			'<luna_input kind="discord_message">\n現在 2026-11-13 22:00 GMT-5（金）\nやあ\n</luna_input>',
+		]);
 	});
 
 	it("高速モードの間のリクエストだけ service_tier priority を付け、ほかの項目はそのまま送る", async () => {
@@ -468,7 +486,7 @@ describe("バックグラウンド実行", () => {
 		expect(session.hasBackground()).toBe(true);
 		await session.run([]);
 		expect(texts(requests[0]?.context.messages ?? [], "user").at(-1)).toBe(
-			'<luna_input kind="background_exit">\n{"id":"bg-1"}\n</luna_input>',
+			'<luna_input kind="background_exit">\n現在 2026-11-14 12:00 JST（土）\n{"id":"bg-1"}\n</luna_input>',
 		);
 		expect(session.hasBackground()).toBe(false);
 		await expect(session.waitForBackground()).resolves.toBe(false);
@@ -493,7 +511,7 @@ describe("バックグラウンド実行", () => {
 		await session.run([input("始めて")]);
 
 		expect(texts(requests[0]?.context.messages ?? [], "user").at(-1)).toBe(
-			'<luna_input kind="background_exit">\n{"id":"bg-1"}\n</luna_input>',
+			'<luna_input kind="background_exit">\n現在 2026-11-14 12:00 JST（土）\n{"id":"bg-1"}\n</luna_input>',
 		);
 		expect(session.hasBackground()).toBe(false);
 	});
@@ -550,7 +568,7 @@ describe("steer", () => {
 
 		await expect(running).resolves.toEqual({ status: "completed", finalText: "了解" });
 		expect(texts(requests[0]?.context.messages ?? [], "user").at(-1)).toBe(
-			'<luna_input kind="steer">\n追加の指示\n</luna_input>',
+			'<luna_input kind="steer">\n現在 2026-11-14 12:00 JST（土）\n追加の指示\n</luna_input>',
 		);
 	});
 
@@ -564,8 +582,8 @@ describe("steer", () => {
 		await session.run([input("先に")]);
 
 		expect(texts(requests[0]?.context.messages ?? [], "user")).toEqual([
-			'<luna_input kind="discord_message">\n先に\n</luna_input>',
-			'<luna_input kind="steer">\n後から\n</luna_input>',
+			'<luna_input kind="discord_message">\n現在 2026-11-14 12:00 JST（土）\n先に\n</luna_input>',
+			'<luna_input kind="steer">\n現在 2026-11-14 12:00 JST（土）\n後から\n</luna_input>',
 		]);
 	});
 });
@@ -629,8 +647,8 @@ describe("エラーと再試行", () => {
 		await expect(running).resolves.toEqual({ status: "completed", finalText: "復帰した" });
 		expect(session.status().retries).toBe(1);
 		expect(texts(requests[0]?.context.messages ?? [], "user")).toEqual([
-			'<luna_input kind="discord_message">\n始めて\n</luna_input>',
-			'<luna_input kind="steer">\n待っている間の指示\n</luna_input>',
+			'<luna_input kind="discord_message">\n現在 2026-11-14 12:00 JST（土）\n始めて\n</luna_input>',
+			'<luna_input kind="steer">\n現在 2026-11-14 12:00 JST（土）\n待っている間の指示\n</luna_input>',
 		]);
 	});
 
@@ -810,7 +828,7 @@ describe("圧縮", () => {
 		const nextRequestUserTexts = texts(requests[3]?.context.messages ?? [], "user");
 		expect(nextRequestUserTexts[0]).toBe(userTexts[0]);
 		expect(nextRequestUserTexts.at(-1)).toBe(
-			'<luna_input kind="discord_message">\nD\n</luna_input>',
+			'<luna_input kind="discord_message">\n現在 2026-11-14 12:00 JST（土）\nD\n</luna_input>',
 		);
 
 		const transcript = await readTranscript(transcriptDir, session.id);
