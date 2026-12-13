@@ -17,6 +17,7 @@ import type { LogEntry, LoggerPort } from "../../observability/ports/logger-port
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import type { OpenAgentSession } from "../../tool/ports/agent-session-factory-port";
 import type { ConversationSession } from "../domain/conversation-session";
+import type { MemoryFileChange } from "../domain/memory-file-change";
 import type { ConversationHistoryPort } from "../ports/conversation-history-port";
 import type { ConversationIntentPort } from "../ports/conversation-intent-port";
 import { ConversationCoordinator } from "./conversation-coordinator";
@@ -539,6 +540,202 @@ describe("ConversationCoordinator", () => {
 		});
 	});
 
+	describe("途中の記憶の保存", () => {
+		const checkpoint = (sessionId: string): AgentInputMessage => ({
+			kind: "memory_checkpoint",
+			text: JSON.stringify({ date: formatLocalDate(new Date()), sessionId }),
+		});
+
+		it("前回の保存から間隔が経ち、アイドルが続いたら保存し、アイドルの期限は延ばさない", async () => {
+			const harness = createHarness({
+				sessionMemoryEnabled: true,
+				memoryCheckpoint: { intervalMs: 500, idleMs: 300 },
+			});
+			await harness.startFirstRun("100");
+			harness.finishRun(0);
+			await harness.flush();
+
+			await harness.advance(499);
+			expect(harness.runs).toHaveLength(1);
+			await harness.advance(1);
+			expect(harness.runs[1]).toEqual({
+				sessionId: "session-1",
+				messages: [checkpoint("session-1")],
+			});
+			expect(harness.coordinator.snapshot()).toMatchObject([
+				{ phase: "running", purpose: "memory_checkpoint" },
+			]);
+
+			harness.finishRun(1);
+			await harness.flush();
+			expect(harness.coordinator.snapshot()).toMatchObject([
+				{ phase: "idle", idleDeadlineAt: "2026-07-23T00:00:01.100Z" },
+			]);
+			await harness.advance(500);
+
+			// 保存の後に会話がないため、閉じる時の保存はしない。
+			expect(harness.runs).toHaveLength(2);
+			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
+			expect(harness.memory.forget).toHaveBeenCalledExactlyOnceWith("session-1");
+		});
+
+		it("アイドルが続く前に新着が来たら保存せず、会話が止んでから保存する", async () => {
+			const harness = createHarness({
+				sessionMemoryEnabled: true,
+				memoryCheckpoint: { intervalMs: 0, idleMs: 300 },
+			});
+			await harness.startFirstRun("100");
+			harness.finishRun(0);
+			await harness.flush();
+
+			await harness.advance(200);
+			harness.accept("101", "2026-07-23T00:00:00.300Z");
+			await harness.advance(100);
+			expect(harness.runs[1]?.messages[0]?.kind).toBe("discord_message");
+			harness.finishRun(1);
+			await harness.flush();
+
+			await harness.advance(299);
+			expect(harness.runs).toHaveLength(2);
+			await harness.advance(1);
+			expect(harness.runs[2]?.messages).toEqual([checkpoint("session-1")]);
+		});
+
+		it("保存中の新着は保存の後で会話として渡し、閉じる時にはその後の分を保存する", async () => {
+			const harness = createHarness({
+				sessionMemoryEnabled: true,
+				memoryCheckpoint: { intervalMs: 0, idleMs: 300 },
+			});
+			await harness.startFirstRun("100");
+			harness.finishRun(0);
+			await harness.flush();
+			await harness.advance(300);
+			expect(harness.runs[1]?.messages).toEqual([checkpoint("session-1")]);
+
+			harness.accept("101", "2026-07-23T00:00:00.500Z");
+			await harness.flush();
+			expect(harness.sessions[0]?.steer).not.toHaveBeenCalled();
+			harness.finishRun(1);
+			await harness.flush();
+			expect(harness.runs[2]?.messages[0]).toEqual(
+				eventMessage(event("101", "2026-07-23T00:00:00.500Z")),
+			);
+
+			harness.finishRun(2);
+			await harness.flush();
+			expect(harness.coordinator.endSession(session.key)).toBe(true);
+			await harness.flush();
+			expect(harness.runs[3]?.messages[0]?.kind).toBe("session_end");
+		});
+
+		it("アイドルの期限までに間隔が経たなければ、閉じる時の保存に任せる", async () => {
+			const harness = createHarness({
+				sessionMemoryEnabled: true,
+				memoryCheckpoint: { intervalMs: 2_000, idleMs: 300 },
+			});
+			await harness.startFirstRun("100");
+			harness.finishRun(0);
+			await harness.flush();
+
+			await harness.advance(1_000);
+
+			expect(harness.runs.map((run) => run.messages[0]?.kind)).toEqual([
+				"discord_message",
+				"session_end",
+			]);
+		});
+
+		it("記憶保存が無効なら途中でも保存しない", async () => {
+			const harness = createHarness({
+				sessionMemoryEnabled: false,
+				memoryCheckpoint: { intervalMs: 0, idleMs: 300 },
+			});
+			await harness.startFirstRun("100");
+			harness.finishRun(0);
+			await harness.flush();
+
+			await harness.advance(1_000);
+
+			expect(harness.runs).toHaveLength(1);
+			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
+		});
+	});
+
+	describe("記憶ファイルの変化", () => {
+		const change: MemoryFileChange = { file: "MEMORY.md", added: ["- 新しい"], removed: [] };
+		const changed: AgentInputMessage = {
+			kind: "memory_changed",
+			text: JSON.stringify({ files: [change] }),
+		};
+
+		it("開いているセッションへの次の入力の前に、変わった分を添える", async () => {
+			const harness = createHarness();
+			await harness.startFirstRun("100");
+			expect(harness.memory.changesFor).not.toHaveBeenCalled();
+			harness.finishRun(0);
+			await harness.flush();
+
+			harness.memoryChanges.push(change);
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.advance(100);
+
+			expect(harness.memory.changesFor).toHaveBeenCalledWith("session-1");
+			expect(harness.runs[1]?.messages.slice(0, 2)).toEqual([
+				changed,
+				eventMessage(event("101", "2026-07-23T00:00:01.000Z")),
+			]);
+		});
+
+		it("実行中の新着では、新着の前にsteerする", async () => {
+			const harness = createHarness();
+			await harness.startFirstRun("100");
+
+			harness.memoryChanges.push(change);
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.flush();
+
+			expect(harness.sessions[0]?.steer.mock.calls).toEqual([
+				[changed],
+				[eventMessage(event("101", "2026-07-23T00:00:01.000Z"))],
+			]);
+		});
+
+		it("変わっていなければ何も添えない", async () => {
+			const harness = createHarness();
+			await harness.startFirstRun("100");
+			harness.finishRun(0);
+			await harness.flush();
+
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.advance(100);
+
+			expect(harness.runs[1]?.messages[0]).toEqual(
+				eventMessage(event("101", "2026-07-23T00:00:01.000Z")),
+			);
+		});
+
+		it("読めなければ記録して、添えずに続ける", async () => {
+			const harness = createHarness();
+			await harness.startFirstRun("100");
+			harness.finishRun(0);
+			await harness.flush();
+			harness.memory.changesFor.mockImplementationOnce(() => {
+				throw new Error("EACCES");
+			});
+
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.advance(100);
+
+			expect(harness.runs[1]?.messages[0]?.kind).toBe("discord_message");
+			expect(harness.logs).toContainEqual(
+				expect.objectContaining({
+					event: "conversation.operation_failed",
+					details: expect.objectContaining({ operation: "memory/read" }),
+				}),
+			);
+		});
+	});
+
 	describe("/luna end", () => {
 		it("セッションがなければ終了を受け付けない", () => {
 			const harness = createHarness();
@@ -866,6 +1063,7 @@ function createHarness(
 		intents?: ConversationIntentPort;
 		wrapLogger?: (logger: LoggerPort) => LoggerPort;
 		sessionMemoryEnabled?: boolean;
+		memoryCheckpoint?: { intervalMs: number; idleMs: number };
 		isImmediate?: (event: LunaEvent) => boolean;
 	} = {},
 ) {
@@ -935,11 +1133,17 @@ function createHarness(
 	const logger = createRecordingLogger();
 	const onBatchSettled = vi.fn<(eventIds: readonly string[], succeeded: boolean) => void>();
 	const listFor = vi.fn(() => [{ id: "task-1", status: "running" }]);
+	const memoryChanges: MemoryFileChange[] = [];
+	const memory = {
+		changesFor: vi.fn((_sessionId: string) => memoryChanges.splice(0)),
+		forget: vi.fn<(sessionId: string) => void>(),
+	};
 	const coordinator = new ConversationCoordinator(
 		{
 			history: options.history ?? { fetchBefore: vi.fn(async () => []) },
 			intents: options.intents ?? { match: () => [] },
 			logger: options.wrapLogger?.(logger) ?? logger,
+			memory,
 			now: () => new Date(),
 			onBatchSettled,
 			openSession,
@@ -950,6 +1154,9 @@ function createHarness(
 			debounceMs: 100,
 			isImmediate: options.isImmediate ?? (() => false),
 			initialHistoryLimit: 20,
+			// 既定ではアイドルの期限より後にして、途中の記憶の保存を起こさない。
+			memoryCheckpointIntervalMs: options.memoryCheckpoint?.intervalMs ?? 10_000,
+			memoryCheckpointIdleMs: options.memoryCheckpoint?.idleMs ?? 10_000,
 			sessionIdleMs: 1_000,
 			sessionMemoryEnabled: options.sessionMemoryEnabled ?? false,
 			typingIdleMs: 50,
@@ -982,6 +1189,8 @@ function createHarness(
 		flush,
 		listFor,
 		logs: logger.entries,
+		memory,
+		memoryChanges,
 		onBatchSettled,
 		openSession,
 		releaseTools,

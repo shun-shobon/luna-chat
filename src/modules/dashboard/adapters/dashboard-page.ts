@@ -352,6 +352,9 @@ details > summary::-webkit-details-marker { display: none; }
 	function isActivePhase(phase) {
 		return phase !== "idle" && phase !== "collecting";
 	}
+	function isSavingMemory(c) {
+		return c.purpose === "session_memory" || c.purpose === "memory_checkpoint";
+	}
 	function eventLabel(event) {
 		var label = EVENT_TYPES[event.eventType];
 		if (label === undefined && event.eventSource === "http") label = "HTTPイベント";
@@ -372,7 +375,7 @@ details > summary::-webkit-details-marker { display: none; }
 		var parts = [];
 		if (s.agent.auth !== "ready") parts.push((AGENT_STATE[s.agent.auth] || [s.agent.auth])[0] + "のため、新しい思考を始められません");
 		var thinking = s.conversations.filter(function (c) { return isActivePhase(c.phase); });
-		var memory = thinking.filter(function (c) { return c.purpose === "session_memory"; });
+		var memory = thinking.filter(isSavingMemory);
 		if (thinking.length - memory.length > 0) parts.push((thinking.length - memory.length) + "件の会話に応答中");
 		if (memory.length > 0) parts.push(memory.length + "件の会話の記憶を保存中");
 		var collecting = s.conversations.filter(function (c) { return c.phase === "collecting"; });
@@ -421,7 +424,7 @@ details > summary::-webkit-details-marker { display: none; }
 		var items = s.conversations.slice().sort(function (a, b) { return order(a) - order(b) || a.key.localeCompare(b.key); });
 		replace("conversations", items.length === 0 ? empty("開いている会話はありません") : items.map(function (c) {
 			var phase = PHASES[c.phase] || [c.phase, "s-idle"];
-			if (c.purpose === "session_memory" && isActivePhase(c.phase)) phase = ["記憶を保存中", "s-busy"];
+			if (isSavingMemory(c) && isActivePhase(c.phase)) phase = ["記憶を保存中", "s-busy"];
 			var facts = [h("span", null, "この状態 ", h("b", null, since(c.phaseSince)))];
 			if (c.queuedEvents > 0) facts.push(fact("未処理", c.queuedEvents + "件"));
 			if (c.retries > 0) facts.push(fact("再試行", c.retries + "回目"));

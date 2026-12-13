@@ -112,6 +112,10 @@ describe("createSessionFactory", () => {
 				fastMode: expect.any(Function),
 			});
 			expect(harness.toolSets[kind].bind).toHaveBeenCalledWith({ ownerId: "owner-1", origin });
+			// 会話だけが記憶ファイルの変化を受け取るため、システムプロンプトに入れた版を覚えさせる。
+			expect(harness.trackConversationMemory.mock.calls).toEqual(
+				kind === "conversation" ? [["session-1", { luna: "I am Luna.", memory: "Remember." }]] : [],
+			);
 		},
 	);
 
@@ -211,6 +215,13 @@ function createHarness(workspaceDir: string) {
 		worker: toolSet(tools.worker),
 	};
 	const readSkillsPrompt = vi.fn(() => "SKILLS");
+	const trackConversationMemory =
+		vi.fn<
+			(
+				sessionId: string,
+				files: Readonly<{ luna: string | undefined; memory: string | undefined }>,
+			) => void
+		>();
 	let ownerCount = 0;
 	const fastOrigins: ToolOrigin[] = [];
 	const open = createSessionFactory({
@@ -223,9 +234,20 @@ function createHarness(workspaceDir: string) {
 			worker: profile("worker"),
 		},
 		readSkillsPrompt,
+		trackConversationMemory,
 		workspaceDir,
 	});
-	return { agent, fastOrigins, models, open, readSkillsPrompt, session, tools, toolSets };
+	return {
+		agent,
+		fastOrigins,
+		models,
+		open,
+		readSkillsPrompt,
+		session,
+		tools,
+		toolSets,
+		trackConversationMemory,
+	};
 
 	function model(kind: AgentSessionKind): ModelSelection {
 		return { provider: "openai-codex", model: `${kind}-model`, thinking: "medium" };

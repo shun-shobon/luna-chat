@@ -65,7 +65,7 @@ src/
 | モジュール       | 主な責務・所有する概念                                                                       | 公開インターフェース（ポート）                                                                                 | 主なアダプター                                                                                 |
 | ---------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `discord`        | メッセージ正規化、スコープ判定、Discordツール、タイピング管理                                | イベント変換、ツールプロバイダ、Discord API呼び出し、Gateway購読                                               | discord.js Gateway/REST                                                                        |
-| `conversation`   | セッション状態、入力キュー、アイドル監視、記憶保存、モデル設定                               | `accept`、`acceptFollowUp`、`remember`、`configure`、`endSession`、`typing`、`stopIntake`、`drain`             | Discordコントローラー、履歴取得                                                                |
+| `conversation`   | セッション状態、入力キュー、アイドル監視、記憶保存、記憶ファイルの変化の配布、モデル設定     | `accept`、`acceptFollowUp`、`remember`、`configure`、`endSession`、`typing`、`stopIntake`、`drain`             | Discordコントローラー、履歴取得                                                                |
 | `agent`          | エージェントのセッション、再試行、圧縮、記録、汎用ツール、認証と使用枠                       | `open`（セッションの `run`・`steer`・`abort`・`setModel`・`close`）、`listModels`、`status`、`ModelStreamPort` | pi-agent-core、pi-ai、pi-coding-agent、ファイル                                                |
 | `event`          | 共通イベント（`LunaEvent`）と入力メッセージへの変換、ワンショット実行                        | `execute`                                                                                                      | なし（EventExecutorがセッションを開いて実行する）                                              |
 | `http`           | HTTPイベントの検証、受付、完了待ち応答                                                       | `submit`、`stopIntake`、`drain`                                                                                | Hono、`http_respond` ツール                                                                    |
@@ -136,7 +136,9 @@ ABSENT
 COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── 実行中の入力は steer
      ▲                                          │ run 完了
      │                                          ▼
-     └──── queued input / debounce ◄──────── IDLE
+     └──── queued input / debounce ◄──────── IDLE ◄──────────┐
+                                                │ │ 間隔と短いアイドル │ run 完了
+                                                │ └──► RUNNING（memory_checkpoint）
                                                 │ idle deadline / end / shutdown
                                                 ▼
                                        RUNNING（session_end）
@@ -151,6 +153,8 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 - `RUNNING` の中の再試行待ちと圧縮は、エージェントのセッションの `status()` から読み、ダッシュボードには `retry_wait`・`compacting` として出す。
 - `IDLE` に入る時、バックグラウンド実行が残っていればアイドルタイマーの代わりに `waitForBackground()` を待つ。通知が届けば同じセッションで `RUNNING` に戻り、通知なしにすべて止まっていればアイドルタイマーを始める。待っている間に入力が届いた場合は、トークンを進めて待ちの結果を捨てる。
 - 記憶保存（`session_end`）を始める前に `stopBackground()` を呼ぶ。
+- 途中の記憶保存（`memory_checkpoint`）のタイマーはアイドルタイマーと同じトークンで管理し、入力が届けば両方を止める。途中の保存の実行中に届いた入力は steer せずにキューへ積み、完了後にすぐ会話として渡す。完了後はアイドルの期限を延ばさず、残りの時間で `IDLE` に戻る。
+- 記憶ファイルの版（`ConversationMemoryPort`）は、セッションファクトリーが開いた時に覚えさせ、シェル・`edit`・`write` の呼び出しの引数をセッションごとに受け取って自分で書いた行の見分けに使い、閉じる時に忘れる。差分は次の入力（バッチの開始か steer）の直前に1回だけ読む。
 - アクターはセッションが知っているIDの集合を持つ。受け付けた入力と初回コンテキストのイベントID、`remember` で渡されたIDを加え、セッションを閉じる時にキューに残った入力のIDだけにする。`acceptFollowUp(input, targetId)` は対象IDを知っていて終了処理に入っていない時だけ、`accept` と同じ経路で入力を扱う。アクターがなければ何もせず、セッションを開かない。
 
 ## 起動と終了

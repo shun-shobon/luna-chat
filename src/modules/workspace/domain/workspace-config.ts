@@ -84,7 +84,7 @@ export const DEFAULT_WORKSPACE_CONFIG: WorkspaceConfig = {
 		allowedChannelIds: [],
 		debounceMs: 5_000,
 		initialHistoryLimit: 20,
-		sessionIdleMs: 1_800_000,
+		sessionIdleMs: 3_300_000,
 		typingIdleMs: 10_000,
 	},
 	heartbeat: {
