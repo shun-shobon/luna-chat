@@ -42,6 +42,14 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 - 直近のリクエストの入力トークン数がモデルの文脈長から予約分（16384トークン）を引いた値を超えたら、`[models.compaction]` のモデルで古い部分を要約し、以後のリクエストでは「システムプロンプト、要約、直近の約20000トークン分」を送る。
 - セッションの記録は [SPEC.md](./SPEC.md) の「記録の保持」のとおり追記する。
 
+## 記録からの再開
+
+閉じたセッションを、セッションIDを指定して記録から開き直せる。作業エージェントの続きの実行（[tasks.md](./tasks.md)）で使う。
+
+- 記録は `LUNA_HOME/sessions/` の日付のディレクトリから `<セッションID>.jsonl` を探す。見つからなければ再開できない。同じIDのセッションが開いている場合、記録が読めない場合、形式に合わない行がある場合は再開の失敗とする。
+- システムプロンプト・ツール・モデルは開き直す時に渡したものを使い、記録からは会話（入力、モデルの応答、ツールの結果、途中のsystemメッセージ）と最後の圧縮の要約を戻す。エラーで終わった応答は戻さない。開き直す時点で記録の末尾にある、中断した応答（中断で終わった応答と、結果のないツール呼び出しを含む応答以降）も戻さない。
+- 開き直したセッションは元と同じセッションIDを使い、同じ記録ファイルに追記を続ける。
+
 ## 認証と使用枠
 
 - ChatGPTの資格情報は `LUNA_HOME/auth/credentials.json`（ディレクトリは0700、ファイルは0600）に保存する。`luna-chat login` を実行すると、デバイスコード方式でログインして保存する。表示されたコードを任意の端末のブラウザで入力する。
@@ -69,7 +77,7 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 
 ### セッション
 
-- `PiAgentRuntime` は `AgentRuntimePort` を実装し、`open(spec)` ごとに pi の `Agent` を作る。pi-ai の `Models`（提供元と資格情報ストア）は全セッションで共有する。
+- `PiAgentRuntime` は `AgentRuntimePort` を実装し、`open(spec)` と `restore(spec, sessionId)` ごとに pi の `Agent` を作る。pi-ai の `Models`（提供元と資格情報ストア）は全セッションで共有する。
 - `sessionId`（openai-codex の `prompt_cache_key` と WebSocket の接続キー）はセッションごとに固定し、キャッシュを効かせる。
 
 ### 失敗と再試行
@@ -82,6 +90,8 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 - 圧縮の切り口と要約は pi-coding-agent の `findCutPoint` と `generateSummaryWithUsage` で作り、アダプターが保持する。`transformContext` で毎回のリクエストを「システム → 要約 → 切り口以降」に置き換え、記録（`agent.state.messages`）は書き換えない。
 - 記録は `message_end` ごとにJSONLへ追記する。先頭の system メッセージは `message_end` で出ないため、開いた時点で書く。
 - 記録の削除は、長く開いているセッションが開いた日のファイルに追記し続けるため、日付ではなく更新時刻で判断する。
+- 記録からの再開は、記録を先頭から読んで `agent.state.messages` を組み立て直す。開いていた時と同じく、エラーで終わった応答は除き、開き直しの印（`session_restore`）の時点で末尾の中断した応答を除く。圧縮の記録の `firstKeptIndex` は開いていた時の `agent.state.messages` の位置なので、同じ規則で組み立てれば同じメッセージを指す。先頭の system メッセージは開き直す時の新しいものに置き換える。
+- 開き直したセッションは同じIDで `Agent` を作り、`sessionId` も変えない。記録には `session_restore` の行と新しい先頭の system メッセージを追記する。
 
 ### 認証と使用枠
 
