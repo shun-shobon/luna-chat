@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ChokidarScheduleWatcher } from "./chokidar-schedule-watcher";
+import { ChokidarFileWatcher } from "./chokidar-file-watcher";
 
 const fake = vi.hoisted(() => {
 	const listeners = new Map<string, Set<(value?: unknown) => void>>();
@@ -30,9 +30,9 @@ const fake = vi.hoisted(() => {
 
 vi.mock("chokidar", () => ({ watch: vi.fn(() => fake.watcher) }));
 
-describe("ChokidarScheduleWatcher", () => {
+describe("ChokidarFileWatcher", () => {
 	it("ready待機中のcloseでstartを失敗させる", async () => {
-		const watcher = new ChokidarScheduleWatcher("/tmp/cron.toml");
+		const watcher = new ChokidarFileWatcher("/tmp/cron.toml");
 		const starting = watcher.start({ onChange: vi.fn(), onError: vi.fn() });
 
 		await watcher.close();

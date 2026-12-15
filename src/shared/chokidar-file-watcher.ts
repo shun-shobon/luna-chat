@@ -1,19 +1,18 @@
 import { watch } from "chokidar";
 import type { FSWatcher } from "chokidar";
 
-import type { AutomationScheduleWatcherPort } from "../ports/automation-schedule-port";
-
-export class ChokidarScheduleWatcher implements AutomationScheduleWatcherPort {
-	readonly #schedulePath: string;
+// 1つのファイルの作成・変更・削除を知らせる。準備ができた時にも1回知らせ、監視を始めるまでの変更を取りこぼさない。
+export class ChokidarFileWatcher {
+	readonly #path: string;
 	#rejectReady: ((error: Error) => void) | undefined;
 	#watcher: FSWatcher | undefined;
 
-	constructor(schedulePath: string) {
-		this.#schedulePath = schedulePath;
+	constructor(path: string) {
+		this.#path = path;
 	}
 
 	async start(input: { onChange: () => void; onError: (error: unknown) => void }): Promise<void> {
-		const watcher = watch(this.#schedulePath, { ignoreInitial: true });
+		const watcher = watch(this.#path, { ignoreInitial: true });
 		watcher.on("add", input.onChange);
 		watcher.on("change", input.onChange);
 		watcher.on("unlink", input.onChange);
@@ -40,7 +39,7 @@ export class ChokidarScheduleWatcher implements AutomationScheduleWatcherPort {
 	async close(): Promise<void> {
 		const watcher = this.#watcher;
 		this.#watcher = undefined;
-		this.#rejectReady?.(new Error("Schedule watcher closed before becoming ready"));
+		this.#rejectReady?.(new Error("File watcher closed before becoming ready"));
 		await watcher?.close();
 	}
 }

@@ -9,7 +9,6 @@ import { fetchUsage } from "../modules/agent/adapters/outbound/pi/usage";
 import { UsagePoller } from "../modules/agent/adapters/outbound/pi/usage-poller";
 import type { ModelSelection } from "../modules/agent/ports/outbound/agent-session-port";
 import { ChildProcessCheckRunner } from "../modules/automation/adapters/child-process-check-runner";
-import { ChokidarScheduleWatcher } from "../modules/automation/adapters/chokidar-schedule-watcher";
 import { CronScheduleTimer } from "../modules/automation/adapters/cron-schedule-timer";
 import {
 	randomIntegerInclusive,
@@ -123,6 +122,7 @@ import {
 	readWorkspaceBaseInstructions,
 } from "../modules/workspace/application/workspace-instructions";
 import type { TtsSetting, VoiceSetting } from "../modules/workspace/domain/workspace-config";
+import { ChokidarFileWatcher } from "../shared/chokidar-file-watcher";
 import {
 	createChatGptBackend,
 	createAgentModels,
@@ -467,7 +467,7 @@ export async function startLunaApplication(
 				logger,
 				reloadDebounceMs: SCHEDULE_RELOAD_DEBOUNCE_MS,
 				scheduleTimer,
-				watcher: new ChokidarScheduleWatcher(workspace.cronPath),
+				watcher: new ChokidarFileWatcher(workspace.cronPath),
 				workspace: automationWorkspace,
 			}),
 		});

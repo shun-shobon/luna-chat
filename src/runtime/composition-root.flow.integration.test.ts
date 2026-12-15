@@ -133,8 +133,8 @@ vi.mock("../modules/dashboard/adapters/dashboard-server", () => ({
 	startDashboardServer: vi.fn(async () => ({ close: vi.fn(async () => undefined), port: 3001 })),
 }));
 
-vi.mock("../modules/automation/adapters/chokidar-schedule-watcher", () => ({
-	ChokidarScheduleWatcher: class {
+vi.mock("../shared/chokidar-file-watcher", () => ({
+	ChokidarFileWatcher: class {
 		async start(): Promise<void> {}
 		async close(): Promise<void> {}
 	},
