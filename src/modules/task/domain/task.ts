@@ -32,6 +32,15 @@ export const taskReportKindSchema = z.enum([
 	"failure",
 ]);
 
+export const taskStatusSchema = z.enum([
+	"queued",
+	"running",
+	"waiting_input",
+	"completed",
+	"failed",
+	"cancelled",
+]);
+
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
 
 // 設定を変えても作成済みのタスクは同じモデルで再開するよう、作成時に選んだモデルを持たせる。
@@ -69,7 +78,7 @@ export const taskSchema = z.strictObject({
 	// 報告の届け先。最後に task_message を送った依頼元で、送られていなければ作成した依頼元。
 	replyTo: taskOriginSchema,
 	private: z.boolean(),
-	status: z.enum(["queued", "running", "waiting_input", "completed", "failed", "cancelled"]),
+	status: taskStatusSchema,
 	attempts: z.number().int().min(0),
 	createdAt: isoDateTime,
 	updatedAt: isoDateTime,
@@ -110,6 +119,26 @@ export type TaskBoardStatus = Readonly<{
 	running: number;
 	tasks: readonly Task[];
 }>;
+
+export type TaskSearch = Readonly<{
+	query: string | undefined;
+	statuses: readonly TaskStatus[] | undefined;
+	since: string | undefined;
+	until: string | undefined;
+	limit: number;
+}>;
+
+export function matchesSearch(task: Task, search: TaskSearch): boolean {
+	const created = Date.parse(task.createdAt);
+	if (search.since !== undefined && created < Date.parse(search.since)) return false;
+	if (search.until !== undefined && created > Date.parse(search.until)) return false;
+	if (search.statuses !== undefined && !search.statuses.includes(task.status)) return false;
+	if (search.query === undefined) return true;
+	const query = search.query.toLowerCase();
+	return [task.title, task.instructions, ...task.reports.map((report) => report.summary)].some(
+		(text) => text.toLowerCase().includes(query),
+	);
+}
 
 export type TaskViewer =
 	| Readonly<{ kind: "conversation"; sessionKey: string }>

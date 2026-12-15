@@ -142,6 +142,8 @@ describe("composition root integration", () => {
 			"task_create",
 			"task_message",
 			"task_cancel",
+			"task_list",
+			"task_show",
 			"wait",
 		];
 		const discordWrite = [

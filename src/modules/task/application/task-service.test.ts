@@ -15,7 +15,7 @@ import type {
 	OpenAgentSession,
 	RestoreAgentSession,
 } from "../../tool/ports/agent-session-factory-port";
-import type { Task, TaskOrigin, TaskReportKind, WorkerChoice } from "../domain/task";
+import type { Task, TaskOrigin, TaskReportKind, TaskSearch, WorkerChoice } from "../domain/task";
 import type { TaskDeliveryPort } from "../ports/task-delivery-port";
 import { TaskService } from "./task-service";
 
@@ -875,6 +875,90 @@ describe("TaskService", () => {
 			);
 			await expect(harness.service.cancel(channelOrigin, "done", null)).rejects.toThrow(
 				"already completed",
+			);
+		});
+	});
+
+	describe("検索と閲覧", () => {
+		const longAgo = "2026-09-01T00:00:00.000Z";
+		const stored = [
+			storedTask({
+				id: "walk-1",
+				title: "ストリートビュー散歩",
+				status: "completed",
+				createdAt: "2026-09-01T00:00:00.000Z",
+				updatedAt: longAgo,
+			}),
+			storedTask({
+				id: "walk-2",
+				title: "続き",
+				status: "cancelled",
+				createdAt: "2026-10-10T00:00:00.000Z",
+				updatedAt: "2026-10-10T00:00:00.000Z",
+				reports: [report(1, "milestone", "品川の散歩を続けた", longAgo)],
+				messages: [{ id: "m-1", text: "続けて", receivedAt: longAgo, deliveredAt: longAgo }],
+			}),
+			storedTask({
+				id: "secret",
+				title: "散歩の秘密",
+				status: "completed",
+				origin: dmOrigin,
+				replyTo: dmOrigin,
+				private: true,
+				updatedAt: longAgo,
+			}),
+			storedTask({ id: "other", title: "新聞", status: "failed", updatedAt: longAgo }),
+		];
+		const all: TaskSearch = {
+			query: undefined,
+			statuses: undefined,
+			since: undefined,
+			until: undefined,
+			limit: 20,
+		};
+
+		it("終了から24時間を過ぎたtaskも、見えるものだけを更新の新しい順に探す", async () => {
+			const harness = await createHarness({ tasks: stored });
+			const ids = (origin: ToolOrigin, search: Partial<TaskSearch>) =>
+				harness.service.search(origin, { ...all, ...search }).map((task) => task["id"]);
+
+			expect(ids(channelOrigin, {})).toEqual(["walk-2", "walk-1", "other"]);
+			expect(ids(channelOrigin, { query: "散歩" })).toEqual(["walk-2", "walk-1"]);
+			expect(ids(dmOrigin, { query: "散歩" })).toEqual(["walk-2", "walk-1", "secret"]);
+			expect(ids(heartbeatOrigin, { query: "ストリート" })).toEqual(["walk-1"]);
+			expect(ids(channelOrigin, { statuses: ["cancelled", "failed"] })).toEqual([
+				"walk-2",
+				"other",
+			]);
+			expect(
+				ids(channelOrigin, {
+					since: "2026-09-01T00:00:00.000Z",
+					until: "2026-10-01T00:00:00.000Z",
+				}),
+			).toEqual(["walk-1"]);
+			expect(ids(channelOrigin, { limit: 1 })).toEqual(["walk-2"]);
+		});
+
+		it("見えるtaskの指示・報告・メッセージをすべて返し、見えないtaskは拒否する", async () => {
+			const harness = await createHarness({ tasks: stored });
+
+			expect(harness.service.show(channelOrigin, "walk-2")).toEqual({
+				task: expect.objectContaining({ id: "walk-2", status: "cancelled" }),
+				instructions: "stored",
+				reports: [
+					{
+						seq: 1,
+						kind: "milestone",
+						summary: "品川の散歩を続けた",
+						artifacts: [],
+						reported_at: "2026-10-18T21:00:00.000Z",
+					},
+				],
+				messages: [{ id: "m-1", text: "続けて", received_at: longAgo }],
+			});
+			expect(() => harness.service.show(channelOrigin, "secret")).toThrow("is not available here");
+			expect(() => harness.service.show({ kind: "task", taskId: "walk-1" }, "walk-2")).toThrow(
+				"cannot see other tasks",
 			);
 		});
 	});

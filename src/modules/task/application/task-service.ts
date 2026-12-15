@@ -15,6 +15,7 @@ import {
 	isNotifiedReport,
 	isTerminalStatus,
 	isVisibleTo,
+	matchesSearch,
 	summarizeTask,
 	TASK_EVENT_SOURCE,
 	TASK_REPORTED_EVENT_TYPE,
@@ -27,6 +28,7 @@ import type {
 	TaskOrigin,
 	TaskReport,
 	TaskReportKind,
+	TaskSearch,
 	TaskStatus,
 	TaskViewer,
 	WorkerChoice,
@@ -232,6 +234,26 @@ export class TaskService {
 		await this.#persist(task.id);
 		if (isNotifiedReport(report)) this.#deliver(task.id, report);
 		return { seq: report.seq, status };
+	}
+
+	// task_board と違い、終了から経った時間に関係なく探せる。
+	search(origin: ToolOrigin, search: TaskSearch): readonly JsonObject[] {
+		const viewer = viewerOf(origin);
+		return [...this.#tasks.values()]
+			.filter((task) => isVisibleTo(task, viewer) && matchesSearch(task, search))
+			.toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
+			.slice(0, search.limit)
+			.map(summarizeTask);
+	}
+
+	show(origin: ToolOrigin, taskId: string): JsonObject {
+		const task = this.#visibleTaskFor(origin, taskId);
+		return {
+			task: summarizeTask(task),
+			instructions: task.instructions,
+			reports: task.reports.map(toReportJson),
+			messages: task.messages.map(toMessageJson),
+		};
 	}
 
 	listFor(viewer: TaskViewer): readonly JsonObject[] {
@@ -544,13 +566,7 @@ export class TaskService {
 
 	#visibleTaskFor(origin: ToolOrigin, taskId: string): Task {
 		const task = this.#tasks.get(taskId);
-		const viewer: TaskViewer | undefined =
-			origin.kind === "conversation"
-				? { kind: "conversation", sessionKey: origin.session.key }
-				: origin.kind === "event"
-					? { kind: "event" }
-					: undefined;
-		if (task === undefined || viewer === undefined || !isVisibleTo(task, viewer)) {
+		if (task === undefined || !isVisibleTo(task, viewerOf(origin))) {
 			throw new TaskError(`Task ${taskId} is not available here`);
 		}
 		return task;
@@ -588,6 +604,13 @@ export class TaskService {
 	#timestamp(): string {
 		return this.dependencies.now().toISOString();
 	}
+}
+
+function viewerOf(origin: ToolOrigin): TaskViewer {
+	if (origin.kind === "task") throw new TaskError("A background task cannot see other tasks");
+	return origin.kind === "event"
+		? { kind: "event" }
+		: { kind: "conversation", sessionKey: origin.session.key };
 }
 
 function toTaskOrigin(origin: ToolOrigin): TaskOrigin {

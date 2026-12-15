@@ -209,6 +209,10 @@ export async function startLunaApplication(
 			await requireTasks(tasks).message(...input),
 		report: async (...input: Parameters<TaskService["report"]>) =>
 			await requireTasks(tasks).report(...input),
+		search: (...input: Parameters<TaskService["search"]>) =>
+			Promise.resolve(requireTasks(tasks).search(...input)),
+		show: (...input: Parameters<TaskService["show"]>) =>
+			Promise.resolve(requireTasks(tasks).show(...input)),
 	};
 	const models = createAgentModels(workspace.lunaHomeDir);
 	const voice =

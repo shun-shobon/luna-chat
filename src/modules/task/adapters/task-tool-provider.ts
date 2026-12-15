@@ -5,10 +5,19 @@ import { z } from "zod";
 import { defineTool } from "../../tool/ports/tool-provider";
 import type { ToolProvider } from "../../tool/ports/tool-provider";
 import type { TaskService } from "../application/task-service";
-import { taskReportKindSchema } from "../domain/task";
+import { taskReportKindSchema, taskStatusSchema } from "../domain/task";
 import type { WorkerCatalog, WorkerChoice } from "../domain/task";
 
-type TaskBoard = Pick<TaskService, "cancel" | "create" | "message" | "report">;
+// 再生では検索と閲覧も記録だけして非同期に返すため、この2つは Promise で受ける。
+type TaskBoard = Pick<TaskService, "cancel" | "create" | "message" | "report"> &
+	Readonly<{
+		search: (
+			...input: Parameters<TaskService["search"]>
+		) => Promise<ReturnType<TaskService["search"]>>;
+		show: (...input: Parameters<TaskService["show"]>) => Promise<ReturnType<TaskService["show"]>>;
+	}>;
+
+const DEFAULT_LIST_LIMIT = 20;
 
 function boundedText(maximum: number) {
 	return z.string().trim().min(1).max(maximum);
@@ -46,6 +55,14 @@ const cancelInputSchema = z.strictObject({
 	task_id: boundedText(200),
 	reason: boundedText(2_000).optional(),
 });
+const listInputSchema = z.strictObject({
+	query: boundedText(200).optional(),
+	status: z.array(taskStatusSchema).min(1).optional(),
+	since: z.iso.datetime({ offset: true }).optional(),
+	until: z.iso.datetime({ offset: true }).optional(),
+	limit: z.number().int().min(1).max(50).optional(),
+});
+const showInputSchema = z.strictObject({ task_id: boundedText(200) });
 const reportInputSchema = z.strictObject({
 	kind: taskReportKindSchema,
 	summary: boundedText(4_000),
@@ -95,6 +112,32 @@ export function createTaskBoardToolProvider(
 					task_id: input.task_id,
 					status: await tasks.cancel(execution.origin, input.task_id, input.reason ?? null),
 				}),
+				describeTarget: (input) => ({ kind: "task", taskId: input.task_id }),
+			}),
+			defineTool({
+				name: "task_list",
+				description:
+					"Find background tasks visible here, newest update first, including tasks that ended long ago. query matches the title, the instructions, or a report summary; since and until bound the creation time (ISO 8601).",
+				inputSchema: listInputSchema,
+				parseInput: (input) => ({
+					query: input.query,
+					statuses: input.status,
+					since: input.since,
+					until: input.until,
+					limit: input.limit ?? DEFAULT_LIST_LIMIT,
+				}),
+				execute: async (input, execution) => ({
+					tasks: await tasks.search(execution.origin, input),
+				}),
+				describeTarget: () => null,
+			}),
+			defineTool({
+				name: "task_show",
+				description:
+					"Read one background task in full: its instructions, every report with artifacts, and every message.",
+				inputSchema: showInputSchema,
+				parseInput: (input) => input,
+				execute: async (input, execution) => await tasks.show(execution.origin, input.task_id),
 				describeTarget: (input) => ({ kind: "task", taskId: input.task_id }),
 			}),
 		]),

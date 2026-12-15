@@ -305,6 +305,8 @@ function createRecordingToolSet(
 					cancel: async (_origin, taskId, reason) =>
 						await recorded("task_cancel", { taskId, reason }, "cancelled"),
 					report: async (_origin, reportInput) => await unavailable("task_report", reportInput),
+					search: async (_origin, search) => await recorded("task_list", search, []),
+					show: async (_origin, taskId) => await unavailable("task_show", { taskId }),
 				},
 				workers,
 			),
