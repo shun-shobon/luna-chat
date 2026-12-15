@@ -86,5 +86,5 @@ max_fires = 3 # 省略時3
 - アジェンダはワークスペースのMarkdownとして持ち、構造の検証はしない。エージェントが読み書きする文書として扱うため。
 - スケジュールの各発火は `ActiveExecutionSet` で追跡し、同じジョブの発火同士も直列化しない。
 - `ScheduleController` は `AutomationCheckRunnerPort` だけに依存し、出力の空判定・切り詰め・ログ記録を担う。`ChildProcessCheckRunner` は `/bin/sh -c` を独立したプロセスグループで起動し、タイムアウト時はグループ全体へシグナルを送る。暴走した出力でメモリを使い切らないよう、標準出力は先頭、標準エラー出力は末尾をそれぞれ64000文字まで保持する。checkは発火の実行の一部として追跡されるため、`drain` は実行中のcheckと後続のエージェントの実行を待つ。
-- 記録の掃除とワークスペースのゴミ箱の削除は、同じ `RetentionCleaner` を起動時と一定間隔で呼ぶ。`transcript_cleanup_enabled = false` のときは記録の掃除のクリーナーを作らない。
+- 記録の掃除とワークスペースのゴミ箱の削除は、同じ `RetentionCleaner` を起動時と一定間隔で呼ぶ。記録の掃除のクリーナーは常に作り、`transcript_cleanup_enabled = false` の間は掃除しない。
 - 話題の予定は、`ConversationCoordinator` が実行に渡す入力を組み立てる時と steer する時に、`ConversationIntentPort.match(events)` の結果を該当メッセージの後に加える。`IntentMatcher` は人のDiscordメッセージだけを取り出し、`findFiringIntents`（domain）で判定する。`IntentFileStore` は `intents.toml` を毎回読む。予定の読み込みに失敗した時はログに残して発火させず、会話は止めない。
