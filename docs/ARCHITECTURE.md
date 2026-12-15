@@ -15,7 +15,7 @@ Lunaは、単一のNode.jsプロセス内でDiscordとHTTPの会話、自律タ�
 ```text
 Discord Gateway ─► discord ─► conversation ──────────┐
 ローカルHTTP ────► http ─────► conversation ──────────┤
-                           └──► event executor ───────┼─► AgentRuntimePort ─► pi Agent ─► ChatGPT（openai-codex）／Claude Code CLI（claude-code）
+                           └──► event executor ───────┼─► AgentRuntimePort ─► pi Agent ─► ChatGPT（openai-codex）／Claude Code CLI（claude-code）／Antigravity CLI（antigravity）
 automation sources ──────────► event executor ────────┤        │ セッションごとのツール
 Home Assistant ──► home-assistant ─► conversation ──────┤        │
 Discord VC ──► voice ─► conversation ───────────────────┤        │
@@ -25,10 +25,10 @@ task service（作業エージェント）────────────�
 
 ブラウザ ─► dashboard ─► 各モジュールの snapshot / 直近ログ（読み取りのみ）
 
-外部リソース: LUNA_HOME / マウントされたファイルシステム / stdout / ChatGPTのバックエンド / Claude Code CLI（子プロセス）とAnthropic API / Home Assistant（REST・WebSocket）/ TTSエンジン
+外部リソース: LUNA_HOME / マウントされたファイルシステム / stdout / ChatGPTのバックエンド / Claude Code CLI（子プロセス）とAnthropic API / Antigravity CLI（子プロセス）とCloud Code Assist / Home Assistant（REST・WebSocket）/ TTSエンジン
 ```
 
-- エージェントループとツールの実行は常にLunaのプロセス内で行う。`claude-code` だけは、モデルとの通信を Claude Code CLI の子プロセスに任せる（[agent.md](./agent.md)）。
+- エージェントループとツールの実行は常にLunaのプロセス内で行う。`claude-code` と `antigravity` だけは、モデルとの通信をそれぞれのCLIの子プロセスに任せ、その要求をループバックの中継で受けて中身をLunaのものにする（[agent.md](./agent.md)）。
 - ダッシュボードは、HTTP APIとは別のHonoサーバーとして別ポートで待ち受ける。
 
 ## ソースコード構成
@@ -42,7 +42,7 @@ src/
 │   │   ├── ports/
 │   │   └── adapters/
 │   ├── conversation/    # 会話セッション管理, 入力バッチ, アイドルタイマー
-│   ├── agent/           # エージェントのセッション（pi）, 汎用ツール, ChatGPTの認証・使用枠, Claude Code のプロバイダ
+│   ├── agent/           # エージェントのセッション（pi）, 汎用ツール, ChatGPTの認証・使用枠, Claude Code と Antigravity のプロバイダ
 │   ├── event/           # 共通イベントエンベロープ, ワンショット実行
 │   ├── http/            # HTTPイベント受付, 応答ツール, 待機中の応答管理
 │   ├── tool/            # ツールの定義と実行元, ツール集合, 待機ツール
