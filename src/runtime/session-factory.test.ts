@@ -238,6 +238,30 @@ describe("createSessionFactory", () => {
 		expect(harness.readSkillsPrompt).toHaveBeenCalledTimes(2);
 	});
 
+	it("記録から開き直す時も同じ組み立てでランタイムの restore を呼び、記録がなければ undefined を返す", async () => {
+		const harness = createHarness(await createWorkspace({}));
+		const origin: ToolOrigin = { kind: "task", taskId: "task-1" };
+
+		const restored = await harness.restore(origin, "session-1", harness.models.worker);
+		harness.agent.restore.mockResolvedValueOnce(undefined);
+		const missing = await harness.restore(origin, "session-2", harness.models.worker);
+
+		expect(restored).toEqual({ ownerId: "owner-1", session: harness.session });
+		expect(missing).toBeUndefined();
+		expect(harness.agent.open).not.toHaveBeenCalled();
+		expect(
+			harness.agent.restore.mock.calls.map(([spec, sessionId]) => [spec.label, sessionId]),
+		).toEqual([
+			["task:task-1", "session-1"],
+			["task:task-1", "session-2"],
+		]);
+		expect(harness.agent.restore.mock.calls[0]?.[0]).toMatchObject({
+			kind: "worker",
+			model: harness.models.worker,
+			systemPrompt: "worker PROTOCOL\n\nSKILLS",
+		});
+	});
+
 	it("ランタイムがセッションを開けなければ失敗を返す", async () => {
 		const harness = createHarness(await createWorkspace({}));
 		harness.agent.open.mockImplementationOnce(() => {
@@ -270,6 +294,7 @@ function createHarness(workspaceDir: string) {
 	};
 	const agent = {
 		open: vi.fn<AgentRuntimePort["open"]>(() => session),
+		restore: vi.fn<AgentRuntimePort["restore"]>(async () => session),
 		listModels: vi.fn<AgentRuntimePort["listModels"]>(() => []),
 		status: vi.fn<AgentRuntimePort["status"]>(),
 	};
@@ -290,7 +315,7 @@ function createHarness(workspaceDir: string) {
 		>();
 	let ownerCount = 0;
 	const fastOrigins: ToolOrigin[] = [];
-	const open = createSessionFactory({
+	const { open, restore } = createSessionFactory({
 		agent,
 		createOwnerId: () => `owner-${String(++ownerCount)}`,
 		fastMode: (origin) => fastOrigins.includes(origin),
@@ -317,6 +342,7 @@ function createHarness(workspaceDir: string) {
 		models,
 		open,
 		readSkillsPrompt,
+		restore,
 		session,
 		tools,
 		toolSets,

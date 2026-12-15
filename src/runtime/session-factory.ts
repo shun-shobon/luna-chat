@@ -2,12 +2,18 @@ import { randomUUID } from "node:crypto";
 
 import type {
 	AgentRuntimePort,
+	AgentSession,
+	AgentSessionSpec,
 	HarnessToolName,
 	ModelSelection,
 } from "../modules/agent/ports/outbound/agent-session-port";
 import type { ToolSet } from "../modules/tool/application/tool-set";
 import type { ToolOrigin } from "../modules/tool/domain/tool";
-import type { OpenAgentSession } from "../modules/tool/ports/agent-session-factory-port";
+import type {
+	OpenAgentSession,
+	OpenedAgentSession,
+	RestoreAgentSession,
+} from "../modules/tool/ports/agent-session-factory-port";
 import { readWorkspaceBaseInstructions } from "../modules/workspace/application/workspace-instructions";
 import { sessionAudienceOf } from "./session-audience";
 import type { ConversationAudience, EventAudience, SessionAudience } from "./session-audience";
@@ -68,9 +74,9 @@ export function createSessionFactory(input: {
 		files: Readonly<{ luna: string | undefined; memory: string | undefined }>,
 	) => void;
 	workspaceDir: string;
-}): OpenAgentSession {
+}): Readonly<{ open: OpenAgentSession; restore: RestoreAgentSession }> {
 	const createOwnerId = input.createOwnerId ?? randomUUID;
-	return async (origin: ToolOrigin, model?: ModelSelection) => {
+	const prepare = async (origin: ToolOrigin, model: ModelSelection | undefined) => {
 		const audience = sessionAudienceOf(origin);
 		const kind = audience.kind;
 		const profile = profileOf(input.profiles, audience);
@@ -80,7 +86,7 @@ export function createSessionFactory(input: {
 		const instructions = profile.includeWorkspaceInstructions
 			? await readWorkspaceBaseInstructions(input.workspaceDir)
 			: { luna: undefined, memory: undefined };
-		const session = input.agent.open({
+		const spec: AgentSessionSpec = {
 			kind,
 			label: describeOrigin(origin),
 			cwd: input.workspaceDir,
@@ -94,9 +100,23 @@ export function createSessionFactory(input: {
 			tools: profile.tools.bind({ ownerId, origin }),
 			harnessTools: HARNESS_TOOLS,
 			fastMode: () => input.fastMode(origin),
-		});
-		if (kind === "conversation") input.trackConversationMemory(session.id, instructions);
-		return { ownerId, session };
+		};
+		const opened = (session: AgentSession): OpenedAgentSession => {
+			if (kind === "conversation") input.trackConversationMemory(session.id, instructions);
+			return { ownerId, session };
+		};
+		return { spec, opened };
+	};
+	return {
+		open: async (origin, model) => {
+			const { spec, opened } = await prepare(origin, model);
+			return opened(input.agent.open(spec));
+		},
+		restore: async (origin, sessionId, model) => {
+			const { spec, opened } = await prepare(origin, model);
+			const session = await input.agent.restore(spec, sessionId);
+			return session === undefined ? undefined : opened(session);
+		},
 	};
 }
 

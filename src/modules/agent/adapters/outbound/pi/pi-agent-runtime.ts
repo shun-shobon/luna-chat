@@ -24,7 +24,14 @@ import type {
 	PiCompactionSettings,
 } from "./pi-agent-session";
 import { toPiAgentTool } from "./pi-tool-adapter";
-import { pruneTranscripts, TranscriptWriter, transcriptFilePath } from "./pi-transcript";
+import {
+	findTranscriptFile,
+	pruneTranscripts,
+	TranscriptWriter,
+	transcriptFilePath,
+} from "./pi-transcript";
+import { readRestoredConversation } from "./pi-transcript-restore";
+import type { RestoredConversation } from "./pi-transcript-restore";
 
 export type PiAgentRuntimeOptions = Readonly<{
 	models: Models;
@@ -61,9 +68,38 @@ export class PiAgentRuntime implements AgentRuntimePort {
 	}
 
 	open(spec: AgentSessionSpec): AgentSession {
+		const id = randomUUID();
+		return this.#openSession(spec, id, {
+			filePath: transcriptFilePath(this.#options.transcriptDir, this.#options.now(), id),
+			restored: undefined,
+		});
+	}
+
+	async restore(spec: AgentSessionSpec, sessionId: string): Promise<AgentSession | undefined> {
+		this.#assertClosed(sessionId);
+		const filePath = await findTranscriptFile(this.#options.transcriptDir, sessionId);
+		if (filePath === undefined) {
+			return undefined;
+		}
+		const restored = await readRestoredConversation(filePath);
+		// 記録を読んでいる間に同じIDで開かれていないか、開く直前に確かめ直す。
+		this.#assertClosed(sessionId);
+		return this.#openSession(spec, sessionId, { filePath, restored });
+	}
+
+	#assertClosed(sessionId: string): void {
+		if (this.#sessions.has(sessionId)) {
+			throw new Error(`Agent session is still open: ${sessionId}`);
+		}
+	}
+
+	#openSession(
+		spec: AgentSessionSpec,
+		id: string,
+		transcript: Readonly<{ filePath: string; restored: RestoredConversation | undefined }>,
+	): AgentSession {
 		// 存在しないモデルで汎用ツールを作らないよう、先に解決しておく。
 		resolveModel(this.#options.models, spec.model);
-		const id = randomUUID();
 		const scratchDir = path.join(this.#options.scratchRoot, id);
 		mkdirSync(scratchDir, { recursive: true, mode: 0o700 });
 		const sessionSpec: AgentSessionSpec = {
@@ -105,10 +141,11 @@ export class PiAgentRuntime implements AgentRuntimePort {
 			requestTimeoutMs: this.#options.requestTimeoutMs,
 			compaction: this.#options.compaction,
 			transcript: new TranscriptWriter({
-				filePath: transcriptFilePath(this.#options.transcriptDir, this.#options.now(), id),
+				filePath: transcript.filePath,
 				logger: this.#options.logger,
 				sessionId: id,
 			}),
+			restored: transcript.restored,
 			logger: this.#options.logger,
 			now: this.#options.now,
 			onRunCompleted: () => {

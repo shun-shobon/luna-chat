@@ -267,7 +267,7 @@ export async function startLunaApplication(
 		logger,
 		onUsage: (snapshot) => agent.setUsage(snapshot),
 	});
-	const openSession = createSessionFactory({
+	const sessions = createSessionFactory({
 		agent,
 		fastMode: (origin) =>
 			origin.kind === "conversation" && (voice?.isBound(origin.session.key) ?? false),
@@ -316,7 +316,7 @@ export async function startLunaApplication(
 			logger,
 			maxConcurrent: workspace.config.tasks.maxConcurrent,
 			now: () => new Date(),
-			openSession,
+			openSession: sessions.open,
 			releaseTools,
 			store: new JsonFileTaskStore(workspace.tasksDir, (path, error) => {
 				logger.error("task.file_invalid", { error, path });
@@ -351,7 +351,7 @@ export async function startLunaApplication(
 					}
 					voice?.onBatchSettled(eventIds);
 				},
-				openSession,
+				openSession: sessions.open,
 				releaseTools,
 				tasks: {
 					listFor: (session) =>
@@ -377,7 +377,7 @@ export async function startLunaApplication(
 		const executor = new EventExecutor({
 			logger,
 			now: () => new Date(),
-			openSession,
+			openSession: sessions.open,
 			releaseTools,
 			tasks: { listAll: () => taskService.listFor({ kind: "event" }) },
 		});

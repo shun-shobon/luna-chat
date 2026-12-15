@@ -132,6 +132,8 @@ export type AgentRuntimeStatus = Readonly<{
 
 export interface AgentRuntimePort {
 	open(spec: AgentSessionSpec): AgentSession;
+	// 閉じたセッションを記録から同じIDで開き直す。記録がなければ undefined、開いたままか記録が読めなければ例外。
+	restore(spec: AgentSessionSpec, sessionId: string): Promise<AgentSession | undefined>;
 	listModels(): readonly AgentModel[];
 	status(): AgentRuntimeStatus;
 }

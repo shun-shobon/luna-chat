@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -124,6 +124,12 @@ async function setup(
 	runtime.open = (sessionSpec) => {
 		const session = open(sessionSpec);
 		openedSessions.push(session);
+		return session;
+	};
+	const restore = runtime.restore.bind(runtime);
+	runtime.restore = async (sessionSpec, sessionId) => {
+		const session = await restore(sessionSpec, sessionId);
+		if (session !== undefined) openedSessions.push(session);
 		return session;
 	};
 	return {
@@ -1055,5 +1061,193 @@ describe("モデルと状態", () => {
 
 		await expect(running).resolves.toEqual({ status: "aborted" });
 		expect(session.status().phase).toBe("closed");
+	});
+});
+
+describe("記録からの再開", () => {
+	function transcriptPath(transcriptDir: string, sessionId: string): string {
+		return path.join(transcriptDir, formatLocalDate(NOW), `${sessionId}.jsonl`);
+	}
+
+	async function writeTranscript(
+		transcriptDir: string,
+		sessionId: string,
+		records: readonly unknown[],
+	): Promise<void> {
+		const filePath = transcriptPath(transcriptDir, sessionId);
+		await mkdir(path.dirname(filePath), { recursive: true });
+		await writeFile(filePath, records.map((record) => `${JSON.stringify(record)}\n`).join(""));
+	}
+
+	function messageRecord(message: unknown) {
+		return { type: "message", at: NOW.toISOString(), message };
+	}
+
+	const openRecord = {
+		type: "session_open",
+		at: NOW.toISOString(),
+		sessionId: "old",
+		kind: "worker",
+		label: "task:1",
+		model: { provider: "faux", model: "faux-1", thinking: "off" },
+	};
+	const oldSystem = { role: "system", content: "古い指示", timestamp: 1 };
+	const lunaInput = (text: string) => ({
+		role: "luna_input",
+		kind: "task_assignment",
+		text,
+		timestamp: 2,
+	});
+
+	it("閉じたセッションを同じIDで開き直し、今の指示と記録の会話で続け、同じ記録に追記する", async () => {
+		const { runtime, faux, transcriptDir } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([fauxAssistantMessage("前半の返事"), capture(requests, "後半の返事")]);
+		const first = runtime.open(spec());
+		await first.run([input("前半")]);
+		await first.close();
+
+		const restored = await runtime.restore(spec({ systemPrompt: "新しい指示" }), first.id);
+		const result = await restored?.run([input("後半")]);
+		await restored?.close();
+
+		expect(restored?.id).toBe(first.id);
+		expect(result).toEqual({ status: "completed", finalText: "後半の返事" });
+		const sent = requests[0]?.context.messages ?? [];
+		expect(texts(sent, "system")[0]).toMatch(/^新しい指示\n\n/u);
+		expect(texts(sent, "system")).toHaveLength(1);
+		expect(texts(sent, "user").map((text) => text.split("\n").at(-2))).toEqual(["前半", "後半"]);
+		expect(sent.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+		const lines = await readTranscript(transcriptDir, first.id);
+		expect(lines.map((line) => line.type)).toEqual([
+			"session_open",
+			"message",
+			"message",
+			"message",
+			"session_restore",
+			"message",
+			"message",
+			"message",
+		]);
+	});
+
+	it("記録がなければ undefined を返し、開いたままのセッションは例外にする", async () => {
+		const { runtime } = await setup();
+		const session = runtime.open(spec());
+
+		await expect(runtime.restore(spec(), "missing")).resolves.toBeUndefined();
+		await expect(runtime.restore(spec(), session.id)).rejects.toThrow(
+			`Agent session is still open: ${session.id}`,
+		);
+	});
+
+	it("エラーで終わった応答と、末尾の結果のないツール呼び出しを戻さない", async () => {
+		const { runtime, faux, transcriptDir } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([capture(requests, "続けます")]);
+		const answered = fauxAssistantMessage(
+			[fauxToolCall("look", { value: "a" }, { id: "call-1" })],
+			{ stopReason: "toolUse" },
+		);
+		const unanswered = fauxAssistantMessage(
+			[
+				fauxToolCall("look", { value: "b" }, { id: "call-2" }),
+				fauxToolCall("look", { value: "c" }, { id: "call-3" }),
+			],
+			{ stopReason: "toolUse" },
+		);
+		const result = (id: string) => ({
+			role: "toolResult",
+			toolCallId: id,
+			toolName: "look",
+			content: [{ type: "text", text: `結果${id}` }],
+			isError: false,
+			timestamp: 3,
+		});
+		await writeTranscript(transcriptDir, "old", [
+			openRecord,
+			messageRecord(oldSystem),
+			messageRecord(lunaInput("依頼")),
+			messageRecord(
+				fauxAssistantMessage([], { stopReason: "error", errorMessage: "fetch failed" }),
+			),
+			messageRecord(answered),
+			messageRecord(result("call-1")),
+			messageRecord(unanswered),
+			messageRecord(result("call-2")),
+		]);
+
+		const session = await runtime.restore(spec(), "old");
+		await session?.run([input("再開", "task_resume")]);
+
+		const sent = requests[0]?.context.messages ?? [];
+		expect(sent.map((message) => message.role)).toEqual([
+			"system",
+			"user",
+			"assistant",
+			"toolResult",
+			"user",
+		]);
+		expect(toolResults(sent).map((message) => message.toolCallId)).toEqual(["call-1"]);
+	});
+
+	it("圧縮の要約を引き継ぎ、開き直しを重ねても切り口の位置がずれない", async () => {
+		const bigText = (label: string) => `${label}:${"あいうえお".repeat(800)}`;
+		const { runtime, faux } = await setup({
+			models: [{ id: "faux-1", contextWindow: 1_000 }],
+			reserveTokens: 200,
+			keepRecentTokens: 50,
+		});
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([
+			fauxAssistantMessage("了解1"),
+			fauxAssistantMessage("要約本文"),
+			fauxAssistantMessage("了解2"),
+			fauxAssistantMessage("了解3"),
+			capture(requests, "了解4"),
+		]);
+		const first = runtime.open(spec());
+		await first.run([input(bigText("A"))]);
+		await first.run([input(bigText("C"))]);
+		await first.close();
+		const second = await runtime.restore(spec(), first.id);
+		await second?.run([input("D")]);
+		await second?.close();
+
+		const third = await runtime.restore(spec(), first.id);
+		await third?.run([input("E")]);
+
+		const userTexts = texts(requests[0]?.context.messages ?? [], "user");
+		expect(userTexts[0]).toContain("<summary>\n要約本文\n</summary>");
+		expect(userTexts.join("\n")).not.toContain("A:あいう");
+		expect(userTexts.map((text) => text.split("\n").at(-2)?.slice(0, 2))).toEqual([
+			"要約",
+			"C:",
+			"D",
+			"E",
+		]);
+	});
+
+	it("形式に合わない記録は例外にする", async () => {
+		const { runtime, transcriptDir } = await setup();
+		await writeTranscript(transcriptDir, "old", [
+			openRecord,
+			messageRecord(oldSystem),
+			messageRecord({ role: "assistant", content: "壊れた" }),
+		]);
+		await writeTranscript(transcriptDir, "no-system", [
+			openRecord,
+			messageRecord(lunaInput("依頼")),
+		]);
+		await writeTranscript(transcriptDir, "unknown", [openRecord, { type: "mystery" }]);
+		await appendFile(transcriptPath(transcriptDir, "unknown"), "");
+
+		await expect(runtime.restore(spec(), "old")).rejects.toThrow("Invalid transcript message");
+		await expect(runtime.restore(spec(), "no-system")).rejects.toThrow(
+			"Transcript does not start with a system message",
+		);
+		await expect(runtime.restore(spec(), "unknown")).rejects.toThrow(
+			"Invalid transcript record at line 2",
+		);
 	});
 });

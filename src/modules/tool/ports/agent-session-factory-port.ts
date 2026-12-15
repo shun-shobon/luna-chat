@@ -13,6 +13,13 @@ export type OpenAgentSession = (
 	model?: ModelSelection,
 ) => Promise<OpenedAgentSession>;
 
+// 閉じたセッションを記録から同じIDで開き直す。システムプロンプトとツールは今のものを組み立て直す。記録がなければ undefined。
+export type RestoreAgentSession = (
+	origin: ToolOrigin,
+	sessionId: string,
+	model?: ModelSelection,
+) => Promise<OpenedAgentSession | undefined>;
+
 export function describeRunFailure(
 	result: Exclude<AgentRunResult, { status: "completed" }>,
 ): string {

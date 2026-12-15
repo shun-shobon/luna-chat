@@ -84,6 +84,38 @@ export async function pruneTranscripts(
 	return removed;
 }
 
+// 開き直したセッションも最初に開いた日のファイルへ追記するため、日付は持たずに日付のディレクトリを探す。
+export async function findTranscriptFile(
+	root: string,
+	sessionId: string,
+): Promise<string | undefined> {
+	const found: string[] = [];
+	for (const directory of await readDirectoryNames(root)) {
+		if (!DATE_DIRECTORY.test(directory)) {
+			continue;
+		}
+		const filePath = path.join(root, directory, `${sessionId}.jsonl`);
+		if (await isFile(filePath)) {
+			found.push(filePath);
+		}
+	}
+	if (found.length > 1) {
+		throw new Error(`Several transcripts exist for session ${sessionId}: ${found.join(", ")}`);
+	}
+	return found[0];
+}
+
+async function isFile(filePath: string): Promise<boolean> {
+	try {
+		return (await stat(filePath)).isFile();
+	} catch (error: unknown) {
+		if (hasErrorCode(error, "ENOENT")) {
+			return false;
+		}
+		throw error;
+	}
+}
+
 async function readDirectoryNames(root: string): Promise<string[]> {
 	try {
 		const entries = await readdir(root, { withFileTypes: true });
