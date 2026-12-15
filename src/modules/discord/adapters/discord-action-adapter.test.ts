@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { TypingLeaseRegistry } from "../application/typing-lease-registry";
 import { DiscordActionAdapter } from "./discord-action-adapter";
 import type {
 	DiscordActionClient,
@@ -15,10 +14,11 @@ describe("DiscordActionAdapter", () => {
 		const adapter = createAdapter(client);
 
 		await expect(
-			adapter.execute(
-				{ kind: "send_message", target: { kind: "dm_user", userId: "100" }, content: "hello" },
-				"turn-1",
-			),
+			adapter.execute({
+				kind: "send_message",
+				target: { kind: "dm_user", userId: "100" },
+				content: "hello",
+			}),
 		).resolves.toEqual({
 			actionKind: "send_message",
 			detail: { channelId: "200", messageId: "300" },
@@ -36,10 +36,12 @@ describe("DiscordActionAdapter", () => {
 		const adapter = createAdapter(createClient(channel));
 
 		await expect(
-			adapter.execute(
-				{ kind: "reply_message", channelId: "200", messageId: "300", content: "hello" },
-				"turn-1",
-			),
+			adapter.execute({
+				kind: "reply_message",
+				channelId: "200",
+				messageId: "300",
+				content: "hello",
+			}),
 		).rejects.toThrow("unknown message");
 		expect(channel.send).not.toHaveBeenCalled();
 	});
@@ -49,16 +51,18 @@ describe("DiscordActionAdapter", () => {
 		const adapter = createAdapter(createClient(channel));
 
 		await expect(
-			adapter.execute(
-				{ kind: "edit_message", channelId: "200", messageId: "300", content: "fixed" },
-				"turn-1",
-			),
+			adapter.execute({
+				kind: "edit_message",
+				channelId: "200",
+				messageId: "300",
+				content: "fixed",
+			}),
 		).resolves.toEqual({
 			actionKind: "edit_message",
 			detail: { channelId: "200", messageId: "300" },
 		});
 		await expect(
-			adapter.execute({ kind: "delete_message", channelId: "200", messageId: "300" }, "turn-1"),
+			adapter.execute({ kind: "delete_message", channelId: "200", messageId: "300" }),
 		).resolves.toEqual({
 			actionKind: "delete_message",
 			detail: { channelId: "200", messageId: "300" },
@@ -74,33 +78,11 @@ describe("DiscordActionAdapter", () => {
 		const channel = createChannel({ authorId: "100" });
 		const adapter = createAdapter(createClient(channel));
 
-		await expect(adapter.execute(action, "turn-1")).rejects.toThrow(
+		await expect(adapter.execute(action)).rejects.toThrow(
 			"Discord message is not the bot's own: 300",
 		);
 		expect(channel.message.edit).not.toHaveBeenCalled();
 		expect(channel.message.delete).not.toHaveBeenCalled();
-	});
-
-	it("ownerが開始したtypingだけを停止する", async () => {
-		vi.useFakeTimers();
-		const channel = createChannel();
-		const adapter = createAdapter(createClient(channel), new TypingLeaseRegistry(1_000, vi.fn()));
-
-		await adapter.execute(
-			{ kind: "start_typing", target: { kind: "channel", channelId: "200" } },
-			"turn-1",
-		);
-		await adapter.execute(
-			{ kind: "stop_typing", target: { kind: "channel", channelId: "200" } },
-			"turn-2",
-		);
-		await vi.advanceTimersByTimeAsync(1_000);
-		expect(channel.sendTyping).toHaveBeenCalledTimes(2);
-
-		await adapter.releaseTyping("turn-1");
-		await vi.advanceTimersByTimeAsync(1_000);
-		expect(channel.sendTyping).toHaveBeenCalledTimes(2);
-		vi.useRealTimers();
 	});
 
 	it.each([
@@ -117,21 +99,15 @@ describe("DiscordActionAdapter", () => {
 				createClient(createChannel({ resolve: (emojiKey: string) => cache.get(emojiKey) ?? null })),
 			);
 
-			await adapter.execute(
-				{ kind: "remove_reaction", channelId: "200", messageId: "300", emoji },
-				"turn-1",
-			);
+			await adapter.execute({ kind: "remove_reaction", channelId: "200", messageId: "300", emoji });
 
 			expect(remove).toHaveBeenCalledOnce();
 		},
 	);
 });
 
-function createAdapter(
-	client: DiscordActionClient,
-	typing = new TypingLeaseRegistry(60_000, vi.fn()),
-): DiscordActionAdapter {
-	return new DiscordActionAdapter(client, async (file) => file, typing);
+function createAdapter(client: DiscordActionClient): DiscordActionAdapter {
+	return new DiscordActionAdapter(client, async (file) => file);
 }
 
 function createClient(
@@ -164,7 +140,6 @@ function createChannel(
 		id: "200",
 		message,
 		send: vi.fn(async () => ({ id: "300" })),
-		sendTyping: vi.fn(async () => undefined),
 		messages: { fetch: vi.fn(async () => message) },
 		isSendable(): this is SendableChannel {
 			return true;

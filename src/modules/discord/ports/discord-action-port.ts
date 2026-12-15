@@ -6,6 +6,5 @@ export type DiscordActionSuccess = Readonly<{
 }>;
 
 export interface DiscordActionPort {
-	execute(action: DiscordAction, ownerId: string): Promise<DiscordActionSuccess>;
-	releaseTyping(ownerId: string): Promise<void>;
+	execute(action: DiscordAction): Promise<DiscordActionSuccess>;
 }

@@ -36,6 +36,7 @@ describe("EventExecutor", () => {
 			kind: "event",
 			eventId: event.id,
 			eventType: event.type,
+			eventSource: event.source,
 		});
 		expect(harness.session.runs[0]).toEqual([
 			{ kind: "event", text: JSON.stringify(event) },

@@ -31,10 +31,16 @@ export function createAssistRequestedEvent(
 	};
 }
 
+const ASSIST_SESSION_KEY_PREFIX = "home_assistant:assist:";
+
+export function isAssistSession(session: ConversationSession): boolean {
+	return session.key.startsWith(ASSIST_SESSION_KEY_PREFIX);
+}
+
 export function createAssistSession(request: AssistRequest): ConversationSession {
 	if (request.device_id != null) {
 		return {
-			key: `home_assistant:assist:device:${request.device_id}`,
+			key: `${ASSIST_SESSION_KEY_PREFIX}device:${request.device_id}`,
 			source: HOME_ASSISTANT_EVENT_SOURCE,
 			context: {
 				device_id: request.device_id,
@@ -44,7 +50,7 @@ export function createAssistSession(request: AssistRequest): ConversationSession
 		};
 	}
 	return {
-		key: `home_assistant:assist:conversation:${request.conversation_id}`,
+		key: `${ASSIST_SESSION_KEY_PREFIX}conversation:${request.conversation_id}`,
 		source: HOME_ASSISTANT_EVENT_SOURCE,
 		context: { conversation_id: request.conversation_id },
 	};

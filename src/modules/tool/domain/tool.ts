@@ -5,7 +5,7 @@ export type ToolOrigin =
 			kind: "conversation";
 			session: Readonly<{ key: string; source: string; context: JsonValue }>;
 	  }>
-	| Readonly<{ kind: "event"; eventId: string; eventType: string }>
+	| Readonly<{ kind: "event"; eventId: string; eventType: string; eventSource: string }>
 	| Readonly<{ kind: "task"; taskId: string }>;
 
 // ownerId は1回の実行（会話セッション、イベント実行、タスクの試行）ごとの識別子で、タイピングや待機の解放に使う。

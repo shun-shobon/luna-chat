@@ -36,6 +36,7 @@ const heartbeatOrigin = {
 	kind: "event",
 	eventId: "event-1",
 	eventType: "system.heartbeat.fired.v1",
+	eventSource: "system/heartbeat",
 } as const satisfies ToolOrigin;
 
 const STANDARD_WORKER = {
@@ -555,6 +556,12 @@ describe("TaskService", () => {
 		const privateTask = await harness.service.create(dmOrigin, input("private"));
 		const shared = await harness.service.create(channelOrigin, input("shared"));
 		const heartbeatTask = await harness.service.create(heartbeatOrigin, input("heartbeat"));
+		// 送信元は区分を決めるためだけの値で、タスクの保存形式には持たせない。
+		expect(heartbeatTask.origin).toEqual({
+			kind: "event",
+			eventId: "event-1",
+			eventType: "system.heartbeat.fired.v1",
+		});
 
 		const channelView = harness.service
 			.listFor({ kind: "conversation", sessionKey: channelOrigin.session.key })

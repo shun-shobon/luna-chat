@@ -27,26 +27,6 @@ export const discordChannelSummarySchema = z.discriminatedUnion("kind", [
 	}),
 ]);
 
-const discordGuildMemberDetailSchema = z.strictObject({
-	guildId: discordIdSchema,
-	displayName: z.string().min(1),
-	nickname: z.string().min(1).nullable(),
-	joinedAt: z.iso.datetime({ offset: true }).nullable(),
-	avatarUrl: z.url().nullable(),
-	bannerUrl: z.url().nullable(),
-});
-
-export const discordUserDetailSchema = z.strictObject({
-	id: discordIdSchema,
-	username: z.string().min(1),
-	globalName: z.string().min(1).nullable(),
-	bot: z.boolean(),
-	system: z.boolean(),
-	avatarUrl: z.url().nullable(),
-	bannerUrl: z.url().nullable(),
-	guildMember: discordGuildMemberDetailSchema.optional(),
-});
-
 export const discordGuildEmojiSchema = z.strictObject({
 	id: discordIdSchema,
 	guildId: discordIdSchema,
@@ -58,8 +38,18 @@ export const discordGuildEmojiSchema = z.strictObject({
 });
 
 export type DiscordChannelSummary = z.infer<typeof discordChannelSummarySchema>;
-export type DiscordUserDetail = z.infer<typeof discordUserDetailSchema>;
 export type DiscordGuildEmoji = z.infer<typeof discordGuildEmojiSchema>;
+
+export type DiscordChannelFilter = Readonly<{
+	query?: string | undefined;
+	guildId?: string | undefined;
+	kind?: DiscordChannelSummary["kind"] | undefined;
+}>;
+
+export type DiscordGuildEmojiFilter = Readonly<{
+	guildId: string;
+	query?: string | undefined;
+}>;
 
 export type ReadMessageHistoryInput = Readonly<{
 	channelId: string;
@@ -71,10 +61,6 @@ export type ReadMessageHistoryInput = Readonly<{
 
 export interface DiscordReadPort {
 	readMessageHistory(input: ReadMessageHistoryInput): Promise<readonly DiscordMessage[]>;
-	listChannels(): Promise<readonly DiscordChannelSummary[]>;
-	getUserDetail(
-		input: Readonly<{ userId: string; guildId?: string | undefined }>,
-	): Promise<DiscordUserDetail>;
-	listGuildEmojis(guildId: string): Promise<readonly DiscordGuildEmoji[]>;
-	getGuildEmoji(input: Readonly<{ guildId: string; emojiId: string }>): Promise<DiscordGuildEmoji>;
+	listChannels(filter: DiscordChannelFilter): Promise<readonly DiscordChannelSummary[]>;
+	listGuildEmojis(filter: DiscordGuildEmojiFilter): Promise<readonly DiscordGuildEmoji[]>;
 }

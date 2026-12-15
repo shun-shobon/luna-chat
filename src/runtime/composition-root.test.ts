@@ -72,9 +72,6 @@ describe("application composition lifecycle", () => {
 					calls.push("tasks.drain");
 				}),
 			},
-			typingRelease: () => {
-				calls.push("typing.release");
-			},
 			usageStop: async () => {
 				calls.push("usage.stop");
 				throw failure;
@@ -104,7 +101,6 @@ describe("application composition lifecycle", () => {
 				"homeAssistant.stop",
 				"http.close",
 				"dashboard.close",
-				"typing.release",
 				"usage.stop",
 				"client.destroy",
 			]),

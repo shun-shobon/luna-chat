@@ -15,6 +15,15 @@ import type { ToolSet } from "../modules/tool/application/tool-set";
 import type { ToolOrigin } from "../modules/tool/domain/tool";
 import { buildSystemPrompt, createSessionFactory } from "./session-factory";
 
+type ProfileName =
+	| "conversation.discord"
+	| "conversation.http"
+	| "conversation.assist"
+	| "conversation.other"
+	| "event.http"
+	| "event.other"
+	| "worker";
+
 const temporaryDirectories: string[] = [];
 
 afterEach(async () => {
@@ -50,34 +59,71 @@ describe("buildSystemPrompt", () => {
 });
 
 describe("createSessionFactory", () => {
-	it.each<[string, ToolOrigin, AgentSessionKind, string, string]>([
+	it.each<[string, ToolOrigin, AgentSessionKind, ProfileName, string, string]>([
 		[
-			"会話",
-			{
-				kind: "conversation",
-				session: { key: "discord:dm:3:4", source: "discord/main", context: { kind: "dm" } },
-			},
+			"Discordの会話",
+			conversationOrigin("discord:dm:3:4", "discord/main"),
 			"conversation",
+			"conversation.discord",
 			"discord:dm:3:4",
-			"CONVERSATION PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
+			"conversation.discord PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
 		],
 		[
-			"イベント",
-			{ kind: "event", eventId: "event-1", eventType: "system.heartbeat.fired.v1" },
+			"HTTPの会話",
+			conversationOrigin("http:client-1", "http"),
+			"conversation",
+			"conversation.http",
+			"http:client-1",
+			"conversation.http PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
+		],
+		[
+			"Assistの会話",
+			conversationOrigin("home_assistant:assist:device:kitchen", "home_assistant"),
+			"conversation",
+			"conversation.assist",
+			"home_assistant:assist:device:kitchen",
+			"conversation.assist PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
+		],
+		[
+			"状態変化の会話",
+			conversationOrigin("home_assistant:state_changes", "home_assistant"),
+			"conversation",
+			"conversation.other",
+			"home_assistant:state_changes",
+			"conversation.other PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
+		],
+		[
+			"HTTPのワンショット実行",
+			{ kind: "event", eventId: "event-1", eventType: "site.visit.v1", eventSource: "http" },
 			"event",
+			"event.http",
+			"site.visit.v1",
+			"event.http PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
+		],
+		[
+			"ハートビート",
+			{
+				kind: "event",
+				eventId: "event-1",
+				eventType: "system.heartbeat.fired.v1",
+				eventSource: "system/heartbeat",
+			},
+			"event",
+			"event.other",
 			"system.heartbeat.fired.v1",
-			"EVENT PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
+			"event.other PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
 		],
 		[
 			"タスク",
 			{ kind: "task", taskId: "task-1" },
 			"worker",
+			"worker",
 			"task:task-1",
-			"WORKER PROTOCOL\n\nSKILLS",
+			"worker PROTOCOL\n\nSKILLS",
 		],
 	])(
-		"%sの実行元を種類ごとのプロファイルでセッションにする",
-		async (_label, origin, kind, label, systemPrompt) => {
+		"%sの実行元を区分のプロファイルでセッションにする",
+		async (_label, origin, kind, profileName, label, systemPrompt) => {
 			const workspaceDir = await createWorkspace({
 				"LUNA.md": "I am Luna.",
 				"MEMORY.md": "Remember.",
@@ -97,7 +143,7 @@ describe("createSessionFactory", () => {
 				cwd: workspaceDir,
 				systemPrompt,
 				model: harness.models[kind],
-				tools: [harness.tools[kind]],
+				tools: [harness.tools[profileName]],
 				harnessTools: [
 					"exec_command",
 					"write_stdin",
@@ -111,7 +157,10 @@ describe("createSessionFactory", () => {
 				],
 				fastMode: expect.any(Function),
 			});
-			expect(harness.toolSets[kind].bind).toHaveBeenCalledWith({ ownerId: "owner-1", origin });
+			expect(harness.toolSets[profileName].bind).toHaveBeenCalledWith({
+				ownerId: "owner-1",
+				origin,
+			});
 			// 会話だけが記憶ファイルの変化を受け取るため、システムプロンプトに入れた版を覚えさせる。
 			expect(harness.trackConversationMemory.mock.calls).toEqual(
 				kind === "conversation" ? [["session-1", { luna: "I am Luna.", memory: "Remember." }]] : [],
@@ -119,11 +168,26 @@ describe("createSessionFactory", () => {
 		},
 	);
 
+	it("区分の分からない会話はツールを渡さずに開かない", async () => {
+		const harness = createHarness(await createWorkspace({}));
+
+		await expect(harness.open(conversationOrigin("slack:channel:1", "slack/main"))).rejects.toThrow(
+			"Unknown conversation session: slack:channel:1",
+		);
+		expect(harness.agent.open).not.toHaveBeenCalled();
+		expect(Object.values(harness.toolSets).every((set) => set.bind.mock.calls.length === 0)).toBe(
+			true,
+		);
+	});
+
 	it("指定したモデルをプロファイルのモデルより優先する", async () => {
 		const harness = createHarness(await createWorkspace({}));
 		const model: ModelSelection = { provider: "anthropic", model: "claude", thinking: "high" };
 
-		await harness.open({ kind: "event", eventId: "event-1", eventType: "test.v1" }, model);
+		await harness.open(
+			{ kind: "event", eventId: "event-1", eventType: "test.v1", eventSource: "test/source" },
+			model,
+		);
 
 		expect(harness.agent.open.mock.calls[0]?.[0].model).toEqual(model);
 	});
@@ -155,7 +219,12 @@ describe("createSessionFactory", () => {
 	it("開くたびにownerIdを発行し、LUNA.md・MEMORY.md・skillsを読み直す", async () => {
 		const workspaceDir = await createWorkspace({});
 		const harness = createHarness(workspaceDir);
-		const origin: ToolOrigin = { kind: "event", eventId: "event-1", eventType: "test.v1" };
+		const origin: ToolOrigin = {
+			kind: "event",
+			eventId: "event-1",
+			eventType: "test.v1",
+			eventSource: "test/source",
+		};
 
 		const first = await harness.open(origin);
 		await writeFile(join(workspaceDir, "MEMORY.md"), "New memory.");
@@ -163,8 +232,8 @@ describe("createSessionFactory", () => {
 
 		expect([first.ownerId, second.ownerId]).toEqual(["owner-1", "owner-2"]);
 		expect(harness.agent.open.mock.calls.map(([spec]) => spec.systemPrompt)).toEqual([
-			"EVENT PROTOCOL\n\nSKILLS",
-			"EVENT PROTOCOL\n\nSKILLS\n\n# MEMORY.md\n\nNew memory.",
+			"event.other PROTOCOL\n\nSKILLS",
+			"event.other PROTOCOL\n\nSKILLS\n\n# MEMORY.md\n\nNew memory.",
 		]);
 		expect(harness.readSkillsPrompt).toHaveBeenCalledTimes(2);
 	});
@@ -176,7 +245,12 @@ describe("createSessionFactory", () => {
 		});
 
 		await expect(
-			harness.open({ kind: "event", eventId: "event-1", eventType: "test.v1" }),
+			harness.open({
+				kind: "event",
+				eventId: "event-1",
+				eventType: "test.v1",
+				eventSource: "test/source",
+			}),
 		).rejects.toThrow("model is not available");
 	});
 });
@@ -204,16 +278,8 @@ function createHarness(workspaceDir: string) {
 		event: model("event"),
 		worker: model("worker"),
 	};
-	const tools: Record<AgentSessionKind, AgentTool> = {
-		conversation: tool("conversation"),
-		event: tool("event"),
-		worker: tool("worker"),
-	};
-	const toolSets = {
-		conversation: toolSet(tools.conversation),
-		event: toolSet(tools.event),
-		worker: toolSet(tools.worker),
-	};
+	const tools = byProfile(tool);
+	const toolSets = byProfile((name) => toolSet(tools[name]));
 	const readSkillsPrompt = vi.fn(() => "SKILLS");
 	const trackConversationMemory =
 		vi.fn<
@@ -229,9 +295,17 @@ function createHarness(workspaceDir: string) {
 		createOwnerId: () => `owner-${String(++ownerCount)}`,
 		fastMode: (origin) => fastOrigins.includes(origin),
 		profiles: {
-			conversation: profile("conversation"),
-			event: profile("event"),
-			worker: profile("worker"),
+			conversation: {
+				discord: profile("conversation.discord", "conversation"),
+				http: profile("conversation.http", "conversation"),
+				assist: profile("conversation.assist", "conversation"),
+				other: profile("conversation.other", "conversation"),
+			},
+			event: {
+				http: profile("event.http", "event"),
+				other: profile("event.other", "event"),
+			},
+			worker: profile("worker", "worker"),
 		},
 		readSkillsPrompt,
 		trackConversationMemory,
@@ -253,22 +327,38 @@ function createHarness(workspaceDir: string) {
 		return { provider: "openai-codex", model: `${kind}-model`, thinking: "medium" };
 	}
 
-	function tool(kind: AgentSessionKind): AgentTool {
-		return { name: `${kind}_tool`, description: kind, parameters: {}, execute: vi.fn() };
+	function tool(name: ProfileName): AgentTool {
+		return { name: `${name}_tool`, description: name, parameters: {}, execute: vi.fn() };
 	}
 
 	function toolSet(bound: AgentTool) {
 		return { definitions: [], bind: vi.fn<ToolSet["bind"]>(() => [bound]), release: vi.fn() };
 	}
 
-	function profile(kind: AgentSessionKind) {
+	function profile(name: ProfileName, kind: AgentSessionKind) {
 		return {
-			developerInstructions: [`${kind.toUpperCase()} PROTOCOL`],
+			developerInstructions: [`${name} PROTOCOL`],
 			includeWorkspaceInstructions: kind !== "worker",
 			model: kind === "worker" ? undefined : () => models[kind],
-			tools: toolSets[kind],
+			tools: toolSets[name],
 		};
 	}
+}
+
+function byProfile<T>(create: (name: ProfileName) => T): Record<ProfileName, T> {
+	return {
+		"conversation.discord": create("conversation.discord"),
+		"conversation.http": create("conversation.http"),
+		"conversation.assist": create("conversation.assist"),
+		"conversation.other": create("conversation.other"),
+		"event.http": create("event.http"),
+		"event.other": create("event.other"),
+		worker: create("worker"),
+	};
+}
+
+function conversationOrigin(key: string, source: string): ToolOrigin {
+	return { kind: "conversation", session: { key, source, context: {} } };
 }
 
 async function createWorkspace(files: Readonly<Record<string, string>>): Promise<string> {

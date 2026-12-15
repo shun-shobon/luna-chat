@@ -1,16 +1,15 @@
 import { z } from "zod";
 
 import type { JsonValue } from "../../../shared/json";
-import type { ToolExecution } from "../../tool/domain/tool";
 import { defineTool } from "../../tool/ports/tool-provider";
 import type { ToolDefinition, ToolProvider } from "../../tool/ports/tool-provider";
 import {
 	deleteMessageInputSchema,
+	discordTargetSchema,
 	editMessageInputSchema,
 	reactionInputSchema,
 	replyMessageInputSchema,
 	sendMessageInputSchema,
-	typingInputSchema,
 } from "../domain/discord-action";
 import type { DiscordAction, DiscordTarget } from "../domain/discord-action";
 import { discordIdSchema } from "../domain/discord-id";
@@ -33,26 +32,20 @@ const historyInputSchema = z
 			).length <= 1,
 		{ message: "Only one Discord history cursor may be specified" },
 	);
-const emptyInputSchema = z.strictObject({});
-const getUserInputSchema = z.strictObject({
-	userId: discordIdSchema,
+const queryInputSchema = z.string().trim().min(1).optional();
+const listChannelsInputSchema = z.strictObject({
+	query: queryInputSchema,
 	guildId: discordIdSchema.optional(),
+	kind: z.enum(["guild_channel", "guild_thread", "dm"]).optional(),
 });
-const listGuildEmojisInputSchema = z.strictObject({ guildId: discordIdSchema });
-const getGuildEmojiInputSchema = z.strictObject({
+const listGuildEmojisInputSchema = z.strictObject({
 	guildId: discordIdSchema,
-	emojiId: discordIdSchema,
+	query: queryInputSchema,
 });
 const openConversationInputSchema = z.strictObject({
-	target: typingInputSchema.shape.target,
+	target: discordTargetSchema,
 	brief: z.string().trim().min(1),
 });
-
-type DiscordToolPorts = Readonly<{
-	actions: DiscordActionPort;
-	delegation: DiscordConversationDelegationPort;
-	read: DiscordReadPort;
-}>;
 
 export function createDiscordReadToolProvider(read: DiscordReadPort): ToolProvider {
 	return Object.freeze({
@@ -61,24 +54,31 @@ export function createDiscordReadToolProvider(read: DiscordReadPort): ToolProvid
 	});
 }
 
-export function createDiscordToolProvider(ports: DiscordToolPorts): ToolProvider {
+export function createDiscordWriteToolProvider(actions: DiscordActionPort): ToolProvider {
+	return Object.freeze({
+		definitions: writeDefinitions(actions),
+		release: async () => {},
+	});
+}
+
+export function createConversationDelegationToolProvider(
+	delegation: DiscordConversationDelegationPort,
+): ToolProvider {
 	return Object.freeze({
 		definitions: Object.freeze([
-			...readDefinitions(ports.read),
-			...writeDefinitions(ports.actions),
 			defineTool({
 				name: "open_conversation",
 				description:
-					"Hand a topic to the conversation in the target channel or DM so that it starts talking there with this brief as background. Use it instead of posting directly when you want an ongoing conversation.",
+					"Hand a topic to the conversation of the target channel or DM. That conversation posts there with this brief as its background and handles the replies. Use it whenever something should be said in a Discord location other than the current conversation.",
 				inputSchema: openConversationInputSchema,
 				parseInput: (input) => input,
 				execute: async (input) => ({
-					scope: await ports.delegation.delegate(input.target, input.brief),
+					scope: await delegation.delegate(input.target, input.brief),
 				}),
 				describeTarget: (input) => input.target,
 			}),
 		]),
-		release: async (ownerId: string) => await ports.actions.releaseTyping(ownerId),
+		release: async () => {},
 	});
 }
 
@@ -95,42 +95,29 @@ function readDefinitions(read: DiscordReadPort): readonly ToolDefinition[] {
 		}),
 		defineTool({
 			name: "list_channels",
-			description: "List the Discord channels, threads, and DMs you can reach.",
-			inputSchema: emptyInputSchema,
+			description:
+				"List the Discord channels, threads, and DMs you can reach. Narrow the list with query (part of a channel or thread name, or of the DM recipient's username; case-insensitive), guildId, or kind. Omitted fields do not filter.",
+			inputSchema: listChannelsInputSchema,
 			parseInput: (input) => input,
-			execute: async () => await read.listChannels(),
-			describeTarget: () => null,
-		}),
-		defineTool({
-			name: "get_user_detail",
-			description: "Read a Discord user and, with guildId, the guild member details.",
-			inputSchema: getUserInputSchema,
-			parseInput: (input) => input,
-			execute: async (input) => await read.getUserDetail(input),
-			describeTarget: (input) => ({ kind: "user", userId: input.userId }),
+			execute: async (input) => await read.listChannels(input),
+			describeTarget: (input) =>
+				input.guildId === undefined ? null : { kind: "guild", guildId: input.guildId },
 		}),
 		defineTool({
 			name: "list_guild_emojis",
-			description: "List the custom emojis of a guild.",
+			description:
+				"List the custom emojis of a guild. Narrow the list with query, part of the emoji name (case-insensitive).",
 			inputSchema: listGuildEmojisInputSchema,
 			parseInput: (input) => input,
-			execute: async (input) => await read.listGuildEmojis(input.guildId),
-			describeTarget: (input) => ({ kind: "guild", guildId: input.guildId }),
-		}),
-		defineTool({
-			name: "get_guild_emoji",
-			description: "Read one custom emoji of a guild.",
-			inputSchema: getGuildEmojiInputSchema,
-			parseInput: (input) => input,
-			execute: async (input) => await read.getGuildEmoji(input),
+			execute: async (input) => await read.listGuildEmojis(input),
 			describeTarget: (input) => ({ kind: "guild", guildId: input.guildId }),
 		}),
 	];
 }
 
 function writeDefinitions(actions: DiscordActionPort): readonly ToolDefinition[] {
-	const execute = async (action: DiscordAction, execution: ToolExecution): Promise<unknown> => {
-		const result = await actions.execute(action, execution.ownerId);
+	const execute = async (action: DiscordAction): Promise<unknown> => {
+		const result = await actions.execute(action);
 		return { actionKind: result.actionKind, detail: result.detail };
 	};
 	return [
@@ -182,23 +169,6 @@ function writeDefinitions(actions: DiscordActionPort): readonly ToolDefinition[]
 			description: "Remove your reaction from a Discord message.",
 			inputSchema: reactionInputSchema,
 			parseInput: (input): DiscordAction => ({ kind: "remove_reaction", ...input }),
-			execute,
-			describeTarget: describeAction,
-		}),
-		defineTool({
-			name: "start_typing",
-			description:
-				"Show the typing indicator in a channel or DM until stop_typing or the end of this run.",
-			inputSchema: typingInputSchema,
-			parseInput: (input): DiscordAction => ({ kind: "start_typing", ...input }),
-			execute,
-			describeTarget: describeAction,
-		}),
-		defineTool({
-			name: "stop_typing",
-			description: "Stop the typing indicator started by start_typing.",
-			inputSchema: typingInputSchema,
-			parseInput: (input): DiscordAction => ({ kind: "stop_typing", ...input }),
 			execute,
 			describeTarget: describeAction,
 		}),

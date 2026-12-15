@@ -57,15 +57,27 @@ Guildチャンネル、Guildスレッド、DMはそれぞれ独立した会話�
 - Discordは削除した人を通知しないため、Luna自身の投稿の削除は投稿者で見分けて渡さない。投稿者がキャッシュに残っていないメッセージは見分けられず、Luna自身の投稿でも渡す。
 - リアクションの全削除、絵文字ごとの削除、メッセージの一括削除は渡さない。Lunaの起動後に一度も見ていないユーザーによるリアクションの削除は、そのユーザーがDiscord.jsのキャッシュになく受信されないため渡せない。
 
+## Discordの読み取り
+
+| ツール                 | 入力                                                                                                     | 結果                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `read_message_history` | `{ channelId, limit(1〜100), beforeMessageId?, afterMessageId?, aroundMessageId? }`（カーソルは1つまで） | メッセージの配列（古い順）                                               |
+| `list_channels`        | `{ query?: string, guildId?: string, kind?: "guild_channel" \| "guild_thread" \| "dm" }`                 | 到達できるチャンネル・スレッド・DMのうち、指定した条件をすべて満たすもの |
+| `list_guild_emojis`    | `{ guildId: string, query?: string }`                                                                    | そのGuildのカスタム絵文字のうち、条件を満たすもの                        |
+
+- `query` は前後の空白を除いて1文字以上とし、大文字・小文字を区別せずに部分一致で比べる。`list_channels` はチャンネル・スレッドの名前とDMの相手のユーザー名、`list_guild_emojis` は絵文字の名前と比べる。
+- 条件を省いた項目では絞り込まない。件数の上限は設けず、長い結果は一時ファイルへ保存する（[tools.md](./tools.md) の長い結果）。
+
 ## Discordへの書き込み
 
+- Discordへ直接書き込めるのはDiscordの会話セッションだけとする（[tools.md](./tools.md)）。
 - 送信・返信では、文字数上限やファイルの存在・読み取り可否を事前に検証する。失敗はツールの失敗として返し、自動分割や平文変換は行わない。
 - `edit_message`（本文だけを置き換え、添付はそのまま残す）と `delete_message` は、Luna自身の投稿にだけ使える。他人の投稿を指定するとツールの失敗を返す。
-- `start_typing` で始めたタイピング表示は、`stop_typing` または実行の完了で止まる。
 
 ## 内部設計
 
 - Gatewayは `messageCreate`・`messageUpdate`・`messageDelete`・`messageReactionAdd`・`messageReactionRemove`・`typingStart` を購読する。初回コンテキストの過去ログはキャッシュせずに取得するため、`Partials.Message` と `Partials.Reaction` を有効にし、キャッシュにないメッセージの変更も受け取る。
 - `DiscordConversationController` は、Luna自身の投稿を `remember` で、他の人による編集・削除・リアクションを対象メッセージIDつきの `acceptFollowUp` で `ConversationCoordinator` へ渡す。どのメッセージを知っているかの判定はコーディネーターに任せる（[ARCHITECTURE.md](./ARCHITECTURE.md) の会話セッションの状態遷移）。
-- Discordツールは読み取り・書き込み・会話委譲を1つのツールプロバイダにまとめ、作業エージェントには読み取りだけのプロバイダを渡す。
-- 会話委譲は、イベント実行がDiscord上で対話を始めたい時に、自分で投稿せず対象スコープの会話セッションへイベントを渡して対話を任せる。
+- Discordツールは読み取り・書き込み・会話委譲を別々のツールプロバイダにし、区分ごとに必要なものを組み合わせる。
+- 会話委譲は、Discordの会話以外の実行がDiscordで発言する唯一の方法で、Discordの会話が別のスコープで話す時にも使う。自分で投稿せず、対象スコープの会話セッションへイベントを渡して対話を任せる。
+- `list_channels` と `list_guild_emojis` は、Discordから全件を取ってからアダプターで絞り込む。

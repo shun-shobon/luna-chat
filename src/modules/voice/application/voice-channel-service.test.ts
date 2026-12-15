@@ -285,7 +285,15 @@ describe("VoiceChannelService", () => {
 		});
 
 		it.each<[string, ToolOrigin]>([
-			["イベント実行", { kind: "event", eventId: "e1", eventType: "system.heartbeat.fired.v1" }],
+			[
+				"イベント実行",
+				{
+					kind: "event",
+					eventId: "e1",
+					eventType: "system.heartbeat.fired.v1",
+					eventSource: "system/heartbeat",
+				},
+			],
 			["作業エージェント", { kind: "task", taskId: "t1" }],
 			[
 				"Discord以外の会話",
@@ -563,6 +571,7 @@ describe("VoiceChannelService", () => {
 					kind: "event",
 					eventId: "e1",
 					eventType: "system.heartbeat.fired.v1",
+					eventSource: "system/heartbeat",
 				}),
 			).toThrow("voice_report works only from the conversation the voice channel is bound to.");
 			await flush();

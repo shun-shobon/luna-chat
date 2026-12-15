@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { discordIdSchema } from "./discord-id";
 
-const discordTargetSchema = z.discriminatedUnion("kind", [
+export const discordTargetSchema = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("channel"), channelId: discordIdSchema }),
 	z.strictObject({ kind: z.literal("dm_user"), userId: discordIdSchema }),
 ]);
@@ -60,7 +60,6 @@ export const reactionInputSchema = z.strictObject({
 	...messageLocationShape,
 	emoji: discordEmojiSchema,
 });
-export const typingInputSchema = z.strictObject({ target: discordTargetSchema });
 
 export type DiscordTarget = z.infer<typeof discordTargetSchema>;
 export type SendFile = z.infer<typeof sendFileSchema>;
@@ -71,6 +70,4 @@ export type DiscordAction =
 	| ({ kind: "edit_message" } & z.infer<typeof editMessageInputSchema>)
 	| ({ kind: "delete_message" } & z.infer<typeof deleteMessageInputSchema>)
 	| ({ kind: "add_reaction" } & z.infer<typeof reactionInputSchema>)
-	| ({ kind: "remove_reaction" } & z.infer<typeof reactionInputSchema>)
-	| ({ kind: "start_typing" } & z.infer<typeof typingInputSchema>)
-	| ({ kind: "stop_typing" } & z.infer<typeof typingInputSchema>);
+	| ({ kind: "remove_reaction" } & z.infer<typeof reactionInputSchema>);

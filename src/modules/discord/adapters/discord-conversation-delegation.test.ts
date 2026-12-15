@@ -143,7 +143,7 @@ function client(
 }
 
 function dmChannel(id: string): SendableChannel {
-	return { id, send: vi.fn(), sendTyping: vi.fn() };
+	return { id, send: vi.fn() };
 }
 
 function createDelegation(

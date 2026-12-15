@@ -78,7 +78,12 @@ function bindRespond(registry: HttpResponseRegistry): AgentTool {
 		createRecordingLogger(),
 	).bind({
 		ownerId: "owner-1",
-		origin: { kind: "event", eventId: REQUEST_ID, eventType: "http.request.v1" },
+		origin: {
+			kind: "event",
+			eventId: REQUEST_ID,
+			eventType: "http.request.v1",
+			eventSource: "test/source",
+		},
 	});
 	if (tool === undefined) throw new Error("http_respond tool is missing");
 	return tool;

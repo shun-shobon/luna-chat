@@ -92,6 +92,7 @@ export class EventExecutor implements EventExecutionPort {
 				kind: "event",
 				eventId: event.id,
 				eventType: event.type,
+				eventSource: event.source,
 			});
 			running.opened = opened;
 			const run = opened.session.run([toEventMessage(event), this.#taskBoardMessage()]);
