@@ -211,12 +211,12 @@ describe("DiscordConversationController", () => {
 		expect(conversation.accept).toHaveBeenCalledOnce();
 	});
 
-	it("共有された許可集合の更新を次の投稿から反映する", () => {
+	it("許可の設定が変わると次の投稿から反映する", () => {
 		const conversation = createConversation(false);
-		const ids = new Set<string>();
+		let ids = new Set<string>();
 		const controller = new DiscordConversationController(conversation, "999", {
-			allowDm: true,
-			allowedChannelIds: ids,
+			allowDm: () => true,
+			allowedChannelIds: () => ids,
 			createId: () => "event-1",
 			now: () => NOW,
 			isVoiceBound: () => false,
@@ -226,10 +226,10 @@ describe("DiscordConversationController", () => {
 
 		controller.onMessage(event("200", false));
 		expect(conversation.accept).not.toHaveBeenCalled();
-		ids.add("200");
+		ids = new Set(["200"]);
 		controller.onMessage(event("200", false));
 		expect(conversation.accept).toHaveBeenCalledOnce();
-		ids.delete("200");
+		ids = new Set();
 		controller.onMessage(event("200", false));
 		expect(conversation.accept).toHaveBeenCalledOnce();
 	});
@@ -242,8 +242,8 @@ function createController(
 	isVoiceBound: (sessionKey: string) => boolean = () => false,
 ) {
 	return new DiscordConversationController(conversation, "999", {
-		allowDm: true,
-		allowedChannelIds: new Set(["200"]),
+		allowDm: () => true,
+		allowedChannelIds: () => new Set(["200"]),
 		createId: () => "event-1",
 		now: () => NOW,
 		isVoiceBound,

@@ -13,13 +13,13 @@ import type { MemoryMaintenanceStatus } from "../ports/automation-status";
 export class MemoryMaintenanceController {
 	readonly #clock: AutomationClockPort;
 	readonly #createEventId: () => string;
-	readonly #cron: string;
-	readonly #enabled: boolean;
 	readonly #executions: ActiveExecutionSet;
 	readonly #executor: EventExecutionPort;
 	readonly #scheduleTimer: AutomationScheduleTimerPort;
 
 	#accepting = false;
+	#cron: string;
+	#enabled: boolean;
 	#timer: ScheduledAutomationJob | undefined;
 
 	constructor(input: {
@@ -41,10 +41,40 @@ export class MemoryMaintenanceController {
 	}
 
 	start(): void {
-		if (!this.#enabled) {
-			return;
-		}
 		this.#accepting = true;
+		this.#schedule();
+	}
+
+	stopIntake(): void {
+		this.#accepting = false;
+		this.#timer?.stop();
+		this.#timer = undefined;
+	}
+
+	// 実行中の整理は止めず、次回からの予約だけを変える。
+	reconfigure(settings: Readonly<{ cron: string; enabled: boolean }>): void {
+		if (settings.cron === this.#cron && settings.enabled === this.#enabled) return;
+		this.#cron = settings.cron;
+		this.#enabled = settings.enabled;
+		this.#timer?.stop();
+		this.#timer = undefined;
+		this.#schedule();
+	}
+
+	snapshot(): MemoryMaintenanceStatus {
+		return {
+			cron: this.#cron,
+			enabled: this.#enabled,
+			nextFireAt: this.#timer?.nextRunAt()?.toISOString() ?? null,
+		};
+	}
+
+	async drain(): Promise<void> {
+		await this.#executions.drain();
+	}
+
+	#schedule(): void {
+		if (!this.#accepting || !this.#enabled) return;
 		this.#timer = this.#scheduleTimer.schedule(this.#cron, async () => {
 			if (!this.#accepting) {
 				return;
@@ -62,23 +92,5 @@ export class MemoryMaintenanceController {
 			this.#executions.track(execution);
 			await execution;
 		});
-	}
-
-	stopIntake(): void {
-		this.#accepting = false;
-		this.#timer?.stop();
-		this.#timer = undefined;
-	}
-
-	snapshot(): MemoryMaintenanceStatus {
-		return {
-			cron: this.#cron,
-			enabled: this.#enabled,
-			nextFireAt: this.#timer?.nextRunAt()?.toISOString() ?? null,
-		};
-	}
-
-	async drain(): Promise<void> {
-		await this.#executions.drain();
 	}
 }

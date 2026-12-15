@@ -9,7 +9,6 @@ import { fetchUsage } from "../modules/agent/adapters/outbound/pi/usage";
 import { UsagePoller } from "../modules/agent/adapters/outbound/pi/usage-poller";
 import type { ModelSelection } from "../modules/agent/ports/outbound/agent-session-port";
 import { ChildProcessCheckRunner } from "../modules/automation/adapters/child-process-check-runner";
-import { ChokidarScheduleWatcher } from "../modules/automation/adapters/chokidar-schedule-watcher";
 import { CronScheduleTimer } from "../modules/automation/adapters/cron-schedule-timer";
 import {
 	randomIntegerInclusive,
@@ -113,6 +112,7 @@ import {
 	removeWorkspaceScheduleJob,
 } from "../modules/workspace/adapters/schedule-toml";
 import { SkillUsageStore } from "../modules/workspace/adapters/skill-usage-store";
+import { WorkspaceConfigStore } from "../modules/workspace/adapters/workspace-config-store";
 import { readWorkspaceSkillsPrompt } from "../modules/workspace/adapters/workspace-skills";
 import {
 	TRASH_RETENTION_DAYS,
@@ -122,7 +122,12 @@ import {
 	readHeartbeatContext,
 	readWorkspaceBaseInstructions,
 } from "../modules/workspace/application/workspace-instructions";
-import type { TtsSetting, VoiceSetting } from "../modules/workspace/domain/workspace-config";
+import type {
+	TtsSetting,
+	VoiceSetting,
+	WorkspaceConfig,
+} from "../modules/workspace/domain/workspace-config";
+import { ChokidarFileWatcher } from "../shared/chokidar-file-watcher";
 import {
 	createChatGptBackend,
 	createAgentModels,
@@ -138,6 +143,7 @@ import { createSessionProfiles } from "./session-profiles";
 const MEMORY_CHECKPOINT_INTERVAL_MS = 30 * 60_000;
 const MEMORY_CHECKPOINT_IDLE_MS = 5 * 60_000;
 const SCHEDULE_RELOAD_DEBOUNCE_MS = 250;
+const CONFIG_RELOAD_DEBOUNCE_MS = 250;
 const SCHEDULE_CHECK_TIMEOUT_MS = 120_000;
 const SCHEDULE_CHECK_KILL_GRACE_MS = 5_000;
 const RECENT_LOG_CAPACITY = 500;
@@ -166,10 +172,6 @@ export async function startLunaApplication(
 		lunaHome: environment.lunaHome,
 		templatesDir: options.templatesDir,
 	});
-	const allowedChannels = new AllowedChannelSettings(
-		workspace.configPath,
-		workspace.config.discord.allowedChannelIds,
-	);
 	const recentLogs = new RecentLogBuffer({
 		capacity: RECENT_LOG_CAPACITY,
 		maxFieldLength: RECENT_LOG_MAX_FIELD_LENGTH,
@@ -179,12 +181,21 @@ export async function startLunaApplication(
 		level: environment.logLevel,
 		onEntry: (entry) => recentLogs.record(entry),
 	});
+	// [voice] とDiscordの接続は再起動まで起動時の設定（workspace.config）で動く。ほかは config.current を使う時に読む。
+	const config = new WorkspaceConfigStore({
+		initial: workspace.config,
+		logger,
+		path: workspace.configPath,
+		reloadDebounceMs: CONFIG_RELOAD_DEBOUNCE_MS,
+		watcher: new ChokidarFileWatcher(workspace.configPath),
+	});
+	const allowedChannels = new AllowedChannelSettings(config);
 	const client = createDiscordGatewayClient({ voice: workspace.config.voice !== undefined });
 	const actionAdapter = new DiscordActionAdapter(client, resolveSendFile);
 	let conversation: ConversationCoordinator | undefined;
 	const delegation = new DiscordConversationDelegation(client, {
 		accept: (input) => conversation?.accept(input) ?? false,
-		allowDm: workspace.config.discord.allowDm,
+		allowDm: () => config.current.discord.allowDm,
 		createId: randomUUID,
 		now: () => new Date(),
 	});
@@ -220,7 +231,7 @@ export async function startLunaApplication(
 			? undefined
 			: await createVoice({
 					setting: workspace.config.voice,
-					model: workspace.config.models.voice,
+					model: () => config.current.models.voice,
 					models,
 					workspaceDir: workspace.workspaceDir,
 					client,
@@ -230,16 +241,15 @@ export async function startLunaApplication(
 	const readAdapter = new DiscordReadAdapter(createDiscordReadClient(client));
 	const discordHistory = new DiscordConversationHistory(readAdapter);
 	const sessionProfiles = createSessionProfiles({
-		conversationModel: () => workspace.config.models.conversation,
-		eventModel: () => workspace.config.models.event,
+		conversationModel: () => config.current.models.conversation,
+		eventModel: () => config.current.models.event,
 		logger,
 		providers: {
 			discordRead: createDiscordReadToolProvider(readAdapter),
 			discordWrite: createDiscordWriteToolProvider(actionAdapter),
 			conversationDelegation: createConversationDelegationToolProvider(delegation),
-			taskBoard: createTaskBoardToolProvider(
-				taskBoard,
-				workerCatalogOf(workspace.config.models.worker),
+			taskBoard: createTaskBoardToolProvider(taskBoard, () =>
+				workerCatalogOf(config.current.models.worker),
 			),
 			taskReport: createTaskReportToolProvider(taskBoard),
 			wait: createWaitToolProvider(),
@@ -254,13 +264,13 @@ export async function startLunaApplication(
 	const memoryViews = new MemoryFileViews(workspace.workspaceDir);
 	const agent = createPiAgentRuntime({
 		backend,
-		compactionModel: workspace.config.models.compaction,
+		compactionModel: () => config.current.models.compaction,
 		lunaHomeDir: workspace.lunaHomeDir,
 		logger,
 		models,
 		parentEnvironment: process.env,
 		recordToolInput: (sessionId, texts) => memoryViews.recordToolInput(sessionId, texts),
-		requestTimeoutMs: workspace.config.agent.requestTimeoutMs,
+		requestTimeoutMs: () => config.current.agent.requestTimeoutMs,
 		skillUsage: new SkillUsageStore(resolve(workspace.lunaHomeDir, "state", "skill-usage.json")),
 	});
 	validateModelSelections(agent, modelSelectionsOf(workspace.config.models));
@@ -363,15 +373,20 @@ export async function startLunaApplication(
 				},
 			},
 			{
-				debounceMs: workspace.config.discord.debounceMs,
 				isImmediate: (event) =>
 					event.type === ASSIST_REQUESTED_EVENT_TYPE || VOICE_EVENT_TYPES.has(event.type),
-				initialHistoryLimit: workspace.config.discord.initialHistoryLimit,
 				memoryCheckpointIntervalMs: MEMORY_CHECKPOINT_INTERVAL_MS,
 				memoryCheckpointIdleMs: MEMORY_CHECKPOINT_IDLE_MS,
-				sessionMemoryEnabled: workspace.config.memory.enabled,
-				sessionIdleMs: workspace.config.discord.sessionIdleMs,
-				typingIdleMs: workspace.config.discord.typingIdleMs,
+				settings: () => {
+					const { discord, memory } = config.current;
+					return {
+						debounceMs: discord.debounceMs,
+						initialHistoryLimit: discord.initialHistoryLimit,
+						sessionMemoryEnabled: memory.enabled,
+						sessionIdleMs: discord.sessionIdleMs,
+						typingIdleMs: discord.typingIdleMs,
+					};
+				},
 			},
 		);
 		conversation = coordinator;
@@ -409,46 +424,44 @@ export async function startLunaApplication(
 			startupCleanups.push(() => homeAssistant.watcher.stopIntake());
 		}
 		const scheduleTimer = new CronScheduleTimer();
+		const heartbeat = new HeartbeatController({
+			clock,
+			enabled: config.current.heartbeat.enabled,
+			executor,
+			logger,
+			nextDelayMs: () =>
+				randomIntegerInclusive(
+					config.current.heartbeat.minIntervalMs,
+					config.current.heartbeat.maxIntervalMs,
+				),
+			workspace: automationWorkspace,
+		});
+		const memoryMaintenance = new MemoryMaintenanceController({
+			clock,
+			...memoryMaintenanceSettingsOf(config.current),
+			executor,
+			scheduleTimer,
+		});
+		const transcriptCleaner = new RetentionCleaner({
+			...transcriptCleanupSettingsOf(config.current),
+			clock,
+			failureEvent: "automation.transcript_retention.prune_failed",
+			logger,
+			pruner: {
+				prune: async (now, retentionMs) => {
+					await agent.pruneTranscripts(now, retentionMs);
+				},
+			},
+		});
 		const automation = new AutomationService({
-			heartbeat: new HeartbeatController({
-				clock,
-				enabled: workspace.config.heartbeat.enabled,
-				executor,
-				logger,
-				nextDelayMs: () =>
-					randomIntegerInclusive(
-						workspace.config.heartbeat.minIntervalMs,
-						workspace.config.heartbeat.maxIntervalMs,
-					),
-				workspace: automationWorkspace,
-			}),
-			memoryMaintenance: new MemoryMaintenanceController({
-				clock,
-				cron: workspace.config.memory.maintenanceCron,
-				enabled: workspace.config.memory.enabled,
-				executor,
-				scheduleTimer,
-			}),
+			heartbeat,
+			memoryMaintenance,
 			cleaners: [
-				...(workspace.config.agent.transcriptCleanupEnabled
-					? [
-							new RetentionCleaner({
-								cleanupIntervalMs: workspace.config.agent.transcriptCleanupIntervalMs,
-								clock,
-								failureEvent: "automation.transcript_retention.prune_failed",
-								logger,
-								pruner: {
-									prune: async (now, retentionMs) => {
-										await agent.pruneTranscripts(now, retentionMs);
-									},
-								},
-								retentionMs: workspace.config.agent.transcriptRetentionMs,
-							}),
-						]
-					: []),
+				transcriptCleaner,
 				new RetentionCleaner({
 					cleanupIntervalMs: TRASH_CLEANUP_INTERVAL_MS,
 					clock,
+					enabled: true,
 					failureEvent: "workspace.trash.prune_failed",
 					logger,
 					pruner: { prune: async (now) => await trash.prune(now) },
@@ -467,7 +480,7 @@ export async function startLunaApplication(
 				logger,
 				reloadDebounceMs: SCHEDULE_RELOAD_DEBOUNCE_MS,
 				scheduleTimer,
-				watcher: new ChokidarScheduleWatcher(workspace.cronPath),
+				watcher: new ChokidarFileWatcher(workspace.cronPath),
 				workspace: automationWorkspace,
 			}),
 		});
@@ -477,11 +490,25 @@ export async function startLunaApplication(
 		);
 		await taskService.start();
 		await automation.startAutomation(workspace.schedule);
+		startupCleanups.push(async () => await config.close());
+		await config.start({
+			validate: (next) => {
+				validateModelSelections(agent, modelSelectionsOf(next.models));
+			},
+			onChange: (previous, next) => {
+				heartbeat.setEnabled(next.heartbeat.enabled);
+				memoryMaintenance.reconfigure(memoryMaintenanceSettingsOf(next));
+				transcriptCleaner.reconfigure(transcriptCleanupSettingsOf(next));
+				if (JSON.stringify(previous.voice) !== JSON.stringify(next.voice)) {
+					logger.warn("workspace.config_restart_required", { keys: ["voice"] });
+				}
+			},
+		});
 		options.startupSignal?.throwIfAborted();
 
 		const gatewayController = new DiscordConversationController(coordinator, lunaUserId, {
-			allowDm: workspace.config.discord.allowDm,
-			allowedChannelIds: allowedChannels.ids,
+			allowDm: () => config.current.discord.allowDm,
+			allowedChannelIds: () => allowedChannels.ids,
 			createId: randomUUID,
 			now: () => new Date(),
 			isVoiceBound: (sessionKey) => voice?.isBound(sessionKey) ?? false,
@@ -505,7 +532,7 @@ export async function startLunaApplication(
 			createDiscordCommandClient(client),
 			coordinator,
 			agent,
-			workspace.config.discord.allowDm,
+			() => config.current.discord.allowDm,
 			allowedChannels,
 			(error) => logger.error("discord.command_failed", { error }),
 		);
@@ -552,6 +579,7 @@ export async function startLunaApplication(
 				shutdownPromise ??= shutdownApplication({
 					automation,
 					clientDestroy: async () => await client.destroy(),
+					configClose: async () => await config.close(),
 					conversation: coordinator,
 					dashboardClose: () => dashboardServer.close(),
 					events: executor,
@@ -593,6 +621,7 @@ export async function startLunaApplication(
 export async function shutdownApplication(input: {
 	automation: Pick<AutomationService, "drain" | "stopIntake">;
 	clientDestroy(): Promise<void>;
+	configClose(): Promise<void>;
 	conversation: Pick<ConversationCoordinator, "drain" | "stopIntake">;
 	dashboardClose(): Promise<void>;
 	events: Pick<EventExecutor, "stopBackground">;
@@ -616,6 +645,7 @@ export async function shutdownApplication(input: {
 			runCleanup(() => input.homeAssistant.stopIntake()),
 			runCleanup(() => input.tasks.stopIntake()),
 			input.automation.stopIntake(),
+			input.configClose(),
 			input.events.stopBackground(),
 			input.voiceStop(),
 		],
@@ -669,6 +699,18 @@ function logCleanupFailures(
 	}
 }
 
+function memoryMaintenanceSettingsOf(config: WorkspaceConfig) {
+	return { cron: config.memory.maintenanceCron, enabled: config.memory.enabled };
+}
+
+function transcriptCleanupSettingsOf(config: WorkspaceConfig) {
+	return {
+		cleanupIntervalMs: config.agent.transcriptCleanupIntervalMs,
+		enabled: config.agent.transcriptCleanupEnabled,
+		retentionMs: config.agent.transcriptRetentionMs,
+	};
+}
+
 function requireTasks(tasks: TaskService | undefined): TaskService {
 	if (tasks === undefined) throw new Error("Task service is not ready");
 	return tasks;
@@ -696,7 +738,7 @@ const VOICE_EVENT_TYPES: ReadonlySet<string> = new Set([
 async function createVoice(
 	input: Readonly<{
 		setting: VoiceSetting;
-		model: ModelSelection;
+		model: () => ModelSelection;
 		models: Models;
 		workspaceDir: string;
 		client: Client;
@@ -735,7 +777,7 @@ async function createVoice(
 		openResponder: async () => {
 			const instructions = await readWorkspaceBaseInstructions(input.workspaceDir);
 			const stream = modelStreams.open({
-				model: input.model,
+				model: input.model(),
 				systemPrompt: buildSystemPrompt({
 					developerInstructions: [
 						voiceFrontInstructions({

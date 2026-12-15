@@ -14,7 +14,7 @@ export class DiscordConversationDelegation implements DiscordConversationDelegat
 		private readonly client: Pick<DiscordActionClient, "channels" | "users">,
 		private readonly input: Readonly<{
 			accept(input: AcceptedConversationEvent): boolean;
-			allowDm: boolean;
+			allowDm(): boolean;
 			createId(): string;
 			now(): Date;
 		}>,
@@ -22,7 +22,7 @@ export class DiscordConversationDelegation implements DiscordConversationDelegat
 
 	async delegate(target: DiscordTarget, brief: string): Promise<ConversationScope> {
 		const scope = await this.#resolveScope(target);
-		if (scope.kind === "dm" && !this.input.allowDm) {
+		if (scope.kind === "dm" && !this.input.allowDm()) {
 			throw new Error("DM conversations are disabled by discord.allow_dm");
 		}
 		const accepted = this.input.accept({

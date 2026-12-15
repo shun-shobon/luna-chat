@@ -116,6 +116,62 @@ describe("MemoryMaintenanceController", () => {
 		await Promise.all([tick, draining]);
 		expect(scheduleTimer.stop).toHaveBeenCalledOnce();
 	});
+
+	it("設定し直すと前の予約を止めて新しいcronで予約し、無効にすると予約しない", () => {
+		const scheduleTimer = new FakeScheduleTimer();
+		const controller = new MemoryMaintenanceController({
+			clock: createClock(new Date()),
+			cron: "0 4 * * *",
+			enabled: false,
+			executor: createExecutor(),
+			scheduleTimer,
+		});
+		controller.reconfigure({ cron: "0 5 * * *", enabled: true });
+		expect(scheduleTimer.cron).toBeUndefined();
+
+		controller.start();
+		expect(scheduleTimer.cron).toBe("0 5 * * *");
+		controller.reconfigure({ cron: "0 5 * * *", enabled: true });
+		expect(scheduleTimer.stop).not.toHaveBeenCalled();
+
+		controller.reconfigure({ cron: "30 3 * * *", enabled: true });
+		expect(scheduleTimer.stop).toHaveBeenCalledOnce();
+		expect(scheduleTimer.cron).toBe("30 3 * * *");
+		expect(controller.snapshot()).toEqual({
+			cron: "30 3 * * *",
+			enabled: true,
+			nextFireAt: "2026-01-02T04:00:00.000Z",
+		});
+
+		controller.reconfigure({ cron: "30 3 * * *", enabled: false });
+		expect(scheduleTimer.stop).toHaveBeenCalledTimes(2);
+		expect(controller.snapshot()).toEqual({ cron: "30 3 * * *", enabled: false, nextFireAt: null });
+	});
+
+	it("設定し直しても実行中の整理は止めない", async () => {
+		const scheduleTimer = new FakeScheduleTimer();
+		const completion = createDeferred<void>();
+		const executor = createExecutor(async () => {
+			await completion.promise;
+			return { status: "completed" };
+		});
+		const controller = new MemoryMaintenanceController({
+			clock: createClock(new Date()),
+			cron: "0 4 * * *",
+			enabled: true,
+			executor,
+			scheduleTimer,
+		});
+		controller.start();
+		const tick = scheduleTimer.fire();
+		await vi.waitFor(() => expect(executor.execute).toHaveBeenCalledOnce());
+
+		controller.reconfigure({ cron: "0 4 * * *", enabled: false });
+		const draining = controller.drain();
+		completion.resolve();
+
+		await expect(Promise.all([tick, draining])).resolves.toEqual([undefined, undefined]);
+	});
 });
 
 class FakeScheduleTimer implements AutomationScheduleTimerPort {

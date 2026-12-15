@@ -100,16 +100,99 @@ describe("RetentionCleaner", () => {
 
 		expect(clock.delays).toEqual([]);
 	});
+
+	it("無効なら起動時に削除せず、有効にした時点ですぐ削除して次回を予約する", async () => {
+		const pruner = createPruner();
+		const clock = new FakeClock(NOW);
+		const cleaner = createCleaner({ clock, enabled: false, pruner });
+
+		cleaner.start();
+		await cleaner.drain();
+		expect(pruner.prune).not.toHaveBeenCalled();
+		expect(clock.delays).toEqual([]);
+
+		cleaner.reconfigure({ cleanupIntervalMs: 1_000, enabled: true, retentionMs: 100_000 });
+		await cleaner.drain();
+
+		expect(pruner.prune).toHaveBeenCalledExactlyOnceWith(NOW, 100_000);
+		expect(clock.delays).toEqual([1_000]);
+	});
+
+	it("無効にすると予約を取り消し、削除しない", async () => {
+		const pruner = createPruner();
+		const clock = new FakeClock(NOW);
+		const cleaner = createCleaner({ clock, pruner });
+		cleaner.start();
+		await cleaner.drain();
+
+		cleaner.reconfigure({ cleanupIntervalMs: 1_000, enabled: false, retentionMs: 100_000 });
+
+		expect(clock.delays).toEqual([]);
+		expect(pruner.prune).toHaveBeenCalledOnce();
+	});
+
+	it("間隔を変えるとその時点から新しい間隔で予約し直し、保持期間は次の削除から使う", async () => {
+		const pruner = createPruner();
+		const clock = new FakeClock(NOW);
+		const cleaner = createCleaner({ clock, pruner });
+		cleaner.start();
+		await cleaner.drain();
+
+		cleaner.reconfigure({ cleanupIntervalMs: 1_000, enabled: true, retentionMs: 50_000 });
+		expect(clock.delays).toEqual([1_000]);
+		cleaner.reconfigure({ cleanupIntervalMs: 2_000, enabled: true, retentionMs: 50_000 });
+		expect(clock.delays).toEqual([2_000]);
+		await clock.fireNext();
+		await cleaner.drain();
+
+		expect(pruner.prune.mock.calls).toEqual([
+			[NOW, 100_000],
+			[NOW, 50_000],
+		]);
+		expect(clock.delays).toEqual([2_000]);
+	});
+
+	it("削除の最中に設定を変えると、終わった後に新しい設定で次回を予約する", async () => {
+		const pruning = createDeferred<undefined>();
+		const pruner = createPruner(async () => await pruning.promise);
+		const clock = new FakeClock(NOW);
+		const cleaner = createCleaner({ clock, pruner });
+		cleaner.start();
+
+		cleaner.reconfigure({ cleanupIntervalMs: 3_000, enabled: true, retentionMs: 100_000 });
+		expect(clock.delays).toEqual([]);
+		pruning.resolve(undefined);
+		await cleaner.drain();
+
+		expect(pruner.prune).toHaveBeenCalledOnce();
+		expect(clock.delays).toEqual([3_000]);
+	});
+
+	it("削除の最中に無効にすると、終わっても次回を予約しない", async () => {
+		const pruning = createDeferred<undefined>();
+		const pruner = createPruner(async () => await pruning.promise);
+		const clock = new FakeClock(NOW);
+		const cleaner = createCleaner({ clock, pruner });
+		cleaner.start();
+
+		cleaner.reconfigure({ cleanupIntervalMs: 1_000, enabled: false, retentionMs: 100_000 });
+		pruning.resolve(undefined);
+		await cleaner.drain();
+
+		expect(clock.delays).toEqual([]);
+	});
 });
 
 function createCleaner(input: {
 	clock: AutomationClockPort;
+	enabled?: boolean;
 	logger?: LoggerPort;
 	pruner: RetentionPrunerPort;
 }): RetentionCleaner {
 	return new RetentionCleaner({
 		cleanupIntervalMs: 1_000,
 		clock: input.clock,
+		enabled: input.enabled ?? true,
 		failureEvent: "automation.transcript_retention.prune_failed",
 		logger: input.logger ?? createRecordingLogger(),
 		pruner: input.pruner,

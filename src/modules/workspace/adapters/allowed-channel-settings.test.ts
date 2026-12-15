@@ -2,10 +2,12 @@ import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import { AllowedChannelSettings } from "./allowed-channel-settings";
 import { parseWorkspaceConfig } from "./config-toml";
+import { WorkspaceConfigStore } from "./workspace-config-store";
 
 const paths: string[] = [];
 
@@ -23,18 +25,34 @@ async function createConfig(source = '[memory]\nenabled = true\nmaintenance_cron
 	return path;
 }
 
+async function createSettings(
+	path: string,
+	initialSource: string,
+): Promise<AllowedChannelSettings> {
+	const store = new WorkspaceConfigStore({
+		initial: parseWorkspaceConfig(initialSource),
+		logger: createRecordingLogger(),
+		path,
+		reloadDebounceMs: 250,
+		watcher: { start: async () => {}, close: async () => {} },
+	});
+	await store.start({ validate: vi.fn(), onChange: vi.fn() });
+	return new AllowedChannelSettings(store);
+}
+
+const MEMORY = '[memory]\nenabled = true\nmaintenance_cron = "0 4 * * *"\n';
+
 describe("AllowedChannelSettings", () => {
 	it("追加と削除を保存し、同じ集合へ即時反映する", async () => {
 		const path = await createConfig();
 		await chmod(path, 0o600);
-		const settings = new AllowedChannelSettings(path, []);
-		const ids = settings.ids;
+		const settings = await createSettings(path, MEMORY);
 
 		await expect(settings.change("add", "123")).resolves.toBe(true);
-		expect(ids.has("123")).toBe(true);
+		expect(settings.ids.has("123")).toBe(true);
 		await expect(settings.change("add", "123")).resolves.toBe(false);
 		await expect(settings.change("remove", "123")).resolves.toBe(true);
-		expect(ids.has("123")).toBe(false);
+		expect(settings.ids.has("123")).toBe(false);
 		expect(parseWorkspaceConfig(await readFile(path, "utf8")).discord.allowedChannelIds).toEqual(
 			[],
 		);
@@ -45,7 +63,7 @@ describe("AllowedChannelSettings", () => {
 		const path = await createConfig(
 			'[memory]\nenabled = true\nmaintenance_cron = "0 4 * * *"\n[discord]\nallow_dm = false\nallowed_channel_ids = ["100"]\n',
 		);
-		const settings = new AllowedChannelSettings(path, ["100"]);
+		const settings = await createSettings(path, MEMORY);
 		await Promise.all([settings.change("add", "200"), settings.change("add", "300")]);
 
 		const config = parseWorkspaceConfig(await readFile(path, "utf8"));
@@ -55,7 +73,10 @@ describe("AllowedChannelSettings", () => {
 
 	it("不正ファイルでは保存とメモリ上の設定を変更しない", async () => {
 		const path = await createConfig("invalid = true\n");
-		const settings = new AllowedChannelSettings(path, ["100"]);
+		const settings = await createSettings(
+			path,
+			`${MEMORY}[discord]\nallowed_channel_ids = ["100"]\n`,
+		);
 		await expect(settings.change("add", "200")).rejects.toThrow("config.toml is invalid");
 		expect(settings.ids.has("100")).toBe(true);
 		expect(settings.ids.has("200")).toBe(false);
@@ -64,7 +85,7 @@ describe("AllowedChannelSettings", () => {
 
 	it("書き込み失敗時はメモリ上の設定を変更しない", async () => {
 		const path = await createConfig();
-		const settings = new AllowedChannelSettings(path, []);
+		const settings = await createSettings(path, MEMORY);
 		await chmod(dirname(path), 0o500);
 		try {
 			await expect(settings.change("add", "200")).rejects.toThrow("EACCES");

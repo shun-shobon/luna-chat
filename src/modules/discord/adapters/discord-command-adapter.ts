@@ -109,7 +109,7 @@ export class DiscordCommandAdapter {
 			"hasSession" | "configure" | "endSession"
 		>,
 		private readonly agent: Pick<AgentRuntimePort, "listModels">,
-		private readonly allowDm: boolean,
+		private readonly allowDm: () => boolean,
 		private readonly allowedChannels: AllowedChannelSettings,
 		private readonly onError: (error: unknown) => void,
 	) {
@@ -137,7 +137,7 @@ export class DiscordCommandAdapter {
 			const channelCommand = interaction.options.getSubcommandGroup(false) === "channel";
 			const allowed = shouldAcceptCommand({
 				scope,
-				allowDm: this.allowDm,
+				allowDm: this.allowDm(),
 				allowedChannelIds: this.allowedChannels.ids,
 				lunaIsThreadMember,
 				sessionExists: this.conversation.hasSession(session.key),

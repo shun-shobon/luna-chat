@@ -81,6 +81,24 @@ describe("ConversationCoordinator", () => {
 			]);
 		});
 
+		it("設定が変わると、動いている待機は始めた時の長さで終え、次の待機から新しい長さを使う", async () => {
+			const harness = createHarness();
+
+			harness.accept("100", "2026-07-23T00:00:00.000Z");
+			await harness.advance(0);
+			harness.settings.debounceMs = 300;
+			await harness.advance(100);
+			expect(harness.openSession).toHaveBeenCalledOnce();
+			harness.finishRun(0);
+			await harness.flush();
+
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.advance(299);
+			expect(harness.runs).toHaveLength(1);
+			await harness.advance(1);
+			expect(harness.runs).toHaveLength(2);
+		});
+
 		it("すぐに渡す入力は、誰かの入力中でも待たずに実行を始める", async () => {
 			const harness = createHarness({ isImmediate: () => true });
 
@@ -1162,6 +1180,13 @@ function createHarness(
 		changesFor: vi.fn((_sessionId: string) => memoryChanges.splice(0)),
 		forget: vi.fn<(sessionId: string) => void>(),
 	};
+	const settings = {
+		debounceMs: 100,
+		initialHistoryLimit: 20,
+		sessionIdleMs: 1_000,
+		sessionMemoryEnabled: options.sessionMemoryEnabled ?? false,
+		typingIdleMs: 50,
+	};
 	const coordinator = new ConversationCoordinator(
 		{
 			history: options.history ?? { fetchBefore: vi.fn(async () => []) },
@@ -1175,15 +1200,11 @@ function createHarness(
 			tasks: { listFor },
 		},
 		{
-			debounceMs: 100,
 			isImmediate: options.isImmediate ?? (() => false),
-			initialHistoryLimit: 20,
 			// 既定ではアイドルの期限より後にして、途中の記憶の保存を起こさない。
 			memoryCheckpointIntervalMs: options.memoryCheckpoint?.intervalMs ?? 10_000,
 			memoryCheckpointIdleMs: options.memoryCheckpoint?.idleMs ?? 10_000,
-			sessionIdleMs: 1_000,
-			sessionMemoryEnabled: options.sessionMemoryEnabled ?? false,
-			typingIdleMs: 50,
+			settings: () => settings,
 		},
 	);
 
@@ -1220,6 +1241,7 @@ function createHarness(
 		releaseTools,
 		runs,
 		sessions,
+		settings,
 		startFirstRun: async (id: string): Promise<void> => {
 			harness.accept(id, "2026-07-23T00:00:00.000Z");
 			await harness.advance(100);

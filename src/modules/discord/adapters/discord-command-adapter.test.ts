@@ -67,7 +67,7 @@ function createHarness(input: { allowedChannelIds?: string[]; sessionExists?: bo
 		client,
 		conversation,
 		agent,
-		true,
+		() => true,
 		allowedChannels,
 		onError,
 	);

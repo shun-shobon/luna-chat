@@ -3,7 +3,7 @@ import { isAbsolute } from "node:path";
 import { z } from "zod";
 
 import { defineTool } from "../../tool/ports/tool-provider";
-import type { ToolProvider } from "../../tool/ports/tool-provider";
+import type { ToolDefinition, ToolProvider } from "../../tool/ports/tool-provider";
 import type { TaskService } from "../application/task-service";
 import { taskReportKindSchema, taskStatusSchema } from "../domain/task";
 import type { WorkerCatalog, WorkerChoice } from "../domain/task";
@@ -69,80 +69,87 @@ const reportInputSchema = z.strictObject({
 	artifacts: z.array(z.string().refine(isAbsolute, "Artifact paths must be absolute")).optional(),
 });
 
+// 選択肢は設定の読み直しで変わるため、定義を求められるたびにその時点の選択肢で組み立てる。
 export function createTaskBoardToolProvider(
 	tasks: TaskBoard,
-	workers: WorkerCatalog,
+	workers: () => WorkerCatalog,
 ): ToolProvider {
 	return Object.freeze({
-		definitions: Object.freeze([
-			defineTool({
-				name: "task_create",
-				description: describeTaskCreate(workers),
-				inputSchema: createInputSchema(workers),
-				parseInput: (input) => ({
-					title: input.title,
-					instructions: input.instructions,
-					worker: findWorker(workers, input.worker),
-				}),
-				execute: async (input, execution) => {
-					const task = await tasks.create(execution.origin, input);
-					return { task_id: task.id, worker: task.worker.name, status: task.status };
-				},
-				describeTarget: () => null,
-			}),
-			defineTool({
-				name: "task_message",
-				description:
-					"Send an answer, a correction, or new instructions to a background task. Sending to a task that already ended (completed, failed, or cancelled) resumes it: the worker continues from its earlier conversation, and its reports then come to you.",
-				inputSchema: messageInputSchema,
-				parseInput: (input) => input,
-				execute: async (input, execution) => ({
-					task_id: input.task_id,
-					status: await tasks.message(execution.origin, input.task_id, input.text),
-				}),
-				describeTarget: (input) => ({ kind: "task", taskId: input.task_id }),
-			}),
-			defineTool({
-				name: "task_cancel",
-				description:
-					"Stop a background task that is still open. A stopped task can be resumed later with task_message.",
-				inputSchema: cancelInputSchema,
-				parseInput: (input) => input,
-				execute: async (input, execution) => ({
-					task_id: input.task_id,
-					status: await tasks.cancel(execution.origin, input.task_id, input.reason ?? null),
-				}),
-				describeTarget: (input) => ({ kind: "task", taskId: input.task_id }),
-			}),
-			defineTool({
-				name: "task_list",
-				description:
-					"Find background tasks visible here, newest update first, including tasks that ended long ago. query matches the title, the instructions, or a report summary; since and until bound the creation time (ISO 8601).",
-				inputSchema: listInputSchema,
-				parseInput: (input) => ({
-					query: input.query,
-					statuses: input.status,
-					since: input.since,
-					until: input.until,
-					limit: input.limit ?? DEFAULT_LIST_LIMIT,
-				}),
-				execute: async (input, execution) => ({
-					tasks: await tasks.search(execution.origin, input),
-				}),
-				describeTarget: () => null,
-			}),
-			defineTool({
-				name: "task_show",
-				description:
-					"Read one background task in full: its instructions, every report with artifacts, and every message.",
-				inputSchema: showInputSchema,
-				parseInput: (input) => input,
-				execute: async (input, execution) => await tasks.show(execution.origin, input.task_id),
-				describeTarget: (input) => ({ kind: "task", taskId: input.task_id }),
-			}),
-		]),
+		get definitions() {
+			return taskBoardDefinitions(tasks, workers());
+		},
 		release: async () => {},
 	});
+}
+
+function taskBoardDefinitions(tasks: TaskBoard, workers: WorkerCatalog): readonly ToolDefinition[] {
+	return Object.freeze([
+		defineTool({
+			name: "task_create",
+			description: describeTaskCreate(workers),
+			inputSchema: createInputSchema(workers),
+			parseInput: (input) => ({
+				title: input.title,
+				instructions: input.instructions,
+				worker: findWorker(workers, input.worker),
+			}),
+			execute: async (input, execution) => {
+				const task = await tasks.create(execution.origin, input);
+				return { task_id: task.id, worker: task.worker.name, status: task.status };
+			},
+			describeTarget: () => null,
+		}),
+		defineTool({
+			name: "task_message",
+			description:
+				"Send an answer, a correction, or new instructions to a background task. Sending to a task that already ended (completed, failed, or cancelled) resumes it: the worker continues from its earlier conversation, and its reports then come to you.",
+			inputSchema: messageInputSchema,
+			parseInput: (input) => input,
+			execute: async (input, execution) => ({
+				task_id: input.task_id,
+				status: await tasks.message(execution.origin, input.task_id, input.text),
+			}),
+			describeTarget: (input) => ({ kind: "task", taskId: input.task_id }),
+		}),
+		defineTool({
+			name: "task_cancel",
+			description:
+				"Stop a background task that is still open. A stopped task can be resumed later with task_message.",
+			inputSchema: cancelInputSchema,
+			parseInput: (input) => input,
+			execute: async (input, execution) => ({
+				task_id: input.task_id,
+				status: await tasks.cancel(execution.origin, input.task_id, input.reason ?? null),
+			}),
+			describeTarget: (input) => ({ kind: "task", taskId: input.task_id }),
+		}),
+		defineTool({
+			name: "task_list",
+			description:
+				"Find background tasks visible here, newest update first, including tasks that ended long ago. query matches the title, the instructions, or a report summary; since and until bound the creation time (ISO 8601).",
+			inputSchema: listInputSchema,
+			parseInput: (input) => ({
+				query: input.query,
+				statuses: input.status,
+				since: input.since,
+				until: input.until,
+				limit: input.limit ?? DEFAULT_LIST_LIMIT,
+			}),
+			execute: async (input, execution) => ({
+				tasks: await tasks.search(execution.origin, input),
+			}),
+			describeTarget: () => null,
+		}),
+		defineTool({
+			name: "task_show",
+			description:
+				"Read one background task in full: its instructions, every report with artifacts, and every message.",
+			inputSchema: showInputSchema,
+			parseInput: (input) => input,
+			execute: async (input, execution) => await tasks.show(execution.origin, input.task_id),
+			describeTarget: (input) => ({ kind: "task", taskId: input.task_id }),
+		}),
+	]);
 }
 
 export function createTaskReportToolProvider(tasks: TaskBoard): ToolProvider {

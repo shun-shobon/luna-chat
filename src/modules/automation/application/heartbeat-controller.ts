@@ -9,7 +9,6 @@ import type { AutomationWorkspacePort } from "../ports/automation-workspace-port
 
 export class HeartbeatController {
 	readonly #clock: AutomationClockPort;
-	readonly #enabled: boolean;
 	readonly #executions: ActiveExecutionSet;
 	readonly #createEventId: () => string;
 	readonly #executor: EventExecutionPort;
@@ -18,6 +17,8 @@ export class HeartbeatController {
 	readonly #workspace: AutomationWorkspacePort;
 
 	#accepting = false;
+	#enabled: boolean;
+	#running = false;
 	#nextFireAt: Date | undefined;
 	#timer: AutomationTimerHandle | undefined;
 
@@ -42,18 +43,21 @@ export class HeartbeatController {
 	}
 
 	start(): void {
-		if (!this.#enabled) {
-			return;
-		}
 		this.#accepting = true;
 		this.#scheduleNext();
 	}
 
 	stopIntake(): void {
 		this.#accepting = false;
-		this.#timer?.cancel();
-		this.#timer = undefined;
-		this.#nextFireAt = undefined;
+		this.#cancelTimer();
+	}
+
+	setEnabled(enabled: boolean): void {
+		if (enabled === this.#enabled) return;
+		this.#enabled = enabled;
+		if (!enabled) this.#cancelTimer();
+		// 実行中なら、終わった時に次回を予約する。
+		else if (!this.#running) this.#scheduleNext();
 	}
 
 	snapshot(): HeartbeatStatus {
@@ -64,8 +68,14 @@ export class HeartbeatController {
 		await this.#executions.drain();
 	}
 
+	#cancelTimer(): void {
+		this.#timer?.cancel();
+		this.#timer = undefined;
+		this.#nextFireAt = undefined;
+	}
+
 	#scheduleNext(): void {
-		if (!this.#accepting) {
+		if (!this.#accepting || !this.#enabled) {
 			return;
 		}
 
@@ -74,7 +84,9 @@ export class HeartbeatController {
 		this.#timer = this.#clock.setTimer(delayMs, () => {
 			this.#timer = undefined;
 			this.#nextFireAt = undefined;
+			this.#running = true;
 			const execution = this.#runOnce().finally(() => {
+				this.#running = false;
 				this.#scheduleNext();
 			});
 			this.#executions.track(execution);

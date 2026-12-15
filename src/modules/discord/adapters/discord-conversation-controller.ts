@@ -30,8 +30,8 @@ export class DiscordConversationController implements DiscordGatewayPort {
 		private readonly conversation: ConversationInput,
 		private readonly lunaUserId: string,
 		private readonly options: Readonly<{
-			allowDm: boolean;
-			allowedChannelIds: ReadonlySet<string>;
+			allowDm(): boolean;
+			allowedChannelIds(): ReadonlySet<string>;
 			createId(): string;
 			now(): Date;
 			// VCに紐づいた会話のスコープは、一時セッションと同じく常設でなくても受け付ける。
@@ -52,8 +52,8 @@ export class DiscordConversationController implements DiscordGatewayPort {
 			authorId: event.message.author.id,
 			lunaUserId: this.lunaUserId,
 			mentionsLuna: event.message.mentions.users.some((user) => user.id === this.lunaUserId),
-			allowDm: this.options.allowDm,
-			allowedChannelIds: this.options.allowedChannelIds,
+			allowDm: this.options.allowDm(),
+			allowedChannelIds: this.options.allowedChannelIds(),
 			lunaIsThreadMember: event.lunaIsThreadMember,
 			sessionExists:
 				this.conversation.hasSession(session.key) || this.options.isVoiceBound(session.key),
