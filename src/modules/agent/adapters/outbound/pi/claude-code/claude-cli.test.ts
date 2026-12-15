@@ -1,22 +1,19 @@
 import { readFile } from "node:fs/promises";
 import * as http from "node:http";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { fauxAssistantMessage, isRetryableAssistantError } from "@earendil-works/pi-ai";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
 	cachedClaudeProcessCount,
-	closeClaudeProcesses,
 	getClaudeStatus,
 	keepSpareClaudeProcess,
 	rewriteInitialRequest,
 	runClaudeRequest,
 } from "./claude-cli";
 import type { NativeFrame } from "./native-types";
-import { AUTH_STATUS_OK, createFakeClaude } from "./testing";
-import type { FakeClaude } from "./testing";
+import { AUTH_STATUS_OK, fakeClaude, STREAMING_FAKE, userFrame } from "./testing";
 
 type Block = Record<string, unknown>;
 type WireMessage = { role: string; content: unknown };
@@ -56,23 +53,6 @@ const withoutMarkers = (value: unknown): unknown =>
 	);
 
 const blocks = (message: WireMessage | undefined): Block[] => (message?.content ?? []) as Block[];
-
-const fakes: FakeClaude[] = [];
-
-afterEach(async () => {
-	await closeClaudeProcesses();
-	await Promise.all(
-		fakes.splice(0).map(async (fake) => {
-			await fake.cleanup();
-		}),
-	);
-});
-
-async function fakeClaude(body: string): Promise<FakeClaude> {
-	const fake = await createFakeClaude(body);
-	fakes.push(fake);
-	return fake;
-}
 
 describe("rewriteInitialRequest", () => {
 	it("Claude Code のネイティブなリマインダーとキャッシュの区切りを安定させる", () => {
@@ -574,11 +554,6 @@ describe("rewriteInitialRequest", () => {
 	});
 });
 
-const userFrame = (value: string): NativeFrame => ({
-	type: "user",
-	message: { role: "user", content: [{ type: "text", text: value }] },
-});
-
 describe("runClaudeRequest の環境", () => {
 	it.each([
 		"ANTHROPIC_AUTH_TOKEN",
@@ -656,93 +631,6 @@ describe("getClaudeStatus", () => {
 		);
 	});
 });
-
-const STREAMING_FAKE = `import readline from "node:readline";
-import {appendFileSync, existsSync, readFileSync, writeFileSync} from "node:fs";
-if ("ANTHROPIC_API_KEY" in process.env) throw new Error("API key leaked to Claude child");
-${AUTH_STATUS_OK}
-if (process.argv.includes("--system-prompt-file")) {
-  for (const name of ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING"]) {
-    if (process.env[name] !== "1") throw new Error(\`worker privacy flag missing: \${name}\`);
-  }
-}
-if (process.cwd() !== process.env.EXPECTED_CWD) throw new Error(\`wrong cwd: \${process.cwd()}\`);
-if (process.env.CLAUDE_CODE_ENTRYPOINT !== "pi-agent") throw new Error("wrong entrypoint");
-if (process.env.CLAUDE_CODE_DISABLE_FILE_MENTIONS !== "1") throw new Error("file mentions enabled");
-if (process.env.PROCESS_LOG) appendFileSync(process.env.PROCESS_LOG, \`\${process.pid}\\n\`);
-const mcpIndex = process.argv.indexOf("--mcp-config");
-const mcp = JSON.parse(process.argv[mcpIndex + 1]).mcpServers.pi;
-if (mcp.command !== process.execPath || !readFileSync(mcp.args[0], "utf8").includes("tools/list")) {
-  throw new Error("inert MCP server missing");
-}
-const systemIndex = process.argv.indexOf("--system-prompt-file");
-if (readFileSync(process.argv[systemIndex + 1], "utf8") !== process.env.EXPECTED_SYSTEM_PROMPT) {
-  throw new Error("wrong system prompt");
-}
-const input = readline.createInterface({input: process.stdin, crlfDelay: Infinity});
-let queryCount = 0;
-const echoUuid = frame => frame.uuid ? {user_message_uuids: [frame.uuid]} : {};
-const strayResult = {type: "result", subtype: "error_during_execution", is_error: true, num_turns: 0};
-console.log(JSON.stringify({type: "system", subtype: "init"}));
-for await (const line of input) {
-  const frame = JSON.parse(line);
-  if (process.env.FRAME_LOG) {
-    const kind = [frame.type, frame.shouldQuery === false ? "replay" : "", frame.message?.content?.[0]?.type].filter(Boolean).join(":");
-    appendFileSync(process.env.FRAME_LOG, \`\${process.pid} \${kind}\\n\`);
-  }
-  if (frame.shouldQuery === false) {
-    // FIRST_REPLAY=<reject|hang>:<印のファイル> で、全プロセスを通じて最初の再生だけを失敗させる。
-    const [mode, marker] = (process.env.FIRST_REPLAY ?? "").split(":");
-    if (marker && !existsSync(marker)) {
-      writeFileSync(marker, "");
-      if (mode === "hang") continue;
-      console.log(JSON.stringify({type: "result", num_turns: 1, is_error: true, ...echoUuid(frame)}));
-      continue;
-    }
-    if (process.env.SLOW_REPLAY) await new Promise(resolve => setTimeout(resolve, Number(process.env.SLOW_REPLAY)));
-    console.log(JSON.stringify({type: "result", num_turns: 0, ...echoUuid(frame)}));
-    continue;
-  }
-  if (frame.type !== "user") continue;
-  queryCount += 1;
-  const requestedTool = frame.message?.content?.some?.(block => block.type === "text" && block.text === "call-tool");
-  const text = queryCount === 1 ? "ok" : \`ok\${queryCount}\`;
-  const id = queryCount === 1 ? "m_fake" : \`m_fake_\${queryCount}\`;
-  const usage = {input_tokens: 3, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0};
-  if (requestedTool) {
-    const content = [{type: "tool_use", id: "tool_fake", name: "mcp__pi__echo", input: {value: "test"}}];
-    console.log(JSON.stringify({type: "stream_event", event: {type: "message_stop"}}));
-    console.log(JSON.stringify({type: "assistant", message: {id, role: "assistant", content, stop_reason: "tool_use", usage}}));
-    console.log(JSON.stringify({type: "user", message: {role: "user", content: [{type: "tool_result", tool_use_id: "tool_fake"}]}}));
-    console.log(JSON.stringify({type: "result", subtype: "error_max_turns", is_error: true, usage, ...echoUuid(frame)}));
-    continue;
-  }
-  if (process.env.NATIVE_ERROR) {
-    const content = [{type: "text", text: "Usage limit"}];
-    console.log(JSON.stringify({type: "assistant", error: "rate_limit", message: {id, role: "assistant", content, usage}}));
-    console.log(JSON.stringify({type: "result", subtype: "success", is_error: true, usage, ...echoUuid(frame)}));
-    continue;
-  }
-  if (process.env.HANG) continue;
-  if (process.env.GARBAGE) {
-    console.log("not json");
-    continue;
-  }
-  const events = [
-    {type: "message_start", message: {id, role: "assistant", content: [], usage}},
-    {type: "content_block_start", index: 0, content_block: {type: "text", text: ""}},
-    {type: "content_block_delta", index: 0, delta: {type: "text_delta", text}},
-    {type: "content_block_stop", index: 0},
-    {type: "message_delta", delta: {stop_reason: "end_turn"}, usage},
-    {type: "message_stop"}
-  ];
-  for (const event of events) console.log(JSON.stringify({type: "stream_event", event}));
-  console.log(JSON.stringify({type: "assistant", message: {id, role: "assistant", content: [{type: "text", text}], stop_reason: "end_turn", usage}}));
-  console.log(JSON.stringify({type: "result", subtype: "success", is_error: false, usage, ...echoUuid(frame)}));
-  if (process.env.STALE_RESULT === "foreign") console.log(JSON.stringify({...strayResult, user_message_uuids: ["other"]}));
-  if (process.env.STALE_RESULT === "bare") console.log(JSON.stringify(strayResult));
-}
-`;
 
 describe("runClaudeRequest", () => {
 	it("stream-json の Claude Code で1ターンを流し、温まったプロセスを使い回す", async () => {
@@ -1038,110 +926,6 @@ describe("runClaudeRequest", () => {
 			"Claude Code is installed but not logged in. Run `claude auth login` and try again.",
 		);
 	});
-});
-
-describe("ツール呼び出しの後の先読み", () => {
-	async function toolTurn(extraEnv: Record<string, string>, closeDuringToolCall = false) {
-		const fake = await fakeClaude(STREAMING_FAKE);
-		const processLog = join(fake.root, "processes.log");
-		const common = {
-			model: "claude-sonnet-5-5",
-			cwd: fake.root,
-			systemPrompt: "system",
-			manifest: [],
-			extraBody: { tools: [] },
-			env: {
-				...fake.env,
-				EXPECTED_CWD: fake.root,
-				EXPECTED_SYSTEM_PROMPT: "system",
-				PROCESS_LOG: processLog,
-				...Object.fromEntries(
-					Object.entries(extraEnv).map(([key, value]) => [key, value.replace("{root}", fake.root)]),
-				),
-			},
-			timeoutMs: 1000,
-			sessionId: "prepared-session",
-		};
-		const pending = runClaudeRequest({ ...common, frames: [userFrame("call-tool")] });
-		if (closeDuringToolCall) await closeClaudeProcesses(common.sessionId);
-		const toolCall = await pending;
-		const nextFrames: NativeFrame[] = [
-			{ ...userFrame("call-tool"), shouldQuery: false },
-			{ type: "assistant", message: { role: "assistant", content: toolCall.message.content } },
-			{
-				type: "user",
-				message: {
-					role: "user",
-					content: [{ type: "tool_result", tool_use_id: "tool_fake", content: "echoed" }],
-				},
-			},
-		];
-		return {
-			common,
-			nextFrames,
-			processCount: async () => (await readFile(processLog, "utf8")).trim().split("\n").length,
-		};
-	}
-
-	it.each([
-		["拒んだ", "reject"],
-		["時間内に返さなかった", "hang"],
-	])(
-		"Claude Code が先読みの再生を%sら、次の要求は新しいプロセスで履歴を流して受ける",
-		async (_label, mode) => {
-			const { common, nextFrames, processCount } = await toolTurn({
-				FIRST_REPLAY: `${mode}:{root}/first-replay`,
-			});
-			const next = await runClaudeRequest({ ...common, frames: nextFrames });
-			expect(next.message.id).toBe("m_fake");
-			expect(await processCount()).toBe(3);
-			expect(cachedClaudeProcessCount()).toBe(1);
-		},
-		10_000,
-	);
-
-	it("先読みを待つ間に要求が中断されたら中断として失敗し、用意したプロセスは次の要求で使う", async () => {
-		const { common, nextFrames, processCount } = await toolTurn({ SLOW_REPLAY: "600" });
-		const started = Date.now();
-		await expect(
-			runClaudeRequest({ ...common, frames: nextFrames, signal: AbortSignal.timeout(50) }),
-		).rejects.toThrow(/aborted|timed? ?out/iu);
-		expect(Date.now() - started).toBeLessThan(400);
-		const next = await runClaudeRequest({ ...common, frames: nextFrames });
-		expect(next.message.id).toBe("m_fake");
-		expect(await processCount()).toBe(2);
-	}, 10_000);
-
-	it("先読みの途中でセッションを閉じたら、再生の終わりを待たずに用意したプロセスを閉じる", async () => {
-		const { common, nextFrames, processCount } = await toolTurn({ SLOW_REPLAY: "800" });
-		await vi.waitFor(async () => {
-			expect(await processCount()).toBe(2);
-		});
-		const started = Date.now();
-		await closeClaudeProcesses(common.sessionId);
-		expect(Date.now() - started).toBeLessThan(400);
-		expect(cachedClaudeProcessCount()).toBe(0);
-		const next = await runClaudeRequest({ ...common, frames: nextFrames, timeoutMs: 2000 });
-		expect(next.message.id).toBe("m_fake");
-		expect(await processCount()).toBe(3);
-	}, 10_000);
-
-	it("要求の途中でセッションが閉じられたら、応答がツール呼び出しでも先読みしない", async () => {
-		const { processCount } = await toolTurn({}, true);
-		await delay(300);
-		expect(await processCount()).toBe(1);
-		expect(cachedClaudeProcessCount()).toBe(0);
-	}, 10_000);
-
-	it("履歴が先読みと違えば、用意したプロセスを捨てて新しいプロセスで受ける", async () => {
-		const { common, nextFrames, processCount } = await toolTurn({});
-		const branched = await runClaudeRequest({
-			...common,
-			frames: [{ ...userFrame("other"), shouldQuery: false }, ...nextFrames.slice(1)],
-		});
-		expect(branched.message.id).toBe("m_fake");
-		expect(await processCount()).toBe(3);
-	}, 10_000);
 });
 
 // 本物と同じく、中継された応答を読んでから一度だけ自前で再試行する偽の Claude Code で1ターンを流す。
