@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -16,7 +18,8 @@ const fakes = vi.hoisted(() => {
 		user: { id: "100" },
 	};
 	const recurringCrons: string[] = [];
-	return { client, recurringCrons };
+	const watchers = new Map<string, { onChange: () => void }>();
+	return { client, recurringCrons, watchers };
 });
 
 vi.mock("../modules/workspace/adapters/initialize-workspace", () => {
@@ -44,6 +47,7 @@ vi.mock("../modules/workspace/adapters/initialize-workspace", () => {
 					compaction: model,
 					conversation: model,
 					event: model,
+					voice: model,
 					worker: {
 						default: "standard",
 						choices: { standard: { ...model, description: "General background work." } },
@@ -91,7 +95,13 @@ vi.mock("../modules/dashboard/adapters/dashboard-server", () => ({
 
 vi.mock("../shared/chokidar-file-watcher", () => ({
 	ChokidarFileWatcher: class {
-		async start(): Promise<void> {}
+		readonly #path: string;
+		constructor(path: string) {
+			this.#path = path;
+		}
+		async start(input: { onChange: () => void }): Promise<void> {
+			fakes.watchers.set(this.#path, input);
+		}
 		async close(): Promise<void> {}
 	},
 }));
@@ -112,6 +122,7 @@ const originalEnvironment = { ...process.env };
 afterEach(() => {
 	process.env = { ...originalEnvironment };
 	fakes.recurringCrons.length = 0;
+	fakes.watchers.clear();
 	vi.clearAllMocks();
 });
 
@@ -221,6 +232,49 @@ describe("composition root integration", () => {
 			expect(pruneTranscripts).toHaveBeenCalledTimes(expectedCalls);
 		},
 	);
+
+	it("起動後にconfig.tomlが変わると読み直し、日次整理を新しいcronで予約し直す", async () => {
+		process.env = {
+			...originalEnvironment,
+			DISCORD_BOT_TOKEN: "discord-token",
+			LOG_LEVEL: "error",
+			LUNA_HOME: "/tmp/luna-test",
+		};
+		const directory = await mkdtemp(join(tmpdir(), "luna-config-reload-"));
+		const configPath = join(directory, "config.toml");
+		const { initializeWorkspace } =
+			await import("../modules/workspace/adapters/initialize-workspace");
+		const workspace = await initializeWorkspace({ templatesDir });
+		vi.mocked(initializeWorkspace).mockResolvedValueOnce({ ...workspace, configPath });
+		try {
+			const application = await startLunaApplication({ templatesDir });
+			await writeFile(
+				configPath,
+				[
+					"[memory]",
+					"enabled = true",
+					'maintenance_cron = "0 5 * * *"',
+					...["conversation", "event", "compaction", "voice"].flatMap((name) => [
+						`[models.${name}]`,
+						'model = "openai-codex/gpt-6.1-sol"',
+						'thinking = "medium"',
+					]),
+					"[models.worker]",
+					'default = "standard"',
+					"[models.worker.choices.standard]",
+					'model = "openai-codex/gpt-6.1-sol"',
+					'thinking = "medium"',
+					'description = "General background work."',
+				].join("\n"),
+			);
+
+			fakes.watchers.get(configPath)?.onChange();
+			await vi.waitFor(() => expect(fakes.recurringCrons).toEqual(["0 4 * * *", "0 5 * * *"]));
+			await application.shutdown();
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
 
 	it("カタログにないモデルが設定されていたら起動しない", async () => {
 		process.env = {

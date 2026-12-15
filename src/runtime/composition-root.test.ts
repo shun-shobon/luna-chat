@@ -19,6 +19,9 @@ describe("application composition lifecycle", () => {
 			clientDestroy: async () => {
 				calls.push("client.destroy");
 			},
+			configClose: async () => {
+				calls.push("config.close");
+			},
 			conversation: {
 				stopIntake: vi.fn(() => {
 					calls.push("conversation.stopIntake");
@@ -87,6 +90,7 @@ describe("application composition lifecycle", () => {
 				"gateway.stop",
 				"conversation.stopIntake",
 				"automation.stopIntake",
+				"config.close",
 				"http.stopIntake",
 				"homeAssistant.stopIntake",
 				"tasks.stopIntake",

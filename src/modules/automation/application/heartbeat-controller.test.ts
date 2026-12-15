@@ -143,6 +143,82 @@ describe("HeartbeatController", () => {
 		await Promise.all([tick, draining]);
 		expect(clock.delays).toEqual([]);
 	});
+
+	it("有効にした時点から次回を予約し、無効にすると予約を取り消す", () => {
+		const clock = new FakeClock();
+		const controller = new HeartbeatController({
+			clock,
+			enabled: false,
+			executor: createExecutor(),
+			logger: createRecordingLogger(),
+			nextDelayMs: () => 10,
+			workspace: createWorkspace(),
+		});
+		controller.start();
+		expect(clock.delays).toEqual([]);
+		controller.setEnabled(true);
+		expect(clock.delays).toEqual([10]);
+		expect(controller.snapshot()).toEqual({
+			enabled: true,
+			nextFireAt: "2026-01-01T00:00:00.010Z",
+		});
+
+		controller.setEnabled(false);
+		expect(clock.delays).toEqual([]);
+		expect(controller.snapshot()).toEqual({ enabled: false, nextFireAt: null });
+	});
+
+	it("実行中に無効から有効へ戻しても、次回の予約は実行が終わった時の1つだけにする", async () => {
+		const clock = new FakeClock();
+		const completion = createDeferred<void>();
+		const controller = new HeartbeatController({
+			clock,
+			enabled: true,
+			executor: createExecutor(async () => {
+				await completion.promise;
+				return { status: "completed" };
+			}),
+			logger: createRecordingLogger(),
+			nextDelayMs: () => 10,
+			workspace: createWorkspace(),
+		});
+		controller.start();
+		const tick = clock.fireNext();
+
+		controller.setEnabled(false);
+		controller.setEnabled(true);
+		expect(clock.delays).toEqual([]);
+		completion.resolve();
+		await tick;
+		await controller.drain();
+
+		expect(clock.delays).toEqual([10]);
+	});
+
+	it("実行中に無効にすると、実行が終わっても次回を予約しない", async () => {
+		const clock = new FakeClock();
+		const completion = createDeferred<void>();
+		const controller = new HeartbeatController({
+			clock,
+			enabled: true,
+			executor: createExecutor(async () => {
+				await completion.promise;
+				return { status: "completed" };
+			}),
+			logger: createRecordingLogger(),
+			nextDelayMs: () => 10,
+			workspace: createWorkspace(),
+		});
+		controller.start();
+		const tick = clock.fireNext();
+
+		controller.setEnabled(false);
+		completion.resolve();
+		await tick;
+		await controller.drain();
+
+		expect(clock.delays).toEqual([]);
+	});
 });
 
 class FakeClock implements AutomationClockPort {

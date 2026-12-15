@@ -104,6 +104,7 @@ vi.mock("../modules/workspace/adapters/initialize-workspace", () => {
 					compaction: model,
 					conversation: model,
 					event: model,
+					voice: model,
 					worker: {
 						default: "standard",
 						choices: { standard: { ...model, description: "General background work." } },

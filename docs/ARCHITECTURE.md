@@ -171,7 +171,7 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 8. 期限切れの記録の削除をバックグラウンドで開始
 9. `config.toml` の監視、Gateway受信、HTTP API（Assistのルートを含む）、ダッシュボード、ハートビート、日次整理、cron監視、HAのWebSocket接続の開始
 
-`config.toml` は `WorkspaceConfigStore` が持ち、各部品へは値ではなく、その時点の設定を返す関数を渡す。読み直しで起動・停止や予約し直しが要るもの（ハートビート、日次整理、記録の掃除）は、置き換えた時に `AutomationService.reconfigure` で反映する。作業エージェントの選択肢はツールの定義に入るため、ツール集合はセッションを開くたびに定義を組み立てる。
+`config.toml` は `WorkspaceConfigStore` が持ち、各部品へは値ではなく、その時点の設定を返す関数を渡す。読み直しで起動・停止や予約し直しが要るもの（ハートビートの `setEnabled`、日次整理と記録の掃除の `reconfigure`）は、置き換えた時にコンポジションルートが呼ぶ。作業エージェントの選択肢はツールの定義に入るため、ツール集合はセッションを開くたびに定義を組み立てる。
 
 ### 終了
 
