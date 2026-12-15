@@ -435,6 +435,48 @@ describe("ツール", () => {
 		});
 	});
 
+	it("Luna のツールの長い結果だけをセッションの一時ディレクトリへ保存し、汎用ツールの結果は包まない", async () => {
+		const long = "x".repeat(30_001);
+		const harnessTool = {
+			name: "read",
+			label: "read",
+			description: "read a file",
+			parameters: { type: "object", properties: {} },
+			execute: async () => ({ content: [fauxText(long)], details: undefined }),
+		};
+		const { runtime, faux, scratchRoot } = await setup({ harnessTools: [harnessTool] });
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("long_tool", { value: "a" }, { id: "call-1" }),
+					fauxToolCall("read", {}, { id: "call-2" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+			capture(requests, "完了"),
+		]);
+		const session = runtime.open(
+			spec({
+				tools: [tool("long_tool", async () => ({ text: long, images: [], isError: false }))],
+				harnessTools: ["read"],
+			}),
+		);
+
+		await session.run([input("使って")]);
+
+		const [saved, harness] = toolResults(requests[0]?.context.messages ?? []);
+		expect(saved?.content).toEqual([
+			{
+				type: "text",
+				text: expect.stringContaining(
+					`Full result saved to: ${path.join(scratchRoot, session.id, "tool-results", "long_tool-")}`,
+				),
+			},
+		]);
+		expect(harness?.content).toEqual([fauxText(long)]);
+	});
+
 	it("汎用ツールを Luna のツールと一緒に渡し、名前の重複は拒否する", async () => {
 		const harnessTool = {
 			name: "read",

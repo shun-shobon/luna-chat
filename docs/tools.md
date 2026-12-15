@@ -44,7 +44,7 @@ Discordへ直接書き込めるのはDiscordの会話だけとする。それ以
 汎用ツール（シェル、`read`/`edit`/`write`、`view_image`、`web_run`、`image_gen`）を除くツールの成功した結果が30000文字を超えたら、全文をセッションの一時ディレクトリの `tool-results/` に保存し、エージェントへは結果の代わりに次の文を返す。汎用ツールはそれぞれ出力の上限を持つため対象にしない。失敗の結果は短く、全文が立て直しに要るため対象にしない。
 
 ```text
-Result too large (43239 characters). Full result saved to: /tmp/luna/<セッションID>/tool-results/list_channels-<呼び出しID>.json
+Result too large (43239 characters). Full result saved to: /tmp/luna/<セッションID>/tool-results/list_channels-<UUID>.json
 Read or search that file when you need the rest.
 
 Preview (first 2000 characters):

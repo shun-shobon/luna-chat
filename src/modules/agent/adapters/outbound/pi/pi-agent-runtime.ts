@@ -16,6 +16,7 @@ import type {
 	ThinkingLevel,
 	UsageSnapshot,
 } from "../../../ports/outbound/agent-session-port";
+import { saveLongResults } from "./long-result-file";
 import { PiAgentSession, resolveModel } from "./pi-agent-session";
 import type {
 	HarnessBackgroundListener,
@@ -79,7 +80,11 @@ export class PiAgentRuntime implements AgentRuntimePort {
 				stopped: () => opened?.onBackgroundStopped(),
 			},
 		});
-		const tools = [...spec.tools.map(toPiAgentTool), ...harness.tools];
+		const resultDir = path.join(scratchDir, "tool-results");
+		const tools = [
+			...spec.tools.map((tool) => toPiAgentTool(saveLongResults(tool, resultDir))),
+			...harness.tools,
+		];
 		const duplicated = findDuplicatedName(tools.map((tool) => tool.name));
 		if (duplicated !== undefined) {
 			void harness.dispose().catch((error: unknown) => {
