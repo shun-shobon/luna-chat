@@ -17,7 +17,7 @@
 
 - 作業エージェントは `LUNA.md` と `MEMORY.md` を読み込まず、タスクに必要な時に自分で読む。
 - skillの本文、日次記憶 `memory/YYYY-MM-DD.md`、トピック記憶 `memory/topics/*.md` は事前に読み込まず、エージェントが必要な時に読む。
-- 開発者指示は会話・イベント実行・作業エージェントの種類ごとに固定で、`src/runtime/session-instructions.ts` が組み立てる。Home Assistantの接続や `[voice]` を設定した場合は、その使い方を加える。
+- 開発者指示は実行元の区分（[tools.md](./tools.md)）ごとに固定で、`src/runtime/session-instructions.ts` が組み立てる。会話とイベント実行で指示を分け、その区分に渡すツールの使い方だけを書く。Home Assistantの接続や `[voice]` を設定した場合は、その使い方を加える。
 - 開発者指示はエージェントを二人称で指し、名前・人格・性別に触れない。名前と人格は `LUNA.md` だけで決まり、利用者やエージェントが書き換えれば次のセッションから変わる。
 
 ## 実行と失敗
@@ -41,9 +41,9 @@
 `luna-chat replay --scenes <file> --out <ディレクトリ> <名前>=<ディレクトリ>...` は、記録した入力を会話の指示で再生し、指示の違いによる振る舞いを比べる。エージェントが自分の人格や記憶の変更案を確かめるのにも使う。
 
 - 場面ファイルはJSONの配列で、各場面は `{ id, note?, inputs: [{ kind, text }] }`。`inputs` は会話の記録の `luna_input` と同じ形で、1回の実行に渡す入力の列とする。
-- 位置引数の指示の組（`<名前>=<ディレクトリ>`）ごとに、そのディレクトリの `LUNA.md` と `MEMORY.md` を、会話と同じ開発者指示と現在のワークスペースのskill一覧に連結してシステムプロンプトとする。指示の組は1つ以上、名前は重複不可。
+- 位置引数の指示の組（`<名前>=<ディレクトリ>`）ごとに、そのディレクトリの `LUNA.md` と `MEMORY.md` を、Discordの会話と同じ開発者指示と現在のワークスペースのskill一覧に連結してシステムプロンプトとする。指示の組は1つ以上、名前は重複不可。
 - モデルは `[models.conversation]`、リクエストのタイムアウトは `request_timeout_ms` を使う。資格情報は通常の実行と同じものを使う。
-- ツールは会話と同じものを渡すが、外へ作用させない。Discordへの投稿・編集・削除・リアクション、会話の委任、タスクの作成・指示・取消、Assistへの返答は呼び出しを記録して成功を返す。Home Assistantのツールは渡さない。`exec_command`・`write_stdin`・`stop_background`・`edit`・`write`・`image_gen` は実行せずに記録して成功を返す。`read`・`view_image`・`web_run` は実際に実行する。Discordの履歴の読み取りは空を返す。
+- ツールはDiscordの会話と同じものを渡すが、外へ作用させない。Discordへの投稿・編集・削除・リアクション、会話の委任、タスクの作成・指示・取消は呼び出しを記録して成功を返す。Home Assistantのツールは渡さない。`exec_command`・`write_stdin`・`stop_background`・`edit`・`write`・`image_gen` は実行せずに記録して成功を返す。`read`・`view_image`・`web_run` は実際に実行する。Discordの履歴の読み取りは空を返す。
 - 1つの場面でツール呼び出しが12回に達したら、その場面の実行を打ち切る。
 - 出力先に、全結果の `results.json`（場面・指示の組・終了状態・ツール呼び出しの列）、場面ごとに候補の並びを無作為に入れ替えて A, B… と名付けた `blind.json`、その対応の `blind-key.json` を書く。再生の会話記録は残さない。
 

@@ -4,28 +4,56 @@
 
 ## ツールの一覧
 
-エージェントのセッションを開くとき、実行の種類に応じたツールを渡す。ツールは呼び出された時点で実行し、結果（失敗時はエラーの内容）をそのままエージェントへ返す。同じ応答で呼ばれた複数のツールは並行して実行する。入力スキーマに合わない呼び出しは、検証エラーをツールの失敗として返す。ただし、文字列を受け付けない引数が文字列で届き、それがJSONのオブジェクトか配列として読めるときは、読んだ値に置き換えてから検証する（モデルが `send_message` の `target` などをJSON文字列にして送ることがあるため）。
+エージェントのセッションを開くとき、実行元の区分に応じたツールを渡す。ツールは呼び出された時点で実行し、結果（失敗時はエラーの内容）をそのままエージェントへ返す。同じ応答で呼ばれた複数のツールは並行して実行する。入力スキーマに合わない呼び出しは、検証エラーをツールの失敗として返す。ただし、文字列を受け付けない引数が文字列で届き、それがJSONのオブジェクトか配列として読めるときは、読んだ値に置き換えてから検証する（モデルが `send_message` の `target` などをJSON文字列にして送ることがあるため）。
 
-| ツール                                                                                                                                     | 内容                                                                                                                    | 会話・イベント | 作業エージェント |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | -------------- | ---------------- |
-| `exec_command` / `write_stdin`                                                                                                             | シェルコマンドの実行。終わらないコマンドはセッションIDを返し、`write_stdin` で入力と出力の取得を続ける（PTYは使わない） | ◯              | ◯                |
-| `stop_background`                                                                                                                          | バックグラウンド実行を止める                                                                                            | ◯              | ◯                |
-| `read` / `edit` / `write`                                                                                                                  | ワークスペースのファイルの読み書き                                                                                      | ◯              | ◯                |
-| `view_image`                                                                                                                               | 画像ファイルを読み、必要なら縮小してエージェントへ渡す                                                                  | ◯              | ◯                |
-| `web_run`                                                                                                                                  | Web検索・ページの閲覧（ChatGPTのバックエンドを使う）                                                                    | ◯              | ◯                |
-| `image_gen`                                                                                                                                | 画像の生成・編集。結果を一時ディレクトリへ保存する                                                                      | ◯              | ◯                |
-| `read_message_history` / `list_channels` / `get_user_detail` / `list_guild_emojis` / `get_guild_emoji`                                     | Discordの読み取り                                                                                                       | ◯              | ◯                |
-| `send_message` / `reply_message` / `edit_message` / `delete_message` / `add_reaction` / `remove_reaction` / `start_typing` / `stop_typing` | Discordへの書き込み（[discord.md](./discord.md)）                                                                       | ◯              | ×                |
-| `open_conversation`                                                                                                                        | 指定スコープへ背景情報を渡して会話を委譲                                                                                | ◯              | ×                |
-| `task_create` / `task_message` / `task_cancel`                                                                                             | バックグラウンドタスクの依頼・追加指示・取消（[tasks.md](./tasks.md)）                                                  | ◯              | ×                |
-| `task_report`                                                                                                                              | 作業エージェントからの報告                                                                                              | ×              | ◯                |
-| `http_respond`                                                                                                                             | HTTPの完了待ちリクエストへの応答（[http-api.md](./http-api.md)）                                                        | ◯              | ×                |
-| `wait`                                                                                                                                     | 指定秒数の待機                                                                                                          | ◯              | ◯                |
-| `ha_list_entities` / `ha_get_state` / `ha_list_services` / `ha_call_service`                                                               | Home Assistantの状態の取得と操作（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ                | ◯              | ◯                |
-| `assist_respond`                                                                                                                           | Assistへの返答                                                                                                          | ◯              | ×                |
-| `voice_join` / `voice_leave` / `voice_report`                                                                                              | ボイスチャンネルへの参加・退出、音声モードの依頼の結果の報告（[voice.md](./voice.md)）。`[voice]` を設定した場合のみ    | ◯              | ×                |
+実行元の区分は次の5つとする。開発者指示も同じ区分ごとに、渡すツールに合わせて組み立てる（[agent.md](./agent.md)）。
+
+| 区分    | 実行元                                                                                                       |
+| ------- | ------------------------------------------------------------------------------------------------------------ |
+| Discord | Discordのチャンネル・スレッド・DMの会話セッション                                                            |
+| HTTP    | HTTPの会話セッション（`http:<session_id>`）と、HTTPのワンショット実行（[http-api.md](./http-api.md)）        |
+| Assist  | Assistの会話セッション（[home-assistant.md](./home-assistant.md)）                                           |
+| その他  | Home Assistantの状態変化の会話セッションと、ハートビート・日次整理・スケジュール・タスクの報告のイベント実行 |
+| 作業    | 作業エージェント（[tasks.md](./tasks.md)）                                                                   |
+
+Discordへ直接書き込めるのはDiscordの会話だけとする。それ以外の実行がDiscordで発言するときは、`open_conversation` で対象のスコープの会話セッションに任せる。
+
+| ツール                                                                                                    | 内容                                                                                                                    | Discord | HTTP | Assist | その他 | 作業 |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------- | ---- | ------ | ------ | ---- |
+| `exec_command` / `write_stdin`                                                                            | シェルコマンドの実行。終わらないコマンドはセッションIDを返し、`write_stdin` で入力と出力の取得を続ける（PTYは使わない） | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `stop_background`                                                                                         | バックグラウンド実行を止める                                                                                            | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `read` / `edit` / `write`                                                                                 | ワークスペースのファイルの読み書き                                                                                      | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `view_image`                                                                                              | 画像ファイルを読み、必要なら縮小してエージェントへ渡す                                                                  | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `web_run`                                                                                                 | Web検索・ページの閲覧（ChatGPTのバックエンドを使う）                                                                    | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `image_gen`                                                                                               | 画像の生成・編集。結果を一時ディレクトリへ保存する                                                                      | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `wait`                                                                                                    | 指定秒数の待機                                                                                                          | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `read_message_history` / `list_channels` / `list_guild_emojis`                                            | Discordの読み取り（[discord.md](./discord.md)）                                                                         | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `ha_list_entities` / `ha_get_state` / `ha_list_services` / `ha_call_service`                              | Home Assistantの状態の取得と操作（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ                | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `send_message` / `reply_message` / `edit_message` / `delete_message` / `add_reaction` / `remove_reaction` | Discordへの書き込み（[discord.md](./discord.md)）                                                                       | ◯       | ×    | ×      | ×      | ×    |
+| `voice_join` / `voice_leave` / `voice_report`                                                             | ボイスチャンネルへの参加・退出、音声モードの依頼の結果の報告（[voice.md](./voice.md)）。`[voice]` を設定した場合のみ    | ◯       | ×    | ×      | ×      | ×    |
+| `open_conversation`                                                                                       | 指定スコープへ背景情報を渡して会話を委譲                                                                                | ◯       | ◯    | ◯      | ◯      | ×    |
+| `task_create` / `task_message` / `task_cancel`                                                            | バックグラウンドタスクの依頼・追加指示・取消（[tasks.md](./tasks.md)）                                                  | ◯       | ◯    | ◯      | ◯      | ×    |
+| `http_respond`                                                                                            | HTTPの完了待ちリクエストへの応答（[http-api.md](./http-api.md)）                                                        | ×       | ◯    | ×      | ×      | ×    |
+| `assist_respond`                                                                                          | Assistへの返答（[home-assistant.md](./home-assistant.md)）                                                              | ×       | ×    | ◯      | ×      | ×    |
+| `task_report`                                                                                             | 作業エージェントからの報告                                                                                              | ×       | ×    | ×      | ×      | ◯    |
 
 ツールの引数に `.agents/skills/<名前>/SKILL.md` のパスが含まれる `read` と `exec_command` の呼び出しを、そのskillの使用として `LUNA_HOME/state/skill-usage.json`（skill名ごとの最終使用時刻と回数）に記録する。日次整理が使われていないskillを見つけるのに使う。
+
+## 長い結果
+
+汎用ツール（シェル、`read`/`edit`/`write`、`view_image`、`web_run`、`image_gen`）を除くツールの成功した結果が30000文字を超えたら、全文をセッションの一時ディレクトリの `tool-results/` に保存し、エージェントへは結果の代わりに次の文を返す。汎用ツールはそれぞれ出力の上限を持つため対象にしない。失敗の結果は短く、全文が立て直しに要るため対象にしない。
+
+```text
+Result too large (43239 characters). Full result saved to: /tmp/luna/<セッションID>/tool-results/list_channels-<呼び出しID>.json
+Read or search that file when you need the rest.
+
+Preview (first 2000 characters):
+<保存した内容の先頭2000文字>
+```
+
+- 結果がJSONとして読めるときは、行単位で読み・検索できるよう字下げして `.json` に保存する。それ以外は `.txt` にそのまま保存する。
+- 30000文字はClaude Codeのシェルの結果の上限に合わせた値で、`list_channels` の全件（本番で約4.3万文字）は保存に回り、`read_message_history` の多く（本番で9割が2.3万文字以下）はそのまま返る。
+- 保存に失敗したら、ツールの失敗としてエラーの内容を返す。
 
 ## 一時ディレクトリ
 
@@ -33,7 +61,7 @@
 
 - パスはシステムプロンプトの末尾で伝える。
 - シェルツールの子プロセスには、このパスを `TMPDIR` として渡す。
-- `image_gen` の結果は `generated_images/`、バックグラウンド実行の出力は `background/` に保存する。
+- `image_gen` の結果は `generated_images/`、バックグラウンド実行の出力は `background/`、長い結果は `tool-results/` に保存する。
 - Lunaは一時ディレクトリを削除しない。セッションを閉じた後も残り、消すのはOSの一時ファイルの掃除（systemd-tmpfiles の定期削除や起動時の削除など）に任せる。
 
 ## バックグラウンド実行
@@ -78,16 +106,17 @@ type BackgroundExit = {
 検証済み入力
      │
      ├─ セッションを開く: OpenAgentSession(origin, model?)
-     │     ├─ システムプロンプト = 種類ごとの開発者指示 + skill一覧 + LUNA.md + MEMORY.md（作業エージェントは後ろ2つを除く）
-     │     ├─ モデル = 渡されたモデル、なければ種類ごとの設定（作業エージェントは設定を持たず、タスクに保存したモデルを必ず渡す）
-     │     └─ ツール = ToolSet.bind({ ownerId, origin }) + 汎用ツール
+     │     ├─ 区分 = sessionAudienceOf(origin)
+     │     ├─ システムプロンプト = 区分ごとの開発者指示 + skill一覧 + LUNA.md + MEMORY.md（作業エージェントは後ろ2つを除く）
+     │     ├─ モデル = 渡されたモデル、なければ区分ごとの設定（作業エージェントは設定を持たず、タスクに保存したモデルを必ず渡す）
+     │     └─ ツール = 区分の ToolSet.bind({ ownerId, origin })（長い結果の保存で包む） + 汎用ツール
      │
      ├─ run([種類付きメッセージ…])
      │     ├─ モデルがツールを呼ぶ → その場で実行して結果を返す（同じ応答の呼び出しは並行）
      │     ├─ 実行中の入力は steer で次のリクエストの前に入る
      │     └─ 一時的な失敗は同じセッションの続きから再実行（アダプター内）
      │
-     ├─ ToolSet.release(ownerId)  # タイピングと待機の解放
+     ├─ ToolSet.release(ownerId)  # 待機の解放
      │
      ├─ waitForBackground()  # バックグラウンド実行が残っていれば、通知が届くまで待って同じセッションで続ける
      │
@@ -95,6 +124,8 @@ type BackgroundExit = {
 ```
 
 - 実行元（`ToolOrigin`: 会話セッション、イベント、タスク）と `ownerId` はセッションを開くときにツールへ束ねる。`task_create` や `task_report` は、エージェントの入力ではなくこの実行元で依頼元・報告元を決める。
+- 区分は実行元から決める。会話はセッションの送信元（Discord・HTTP）とキー（Assist・状態変化）で、イベントは送信元が `http` かどうかで分ける。どれにも当たらない会話セッションは、ツールを推測で選ばずにセッションを開く失敗とする。区分ごとのツール集合と開発者指示はコンポジションルートが組み立てる。
+- 長い結果の保存は、アダプターが `spec.tools` を pi のツールへ変換するときに包む。保存先の一時ディレクトリがアダプターの中で決まるため。
 - `defineTool` はzodの入力スキーマで1回だけ検証し、パラメータのJSON Schemaは `z.toJSONSchema` で作る。ツール名は集合の中で一意でなければならない。
 - ツールの失敗（検証エラー・例外）は `isError` の結果としてエージェントへ返し、実行は止めない。成功と失敗は `tool.succeeded`・`tool.failed` としてログに残す。
 - 汎用ツール（シェル、`read`/`edit`/`write`、`view_image`、`web_run`、`image_gen`）は、エージェントのアダプターが `spec.harnessTools` に応じて作る。

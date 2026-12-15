@@ -67,7 +67,7 @@ type AssistResponse = { speech: string | null; continue_conversation: boolean };
 
 - 受け付けた発話は `home_assistant.assist.requested.v1` イベント（`source: "home_assistant"`、`id` はリクエストID、`data` はリクエスト本文）として会話セッションへ渡す。入力の種類は `assist_request`。
 - 会話セッションは `device_id` があれば端末ごと（キー `home_assistant:assist:device:<device_id>`）、なければHAの会話IDごと（キー `home_assistant:assist:conversation:<conversation_id>`）とする。集約の待機（`debounce_ms`）は行わず、受け付けたらすぐに実行する。それ以外（割り込み入力・アイドル終了・セッション記憶保存）はDiscordの会話と同じとし、初回履歴は空とする。
-- エージェントは `assist_respond`（入力 `{ request_id: string, speech: string(1〜2000文字), continue_conversation?: boolean }`、省略時 `false`）で読み上げる文を返す。呼ばれた時点でHTTPの応答を返し、実行は続く。同じリクエストIDへの2回目以降、応答待ちでないリクエストIDへの呼び出しはツールの失敗とする。`assist_respond` は会話とイベント実行に渡す。
+- エージェントは `assist_respond`（入力 `{ request_id: string, speech: string(1〜2000文字), continue_conversation?: boolean }`、省略時 `false`）で読み上げる文を返す。呼ばれた時点でHTTPの応答を返し、実行は続く。同じリクエストIDへの2回目以降、応答待ちでないリクエストIDへの呼び出しはツールの失敗とする。`assist_respond` はAssistの会話セッションにだけ渡す（[tools.md](./tools.md)）。
 - `assist_respond` がないまま実行が正常に終わったら `200 {"speech":null,"continue_conversation":false}`、実行が失敗したら `500 {"error":"execution_failed"}` を返す。
 - JSON形式が不正またはスキーマに合わない入力は `400 {"error":"invalid_request"}`、JSON以外のContent-Typeは `415`、受付停止中は `503 {"error":"unavailable"}` を返す。シャットダウン時に応答待ちのリクエストには `500 {"error":"execution_failed"}` を返す。
 
