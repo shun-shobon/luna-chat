@@ -13,24 +13,36 @@ export interface ToolSet {
 	release(ownerId: string): Promise<void>;
 }
 
+// 作業エージェントの選択肢のように設定の読み直しで変わる定義があるため、定義は束ねるたびに集め直す。
 export function createToolSet(providers: readonly ToolProvider[], logger: LoggerPort): ToolSet {
-	const definitions = providers.flatMap((provider) => provider.definitions);
-	const names = new Set<string>();
-	for (const definition of definitions) {
-		if (names.has(definition.name)) throw new Error(`Duplicate tool name: ${definition.name}`);
-		names.add(definition.name);
-	}
-	const parameters = new Map(
-		definitions.map((definition) => [definition.name, toParameters(definition)]),
-	);
+	const parameters = new WeakMap<ToolDefinition, JsonObject>();
+	const parametersOf = (definition: ToolDefinition): JsonObject => {
+		const cached = parameters.get(definition);
+		if (cached !== undefined) return cached;
+		const created = toParameters(definition);
+		parameters.set(definition, created);
+		return created;
+	};
+	const collect = (): readonly ToolDefinition[] => {
+		const definitions = providers.flatMap((provider) => provider.definitions);
+		const names = new Set<string>();
+		for (const definition of definitions) {
+			if (names.has(definition.name)) throw new Error(`Duplicate tool name: ${definition.name}`);
+			names.add(definition.name);
+		}
+		return definitions;
+	};
+	collect().forEach(parametersOf);
 
 	return Object.freeze({
-		definitions,
+		get definitions() {
+			return collect();
+		},
 		bind: (execution: Omit<ToolExecution, "signal">): readonly AgentTool[] =>
-			definitions.map((definition) => ({
+			collect().map((definition) => ({
 				name: definition.name,
 				description: definition.description,
-				parameters: parameters.get(definition.name) ?? toParameters(definition),
+				parameters: parametersOf(definition),
 				execute: async (value: unknown, signal: AbortSignal): Promise<AgentToolResult> =>
 					await invoke(definition, value, { ...execution, signal }, logger),
 			})),

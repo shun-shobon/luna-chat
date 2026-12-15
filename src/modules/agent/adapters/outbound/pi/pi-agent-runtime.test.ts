@@ -63,6 +63,7 @@ type Setup = Readonly<{
 	backgroundCount: { value: number };
 	hasCredentials: { value: boolean };
 	logger: RecordingLogger;
+	sessionSettings: ReturnType<typeof vi.fn>;
 }>;
 
 async function setup(
@@ -97,17 +98,20 @@ async function setup(
 	};
 	const hasCredentials = { value: true };
 	const logger = createRecordingLogger();
+	const sessionSettings = vi.fn(() => ({
+		requestTimeoutMs: 60_000,
+		compaction: {
+			model: { provider: "faux", model: "faux-1", thinking: "off" } as const,
+			reserveTokens: options.reserveTokens ?? 16_384,
+			keepRecentTokens: options.keepRecentTokens ?? 20_000,
+		},
+	}));
 	const runtime = new PiAgentRuntime({
 		models,
 		transcriptDir,
 		scratchRoot,
 		retryDelaysMs: options.retryDelaysMs ?? [1, 1],
-		requestTimeoutMs: 60_000,
-		compaction: {
-			model: { provider: "faux", model: "faux-1", thinking: "off" },
-			reserveTokens: options.reserveTokens ?? 16_384,
-			keepRecentTokens: options.keepRecentTokens ?? 20_000,
-		},
+		sessionSettings,
 		createHarnessTools: (_spec, context) => {
 			harnessContexts.push(context);
 			return {
@@ -142,6 +146,7 @@ async function setup(
 		backgroundCount,
 		hasCredentials,
 		logger,
+		sessionSettings,
 	};
 }
 
@@ -246,6 +251,15 @@ describe("PiAgentRuntime の実行", () => {
 			'<luna_input kind="wake">\n現在 2026-11-14 12:00 JST（土）\n起きて\n</luna_input>',
 		]);
 		expect(session.status().phase).toBe("idle");
+	});
+
+	it("セッションを開くたびに、その時点のセッションの設定を読む", async () => {
+		const { runtime, sessionSettings } = await setup();
+
+		runtime.open(spec());
+		expect(sessionSettings).toHaveBeenCalledOnce();
+		runtime.open(spec());
+		expect(sessionSettings).toHaveBeenCalledTimes(2);
 	});
 
 	it("入力に添える時刻は TZ の現地時刻にする", async () => {

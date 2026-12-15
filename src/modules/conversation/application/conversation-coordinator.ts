@@ -26,17 +26,22 @@ import type { ConversationIntentPort } from "../ports/conversation-intent-port";
 import type { ConversationMemoryPort } from "../ports/conversation-memory-port";
 import type { ConversationTaskBoardPort } from "../ports/conversation-task-board-port";
 
-type ConversationCoordinatorOptions = Readonly<{
+type ConversationSettings = Readonly<{
 	debounceMs: number;
-	// 集約の待機（debounce・入力中の待機）をせずにすぐ実行へ渡す入力。音声の発話など。
-	isImmediate: (event: LunaEvent) => boolean;
 	initialHistoryLimit: number;
-	// 前回の記憶の保存からこれだけ経ち、かつアイドルがこれだけ続いたら、会話の途中でも記憶を保存する。
-	memoryCheckpointIntervalMs: number;
-	memoryCheckpointIdleMs: number;
 	sessionMemoryEnabled: boolean;
 	sessionIdleMs: number;
 	typingIdleMs: number;
+}>;
+
+type ConversationCoordinatorOptions = Readonly<{
+	// 集約の待機（debounce・入力中の待機）をせずにすぐ実行へ渡す入力。音声の発話など。
+	isImmediate: (event: LunaEvent) => boolean;
+	// 前回の記憶の保存からこれだけ経ち、かつアイドルがこれだけ続いたら、会話の途中でも記憶を保存する。
+	memoryCheckpointIntervalMs: number;
+	memoryCheckpointIdleMs: number;
+	// 設定の読み直しで変わるため、使うたびに呼ぶ。
+	settings: () => ConversationSettings;
 }>;
 
 type ConversationDependencies = Readonly<{
@@ -458,7 +463,7 @@ class ConversationActor {
 			userId,
 			scheduleTimeout(
 				() => this.#post({ kind: "typing_idle", userId, token }),
-				this.options.typingIdleMs,
+				this.options.settings().typingIdleMs,
 			),
 		);
 	}
@@ -469,7 +474,7 @@ class ConversationActor {
 		this.#debounceTimer?.cancel();
 		this.#debounceTimer = scheduleTimeout(
 			() => this.#post({ kind: "debounce", token }),
-			this.options.debounceMs,
+			this.options.settings().debounceMs,
 		);
 	}
 
@@ -500,7 +505,7 @@ class ConversationActor {
 		if (beforeEvent === undefined) throw new Error("Conversation batch must not be empty");
 		void Promise.all([
 			this.dependencies.history
-				.fetchBefore(this.session, beforeEvent, this.options.initialHistoryLimit)
+				.fetchBefore(this.session, beforeEvent, this.options.settings().initialHistoryLimit)
 				.catch((error: unknown) => {
 					this.#logError(error, "history/fetch");
 					return [];
@@ -591,7 +596,7 @@ class ConversationActor {
 		// 途中の保存の後に会話がなければ、保存するものが残っていない。
 		if (
 			this.#opened === undefined ||
-			!this.options.sessionMemoryEnabled ||
+			!this.options.settings().sessionMemoryEnabled ||
 			!this.#unsavedConversation
 		) {
 			this.#closeSession();
@@ -652,7 +657,7 @@ class ConversationActor {
 		const token = ++this.#idleToken;
 		this.#cancelIdleTimers();
 		const now = this.dependencies.now().getTime();
-		this.#idleDeadlineAt = deadline ?? new Date(now + this.options.sessionIdleMs);
+		this.#idleDeadlineAt = deadline ?? new Date(now + this.options.settings().sessionIdleMs);
 		const idleMs = Math.max(0, this.#idleDeadlineAt.getTime() - now);
 		this.#idleTimer = scheduleTimeout(() => this.#post({ kind: "idle", token }), idleMs);
 		this.#armMemoryCheckpoint(token, now, idleMs);
@@ -660,7 +665,7 @@ class ConversationActor {
 
 	#armMemoryCheckpoint(token: number, now: number, idleMs: number): void {
 		if (
-			!this.options.sessionMemoryEnabled ||
+			!this.options.settings().sessionMemoryEnabled ||
 			!this.#unsavedConversation ||
 			this.#memorySavedAt === undefined
 		) {

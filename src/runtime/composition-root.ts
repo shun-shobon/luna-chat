@@ -184,7 +184,7 @@ export async function startLunaApplication(
 	let conversation: ConversationCoordinator | undefined;
 	const delegation = new DiscordConversationDelegation(client, {
 		accept: (input) => conversation?.accept(input) ?? false,
-		allowDm: workspace.config.discord.allowDm,
+		allowDm: () => workspace.config.discord.allowDm,
 		createId: randomUUID,
 		now: () => new Date(),
 	});
@@ -220,7 +220,7 @@ export async function startLunaApplication(
 			? undefined
 			: await createVoice({
 					setting: workspace.config.voice,
-					model: workspace.config.models.voice,
+					model: () => workspace.config.models.voice,
 					models,
 					workspaceDir: workspace.workspaceDir,
 					client,
@@ -237,8 +237,7 @@ export async function startLunaApplication(
 			discordRead: createDiscordReadToolProvider(readAdapter),
 			discordWrite: createDiscordWriteToolProvider(actionAdapter),
 			conversationDelegation: createConversationDelegationToolProvider(delegation),
-			taskBoard: createTaskBoardToolProvider(
-				taskBoard,
+			taskBoard: createTaskBoardToolProvider(taskBoard, () =>
 				workerCatalogOf(workspace.config.models.worker),
 			),
 			taskReport: createTaskReportToolProvider(taskBoard),
@@ -254,13 +253,13 @@ export async function startLunaApplication(
 	const memoryViews = new MemoryFileViews(workspace.workspaceDir);
 	const agent = createPiAgentRuntime({
 		backend,
-		compactionModel: workspace.config.models.compaction,
+		compactionModel: () => workspace.config.models.compaction,
 		lunaHomeDir: workspace.lunaHomeDir,
 		logger,
 		models,
 		parentEnvironment: process.env,
 		recordToolInput: (sessionId, texts) => memoryViews.recordToolInput(sessionId, texts),
-		requestTimeoutMs: workspace.config.agent.requestTimeoutMs,
+		requestTimeoutMs: () => workspace.config.agent.requestTimeoutMs,
 		skillUsage: new SkillUsageStore(resolve(workspace.lunaHomeDir, "state", "skill-usage.json")),
 	});
 	validateModelSelections(agent, modelSelectionsOf(workspace.config.models));
@@ -363,15 +362,20 @@ export async function startLunaApplication(
 				},
 			},
 			{
-				debounceMs: workspace.config.discord.debounceMs,
 				isImmediate: (event) =>
 					event.type === ASSIST_REQUESTED_EVENT_TYPE || VOICE_EVENT_TYPES.has(event.type),
-				initialHistoryLimit: workspace.config.discord.initialHistoryLimit,
 				memoryCheckpointIntervalMs: MEMORY_CHECKPOINT_INTERVAL_MS,
 				memoryCheckpointIdleMs: MEMORY_CHECKPOINT_IDLE_MS,
-				sessionMemoryEnabled: workspace.config.memory.enabled,
-				sessionIdleMs: workspace.config.discord.sessionIdleMs,
-				typingIdleMs: workspace.config.discord.typingIdleMs,
+				settings: () => {
+					const { discord, memory } = workspace.config;
+					return {
+						debounceMs: discord.debounceMs,
+						initialHistoryLimit: discord.initialHistoryLimit,
+						sessionMemoryEnabled: memory.enabled,
+						sessionIdleMs: discord.sessionIdleMs,
+						typingIdleMs: discord.typingIdleMs,
+					};
+				},
 			},
 		);
 		conversation = coordinator;
@@ -480,8 +484,8 @@ export async function startLunaApplication(
 		options.startupSignal?.throwIfAborted();
 
 		const gatewayController = new DiscordConversationController(coordinator, lunaUserId, {
-			allowDm: workspace.config.discord.allowDm,
-			allowedChannelIds: allowedChannels.ids,
+			allowDm: () => workspace.config.discord.allowDm,
+			allowedChannelIds: () => allowedChannels.ids,
 			createId: randomUUID,
 			now: () => new Date(),
 			isVoiceBound: (sessionKey) => voice?.isBound(sessionKey) ?? false,
@@ -505,7 +509,7 @@ export async function startLunaApplication(
 			createDiscordCommandClient(client),
 			coordinator,
 			agent,
-			workspace.config.discord.allowDm,
+			() => workspace.config.discord.allowDm,
 			allowedChannels,
 			(error) => logger.error("discord.command_failed", { error }),
 		);
@@ -696,7 +700,7 @@ const VOICE_EVENT_TYPES: ReadonlySet<string> = new Set([
 async function createVoice(
 	input: Readonly<{
 		setting: VoiceSetting;
-		model: ModelSelection;
+		model: () => ModelSelection;
 		models: Models;
 		workspaceDir: string;
 		client: Client;
@@ -735,7 +739,7 @@ async function createVoice(
 		openResponder: async () => {
 			const instructions = await readWorkspaceBaseInstructions(input.workspaceDir);
 			const stream = modelStreams.open({
-				model: input.model,
+				model: input.model(),
 				systemPrompt: buildSystemPrompt({
 					developerInstructions: [
 						voiceFrontInstructions({

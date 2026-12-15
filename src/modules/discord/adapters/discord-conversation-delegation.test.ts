@@ -155,7 +155,7 @@ function createDelegation(
 ): DiscordConversationDelegation {
 	return new DiscordConversationDelegation(discord, {
 		accept: overrides.accept ?? (() => true),
-		allowDm: overrides.allowDm ?? true,
+		allowDm: () => overrides.allowDm ?? true,
 		createId: () => "delegation-1",
 		now: () => occurredAt,
 	});

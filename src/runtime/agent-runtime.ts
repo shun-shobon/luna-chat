@@ -153,14 +153,14 @@ export function validateModelSelections(
 
 export function createPiAgentRuntime(input: {
 	backend: ChatGptBackend;
-	compactionModel: ModelSelection;
+	compactionModel: () => ModelSelection;
 	lunaHomeDir: string;
 	logger: LoggerPort;
 	models: Models;
 	parentEnvironment: NodeJS.ProcessEnv;
 	// ファイルを書き得るツール（シェル、edit、write）の呼び出しの引数の文字列を渡す。
 	recordToolInput: (sessionId: string, texts: readonly string[]) => void;
-	requestTimeoutMs: number;
+	requestTimeoutMs: () => number;
 	skillUsage: SkillUsageStore;
 }): PiAgentRuntime {
 	const recordSkillUse = (names: readonly string[]): void => {
@@ -176,12 +176,14 @@ export function createPiAgentRuntime(input: {
 		transcriptDir: resolve(input.lunaHomeDir, "sessions"),
 		scratchRoot: resolve(tmpdir(), "luna"),
 		retryDelaysMs: TURN_RETRY_DELAYS_MS,
-		requestTimeoutMs: input.requestTimeoutMs,
-		compaction: {
-			model: input.compactionModel,
-			reserveTokens: COMPACTION_RESERVE_TOKENS,
-			keepRecentTokens: COMPACTION_KEEP_RECENT_TOKENS,
-		},
+		sessionSettings: () => ({
+			requestTimeoutMs: input.requestTimeoutMs(),
+			compaction: {
+				model: input.compactionModel(),
+				reserveTokens: COMPACTION_RESERVE_TOKENS,
+				keepRecentTokens: COMPACTION_KEEP_RECENT_TOKENS,
+			},
+		}),
 		createHarnessTools: (spec, context) =>
 			createHarnessTools(spec, context, input.backend, childEnvironment, {
 				recordSkillUse,

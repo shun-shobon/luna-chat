@@ -36,7 +36,7 @@ const workers = {
 describe("task tool providers", () => {
 	it("依頼側にはtask_create・task_message・task_cancel・task_list・task_showだけを、作業側にはtask_reportだけを公開する", () => {
 		expect(
-			createTaskBoardToolProvider(createBoard(), workers).definitions.map(({ name }) => name),
+			createTaskBoardToolProvider(createBoard(), () => workers).definitions.map(({ name }) => name),
 		).toEqual(["task_create", "task_message", "task_cancel", "task_list", "task_show"]);
 		expect(createTaskReportToolProvider(createBoard()).definitions.map(({ name }) => name)).toEqual(
 			["task_report"],
@@ -45,7 +45,10 @@ describe("task tool providers", () => {
 
 	it("task_create・task_message・task_cancelへ実行元のoriginを渡す", async () => {
 		const board = createBoard();
-		const tools = bind(createTaskBoardToolProvider(board, workers), eventOrigin);
+		const tools = bind(
+			createTaskBoardToolProvider(board, () => workers),
+			eventOrigin,
+		);
 
 		const results = [
 			await call(tools, "task_create", { title: " 調査 ", instructions: "調べる" }),
@@ -73,7 +76,7 @@ describe("task tool providers", () => {
 	});
 
 	it("task_createの説明に選べるワーカーの名前と説明を並べ、既定を示す", () => {
-		const [create] = createTaskBoardToolProvider(createBoard(), workers).definitions;
+		const [create] = createTaskBoardToolProvider(createBoard(), () => workers).definitions;
 
 		expect(create?.description).toBe(
 			[
@@ -85,9 +88,39 @@ describe("task tool providers", () => {
 		);
 	});
 
+	it("選択肢が変わると、次に束ねたツールから新しい選択肢を使い、束ね済みのツールは前の選択肢のまま使える", async () => {
+		const board = createBoard();
+		let current: WorkerCatalog = workers;
+		const toolSet = createToolSet(
+			[createTaskBoardToolProvider(board, () => current)],
+			createRecordingLogger(),
+		);
+		const before = toolSet.bind({ ownerId: "owner-1", origin: eventOrigin });
+		const [standard] = workers.choices;
+		current = { defaultName: "standard", choices: [standard] };
+		const after = toolSet.bind({ ownerId: "owner-2", origin: eventOrigin });
+
+		await call(before, "task_create", { title: "実装", instructions: "作る", worker: "deep" });
+		const rejected = await tool(after, "task_create").execute(
+			{ title: "実装", instructions: "作る", worker: "deep" },
+			new AbortController().signal,
+		);
+
+		expect(board.create).toHaveBeenCalledWith(eventOrigin, {
+			title: "実装",
+			instructions: "作る",
+			worker: workers.choices[1],
+		});
+		expect(rejected.isError).toBe(true);
+		expect(tool(after, "task_create").description).not.toContain("- deep:");
+	});
+
 	it("task_createで選んだワーカーをTaskServiceへ渡す", async () => {
 		const board = createBoard();
-		const tools = bind(createTaskBoardToolProvider(board, workers), eventOrigin);
+		const tools = bind(
+			createTaskBoardToolProvider(board, () => workers),
+			eventOrigin,
+		);
 
 		await call(tools, "task_create", { title: "実装", instructions: "作る", worker: "deep" });
 
@@ -137,7 +170,10 @@ describe("task tool providers", () => {
 	])("%sをTaskService呼び出し前に拒否する", async (_label, name, input) => {
 		const board = createBoard();
 		const tools = [
-			...bind(createTaskBoardToolProvider(board, workers), eventOrigin),
+			...bind(
+				createTaskBoardToolProvider(board, () => workers),
+				eventOrigin,
+			),
 			...bind(createTaskReportToolProvider(board), taskOrigin),
 		];
 
@@ -154,7 +190,10 @@ describe("task tool providers", () => {
 
 	it("task_listの省略した条件を未指定として渡し、件数は20件にする", async () => {
 		const board = createBoard();
-		const tools = bind(createTaskBoardToolProvider(board, workers), eventOrigin);
+		const tools = bind(
+			createTaskBoardToolProvider(board, () => workers),
+			eventOrigin,
+		);
 
 		await expect(call(tools, "task_list", {})).resolves.toEqual({ tasks: [{ id: "task-1" }] });
 		await call(tools, "task_list", {
@@ -190,7 +229,10 @@ describe("task tool providers", () => {
 	it("TaskServiceの拒否をisErrorのメッセージとしてモデルへ返す", async () => {
 		const board = createBoard();
 		board.message.mockRejectedValueOnce(new Error("Task task-9 is not available here"));
-		const tools = bind(createTaskBoardToolProvider(board, workers), eventOrigin);
+		const tools = bind(
+			createTaskBoardToolProvider(board, () => workers),
+			eventOrigin,
+		);
 
 		await expect(
 			tool(tools, "task_message").execute(

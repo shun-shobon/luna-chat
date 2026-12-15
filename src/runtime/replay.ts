@@ -97,8 +97,10 @@ export async function runReplay(input: {
 		transcriptDir: input.transcriptDir,
 		scratchRoot: input.scratchRoot,
 		retryDelaysMs: [15_000],
-		requestTimeoutMs: input.requestTimeoutMs,
-		compaction: { model: input.model, reserveTokens: 16_384, keepRecentTokens: 20_000 },
+		sessionSettings: () => ({
+			requestTimeoutMs: input.requestTimeoutMs,
+			compaction: { model: input.model, reserveTokens: 16_384, keepRecentTokens: 20_000 },
+		}),
 		createHarnessTools: (spec, context) =>
 			createReplayHarnessTools(spec, context, input.backend, record),
 		hasCredentials: () => true,
@@ -308,7 +310,7 @@ function createRecordingToolSet(
 					search: async (_origin, search) => await recorded("task_list", search, []),
 					show: async (_origin, taskId) => await unavailable("task_show", { taskId }),
 				},
-				workers,
+				() => workers,
 			),
 		],
 		silentLogger,

@@ -39,8 +39,8 @@ export type PiAgentRuntimeOptions = Readonly<{
 	// セッションごとの一時ディレクトリを作る親ディレクトリ。消すのはOSに任せる。
 	scratchRoot: string;
 	retryDelaysMs: readonly number[];
-	requestTimeoutMs: number;
-	compaction: PiCompactionSettings;
+	// 設定の読み直しで変わるため、セッションを開くたびに呼ぶ。開いたセッションは閉じるまで同じ値を使う。
+	sessionSettings(): Readonly<{ requestTimeoutMs: number; compaction: PiCompactionSettings }>;
 	createHarnessTools(spec: AgentSessionSpec, context: HarnessToolContext): HarnessToolSet;
 	hasCredentials(): boolean;
 	logger: LoggerPort;
@@ -138,8 +138,7 @@ export class PiAgentRuntime implements AgentRuntimePort {
 			harness,
 			models: this.#options.models,
 			retryDelaysMs: this.#options.retryDelaysMs,
-			requestTimeoutMs: this.#options.requestTimeoutMs,
-			compaction: this.#options.compaction,
+			...this.#options.sessionSettings(),
 			transcript: new TranscriptWriter({
 				filePath: transcript.filePath,
 				logger: this.#options.logger,
