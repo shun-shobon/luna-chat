@@ -70,7 +70,12 @@ describe("HTTP event server", () => {
 		const requestId = event.id;
 		const execution = {
 			ownerId: "owner-1",
-			origin: { kind: "event", eventId: "event-1", eventType: "test.v1" },
+			origin: {
+				kind: "event",
+				eventId: "event-1",
+				eventType: "test.v1",
+				eventSource: "test/source",
+			},
 			signal: new AbortController().signal,
 		} as const;
 		const input = { request_id: requestId, status: 201, body_json: '{"answer":"world"}' };

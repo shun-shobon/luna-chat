@@ -123,7 +123,10 @@ export class TaskService {
 			title: input.title,
 			instructions: input.instructions,
 			worker: { name: input.worker.name, ...input.worker.model },
-			origin,
+			origin:
+				origin.kind === "event"
+					? { kind: "event", eventId: origin.eventId, eventType: origin.eventType }
+					: origin,
 			private: origin.kind === "event" ? true : this.dependencies.isPrivateSession(origin.session),
 			status: "queued",
 			attempts: 0,

@@ -5,7 +5,12 @@ import { createRecordingLogger } from "../../observability/testing/recording-log
 import { createToolSet } from "../application/tool-set";
 import { createWaitToolProvider } from "./wait-tool-provider";
 
-const origin = { kind: "event", eventId: "event-1", eventType: "test.v1" } as const;
+const origin = {
+	kind: "event",
+	eventId: "event-1",
+	eventType: "test.v1",
+	eventSource: "test/source",
+} as const;
 
 afterEach(() => vi.useRealTimers());
 

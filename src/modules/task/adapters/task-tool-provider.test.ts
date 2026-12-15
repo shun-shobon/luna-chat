@@ -14,6 +14,7 @@ const eventOrigin: ToolOrigin = {
 	kind: "event",
 	eventId: "event-1",
 	eventType: "system.heartbeat.fired.v1",
+	eventSource: "system/heartbeat",
 };
 const taskOrigin: ToolOrigin = { kind: "task", taskId: "task-1" };
 const workers = {
@@ -162,7 +163,11 @@ const queuedTask: Task = {
 	title: "調査",
 	instructions: "調べる",
 	worker: { name: "standard", provider: "openai-codex", model: "gpt-6.2-sol", thinking: "medium" },
-	origin: { kind: "event", eventId: "event-1", eventType: "system.heartbeat.fired.v1" },
+	origin: {
+		kind: "event",
+		eventId: "event-1",
+		eventType: "system.heartbeat.fired.v1",
+	},
 	private: true,
 	status: "queued",
 	attempts: 0,

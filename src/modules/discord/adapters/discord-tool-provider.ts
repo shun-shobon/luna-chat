@@ -47,12 +47,6 @@ const openConversationInputSchema = z.strictObject({
 	brief: z.string().trim().min(1),
 });
 
-type DiscordToolPorts = Readonly<{
-	actions: DiscordActionPort;
-	delegation: DiscordConversationDelegationPort;
-	read: DiscordReadPort;
-}>;
-
 export function createDiscordReadToolProvider(read: DiscordReadPort): ToolProvider {
 	return Object.freeze({
 		definitions: readDefinitions(read),
@@ -60,19 +54,26 @@ export function createDiscordReadToolProvider(read: DiscordReadPort): ToolProvid
 	});
 }
 
-export function createDiscordToolProvider(ports: DiscordToolPorts): ToolProvider {
+export function createDiscordWriteToolProvider(actions: DiscordActionPort): ToolProvider {
+	return Object.freeze({
+		definitions: writeDefinitions(actions),
+		release: async () => {},
+	});
+}
+
+export function createConversationDelegationToolProvider(
+	delegation: DiscordConversationDelegationPort,
+): ToolProvider {
 	return Object.freeze({
 		definitions: Object.freeze([
-			...readDefinitions(ports.read),
-			...writeDefinitions(ports.actions),
 			defineTool({
 				name: "open_conversation",
 				description:
-					"Hand a topic to the conversation in the target channel or DM so that it starts talking there with this brief as background. Use it instead of posting directly when you want an ongoing conversation.",
+					"Hand a topic to the conversation of the target channel or DM. That conversation posts there with this brief as its background and handles the replies. Use it whenever something should be said in a Discord location other than the current conversation.",
 				inputSchema: openConversationInputSchema,
 				parseInput: (input) => input,
 				execute: async (input) => ({
-					scope: await ports.delegation.delegate(input.target, input.brief),
+					scope: await delegation.delegate(input.target, input.brief),
 				}),
 				describeTarget: (input) => input.target,
 			}),

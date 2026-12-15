@@ -43,8 +43,9 @@ import {
 	DiscordReadAdapter,
 } from "../modules/discord/adapters/discord-read-adapter";
 import {
+	createConversationDelegationToolProvider,
 	createDiscordReadToolProvider,
-	createDiscordToolProvider,
+	createDiscordWriteToolProvider,
 } from "../modules/discord/adapters/discord-tool-provider";
 import { resolveSendFile } from "../modules/discord/adapters/filesystem-send-file-resolver";
 import {
@@ -71,10 +72,6 @@ import {
 	HOME_ASSISTANT_EVENT_SOURCE,
 	ASSIST_REQUESTED_EVENT_TYPE,
 } from "../modules/home-assistant/domain/home-assistant-event";
-import {
-	HOME_ASSISTANT_TOOL_INSTRUCTIONS,
-	HOME_ASSISTANT_WATCH_INSTRUCTIONS,
-} from "../modules/home-assistant/home-assistant-instructions";
 import { startHttpEventServer } from "../modules/http/adapters/http-event-server";
 import { createHttpResponseToolProvider } from "../modules/http/adapters/http-response-tool-provider";
 import { HttpEventService } from "../modules/http/application/http-event-service";
@@ -92,7 +89,6 @@ import {
 } from "../modules/task/adapters/task-tool-provider";
 import { TaskService } from "../modules/task/application/task-service";
 import { createWaitToolProvider } from "../modules/tool/adapters/wait-tool-provider";
-import { createToolSet } from "../modules/tool/application/tool-set";
 import { AivisSpeechSynthesizer } from "../modules/voice/adapters/aivis-speech-synthesizer";
 import { DiscordVoiceGateway } from "../modules/voice/adapters/discord-voice-gateway";
 import { PiInterruptClassifier } from "../modules/voice/adapters/pi-interrupt-classifier";
@@ -110,7 +106,6 @@ import {
 } from "../modules/voice/domain/voice-event";
 import type { SpeechSynthesizerPort } from "../modules/voice/ports/speech-port";
 import { voiceFrontInstructions } from "../modules/voice/voice-front-instructions";
-import { VOICE_INSTRUCTIONS } from "../modules/voice/voice-instructions";
 import { AllowedChannelSettings } from "../modules/workspace/adapters/allowed-channel-settings";
 import { initializeWorkspace } from "../modules/workspace/adapters/initialize-workspace";
 import {
@@ -138,7 +133,7 @@ import {
 } from "./agent-runtime";
 import { readRuntimeEnvironment } from "./runtime-environment";
 import { buildSystemPrompt, createSessionFactory } from "./session-factory";
-import { SESSION_DEVELOPER_INSTRUCTIONS } from "./session-instructions";
+import { createSessionProfiles } from "./session-profiles";
 
 const MEMORY_CHECKPOINT_INTERVAL_MS = 30 * 60_000;
 const MEMORY_CHECKPOINT_IDLE_MS = 5 * 60_000;
@@ -230,29 +225,27 @@ export async function startLunaApplication(
 				});
 	const readAdapter = new DiscordReadAdapter(createDiscordReadClient(client));
 	const discordHistory = new DiscordConversationHistory(readAdapter);
-	const waitTools = createWaitToolProvider();
-	const tools = createToolSet(
-		[
-			createDiscordToolProvider({ actions: actionAdapter, delegation, read: readAdapter }),
-			createHttpResponseToolProvider(httpResponses),
-			createAssistToolProvider(assistResponses),
-			createTaskBoardToolProvider(taskBoard, workerCatalogOf(workspace.config.models.worker)),
-			waitTools,
-			...(homeAssistant === undefined ? [] : [homeAssistant.tools]),
-			...(voice === undefined ? [] : [createVoiceToolProvider(voice)]),
-		],
+	const sessionProfiles = createSessionProfiles({
+		conversationModel: () => workspace.config.models.conversation,
+		eventModel: () => workspace.config.models.event,
 		logger,
-	);
-	const workerProviders = [
-		createDiscordReadToolProvider(readAdapter),
-		createTaskReportToolProvider(taskBoard),
-		waitTools,
-		...(homeAssistant === undefined ? [] : [homeAssistant.tools]),
-	];
-	const workerTools = createToolSet(workerProviders, logger);
-	const releaseTools = async (ownerId: string): Promise<void> => {
-		await Promise.all([tools.release(ownerId), workerTools.release(ownerId)]);
-	};
+		providers: {
+			discordRead: createDiscordReadToolProvider(readAdapter),
+			discordWrite: createDiscordWriteToolProvider(actionAdapter),
+			conversationDelegation: createConversationDelegationToolProvider(delegation),
+			taskBoard: createTaskBoardToolProvider(
+				taskBoard,
+				workerCatalogOf(workspace.config.models.worker),
+			),
+			taskReport: createTaskReportToolProvider(taskBoard),
+			wait: createWaitToolProvider(),
+			httpResponse: createHttpResponseToolProvider(httpResponses),
+			assistResponse: createAssistToolProvider(assistResponses),
+			homeAssistant: homeAssistant?.tools,
+			voice: voice === undefined ? undefined : createVoiceToolProvider(voice),
+		},
+	});
+	const releaseTools = sessionProfiles.release;
 	const backend = createChatGptBackend(models);
 	const memoryViews = new MemoryFileViews(workspace.workspaceDir);
 	const agent = createPiAgentRuntime({
@@ -274,49 +267,11 @@ export async function startLunaApplication(
 		logger,
 		onUsage: (snapshot) => agent.setUsage(snapshot),
 	});
-	const withHomeAssistant = (
-		instructions: readonly string[],
-		homeAssistantInstructions: readonly string[],
-	): readonly string[] =>
-		homeAssistant === undefined ? instructions : [...instructions, ...homeAssistantInstructions];
-	const homeAssistantInstructions = [
-		HOME_ASSISTANT_TOOL_INSTRUCTIONS,
-		HOME_ASSISTANT_WATCH_INSTRUCTIONS,
-	];
 	const openSession = createSessionFactory({
 		agent,
 		fastMode: (origin) =>
 			origin.kind === "conversation" && (voice?.isBound(origin.session.key) ?? false),
-		profiles: {
-			conversation: {
-				developerInstructions: withHomeAssistant(
-					voice === undefined
-						? SESSION_DEVELOPER_INSTRUCTIONS.conversation
-						: [...SESSION_DEVELOPER_INSTRUCTIONS.conversation, VOICE_INSTRUCTIONS],
-					homeAssistantInstructions,
-				),
-				includeWorkspaceInstructions: true,
-				model: () => workspace.config.models.conversation,
-				tools,
-			},
-			event: {
-				developerInstructions: withHomeAssistant(
-					SESSION_DEVELOPER_INSTRUCTIONS.event,
-					homeAssistantInstructions,
-				),
-				includeWorkspaceInstructions: true,
-				model: () => workspace.config.models.event,
-				tools,
-			},
-			worker: {
-				developerInstructions: withHomeAssistant(SESSION_DEVELOPER_INSTRUCTIONS.worker, [
-					HOME_ASSISTANT_TOOL_INSTRUCTIONS,
-				]),
-				includeWorkspaceInstructions: false,
-				model: undefined,
-				tools: workerTools,
-			},
-		},
+		profiles: sessionProfiles.profiles,
 		readSkillsPrompt: () => readWorkspaceSkillsPrompt(workspace.workspaceDir),
 		trackConversationMemory: (sessionId, files) => memoryViews.track(sessionId, files),
 		workspaceDir: workspace.workspaceDir,

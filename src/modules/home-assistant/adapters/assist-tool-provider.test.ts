@@ -62,7 +62,10 @@ function createHarness(
 	const [tool] = createToolSet(
 		[createAssistToolProvider({ respond })],
 		createRecordingLogger(),
-	).bind({ ownerId: "owner-1", origin: { kind: "event", eventId: "e", eventType: "t" } });
+	).bind({
+		ownerId: "owner-1",
+		origin: { kind: "event", eventId: "e", eventType: "t", eventSource: "test/source" },
+	});
 	return {
 		respond,
 		run: async (input: unknown) => {

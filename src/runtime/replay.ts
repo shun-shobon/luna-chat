@@ -12,10 +12,11 @@ import type {
 	HarnessToolName,
 	ModelSelection,
 } from "../modules/agent/ports/outbound/agent-session-port";
-import { createDiscordToolProvider } from "../modules/discord/adapters/discord-tool-provider";
-import { createAssistToolProvider } from "../modules/home-assistant/adapters/assist-tool-provider";
-import { createHttpResponseToolProvider } from "../modules/http/adapters/http-response-tool-provider";
-import { HttpResponseRegistry } from "../modules/http/application/http-response-registry";
+import {
+	createConversationDelegationToolProvider,
+	createDiscordReadToolProvider,
+	createDiscordWriteToolProvider,
+} from "../modules/discord/adapters/discord-tool-provider";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
 import { createTaskBoardToolProvider } from "../modules/task/adapters/task-tool-provider";
 import type { WorkerCatalog } from "../modules/task/domain/task";
@@ -64,7 +65,12 @@ export type ReplayResult = Readonly<{
 }>;
 
 const silentLogger: LoggerPort = { child: () => silentLogger, info() {}, warn() {}, error() {} };
-const REPLAY_ORIGIN = { kind: "event", eventId: "replay", eventType: "replay" } as const;
+const REPLAY_ORIGIN = {
+	kind: "event",
+	eventId: "replay",
+	eventType: "replay",
+	eventSource: "replay",
+} as const;
 const REPLAY_SCOPE = { kind: "guild_channel", guildId: "0", channelId: "0" } as const;
 
 export async function runReplay(input: {
@@ -200,7 +206,7 @@ export async function runReplayCommand(
 			return {
 				name: variant.name,
 				systemPrompt: buildSystemPrompt({
-					developerInstructions: SESSION_DEVELOPER_INSTRUCTIONS.conversation,
+					developerInstructions: SESSION_DEVELOPER_INSTRUCTIONS.conversation.discord,
 					skills,
 					luna: instructions.luna,
 					memory: instructions.memory,
@@ -256,30 +262,22 @@ function createRecordingToolSet(
 	};
 	return createToolSet(
 		[
-			createDiscordToolProvider({
-				actions: {
-					execute: async (action) =>
-						await recorded(action.kind, action, {
-							actionKind: action.kind,
-							detail: { messageId: "0" },
-						}),
-				},
-				delegation: {
-					delegate: async (target, brief) =>
-						await recorded("open_conversation", { target, brief }, REPLAY_SCOPE),
-				},
-				read: {
-					readMessageHistory: async (historyInput) =>
-						await recorded("read_message_history", historyInput, []),
-					listChannels: async (filter) => await recorded("list_channels", filter, []),
-					listGuildEmojis: async (filter) => await recorded("list_guild_emojis", filter, []),
-				},
+			createDiscordReadToolProvider({
+				readMessageHistory: async (historyInput) =>
+					await recorded("read_message_history", historyInput, []),
+				listChannels: async (filter) => await recorded("list_channels", filter, []),
+				listGuildEmojis: async (filter) => await recorded("list_guild_emojis", filter, []),
 			}),
-			createHttpResponseToolProvider(new HttpResponseRegistry()),
-			createAssistToolProvider({
-				respond: (requestId, speech, continueConversation) => {
-					record("assist_respond", { requestId, speech, continueConversation });
-				},
+			createDiscordWriteToolProvider({
+				execute: async (action) =>
+					await recorded(action.kind, action, {
+						actionKind: action.kind,
+						detail: { messageId: "0" },
+					}),
+			}),
+			createConversationDelegationToolProvider({
+				delegate: async (target, brief) =>
+					await recorded("open_conversation", { target, brief }, REPLAY_SCOPE),
 			}),
 			createTaskBoardToolProvider(
 				{
@@ -290,7 +288,7 @@ function createRecordingToolSet(
 							title: taskInput.title,
 							instructions: taskInput.instructions,
 							worker: { name: taskInput.worker.name, ...taskInput.worker.model },
-							origin: REPLAY_ORIGIN,
+							origin: { kind: "event", eventId: "replay", eventType: "replay" },
 							private: false,
 							status: "queued",
 							attempts: 0,

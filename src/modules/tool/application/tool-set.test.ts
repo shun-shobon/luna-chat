@@ -7,7 +7,12 @@ import { defineTool } from "../ports/tool-provider";
 import type { ToolProvider } from "../ports/tool-provider";
 import { createToolSet } from "./tool-set";
 
-const origin: ToolOrigin = { kind: "event", eventId: "event-1", eventType: "test.v1" };
+const origin: ToolOrigin = {
+	kind: "event",
+	eventId: "event-1",
+	eventType: "test.v1",
+	eventSource: "test/source",
+};
 
 describe("createToolSet", () => {
 	it("定義をAgentToolへ変換し、実行元とsignalを渡して結果をJSON文字列で返す", async () => {

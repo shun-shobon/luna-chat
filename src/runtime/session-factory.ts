@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import type {
 	AgentRuntimePort,
-	AgentSessionKind,
 	HarnessToolName,
 	ModelSelection,
 } from "../modules/agent/ports/outbound/agent-session-port";
@@ -10,6 +9,8 @@ import type { ToolSet } from "../modules/tool/application/tool-set";
 import type { ToolOrigin } from "../modules/tool/domain/tool";
 import type { OpenAgentSession } from "../modules/tool/ports/agent-session-factory-port";
 import { readWorkspaceBaseInstructions } from "../modules/workspace/application/workspace-instructions";
+import { sessionAudienceOf } from "./session-audience";
+import type { ConversationAudience, EventAudience, SessionAudience } from "./session-audience";
 
 const HARNESS_TOOLS: readonly HarnessToolName[] = [
 	"exec_command",
@@ -23,13 +24,19 @@ const HARNESS_TOOLS: readonly HarnessToolName[] = [
 	"image_gen",
 ];
 
-type SessionProfile = Readonly<{
+export type SessionProfile = Readonly<{
 	developerInstructions: readonly string[];
 	// 作業エージェントは依頼文だけで動けるため、人格と記憶は必要な時に自分で読ませる。
 	includeWorkspaceInstructions: boolean;
 	// 作業エージェントのモデルはタスクごとに決まるため、プロファイルには持たせない。
 	model: (() => ModelSelection) | undefined;
 	tools: ToolSet;
+}>;
+
+export type SessionProfiles = Readonly<{
+	conversation: Readonly<Record<ConversationAudience, SessionProfile>>;
+	event: Readonly<Record<EventAudience, SessionProfile>>;
+	worker: SessionProfile;
 }>;
 
 export function buildSystemPrompt(input: {
@@ -53,7 +60,7 @@ export function createSessionFactory(input: {
 	createOwnerId?: (() => string) | undefined;
 	// 実行元ごとに、今のリクエストを高速モードで送るかを決める。VCに紐づいた会話を速く返すため。
 	fastMode: (origin: ToolOrigin) => boolean;
-	profiles: Readonly<Record<AgentSessionKind, SessionProfile>>;
+	profiles: SessionProfiles;
 	readSkillsPrompt: () => string;
 	// 会話セッションが記憶ファイルのどの版を見て始めたかを覚えさせる。
 	trackConversationMemory: (
@@ -64,8 +71,9 @@ export function createSessionFactory(input: {
 }): OpenAgentSession {
 	const createOwnerId = input.createOwnerId ?? randomUUID;
 	return async (origin: ToolOrigin, model?: ModelSelection) => {
-		const kind = sessionKindOf(origin);
-		const profile = input.profiles[kind];
+		const audience = sessionAudienceOf(origin);
+		const kind = audience.kind;
+		const profile = profileOf(input.profiles, audience);
 		const selected = model ?? profile.model?.();
 		if (selected === undefined) throw new Error(`A ${kind} session needs a model`);
 		const ownerId = createOwnerId();
@@ -92,8 +100,10 @@ export function createSessionFactory(input: {
 	};
 }
 
-function sessionKindOf(origin: ToolOrigin): AgentSessionKind {
-	return origin.kind === "task" ? "worker" : origin.kind;
+function profileOf(profiles: SessionProfiles, audience: SessionAudience): SessionProfile {
+	if (audience.kind === "worker") return profiles.worker;
+	if (audience.kind === "event") return profiles.event[audience.audience];
+	return profiles.conversation[audience.audience];
 }
 
 function describeOrigin(origin: ToolOrigin): string {

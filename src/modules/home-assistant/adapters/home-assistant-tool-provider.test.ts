@@ -15,7 +15,12 @@ const SERVICES: readonly HomeAssistantServiceDomain[] = [
 	{ domain: "light", services: { turn_on: { fields: {} } } },
 	{ domain: "switch", services: { toggle: { fields: {} } } },
 ];
-const origin: ToolOrigin = { kind: "event", eventId: "event-1", eventType: "test.v1" };
+const origin: ToolOrigin = {
+	kind: "event",
+	eventId: "event-1",
+	eventType: "test.v1",
+	eventSource: "test/source",
+};
 
 describe("createHomeAssistantToolProvider", () => {
 	it("4つのツールを提供し、入力スキーマからJSON Schemaを生成できる", () => {

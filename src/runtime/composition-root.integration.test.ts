@@ -117,7 +117,7 @@ afterEach(() => {
 });
 
 describe("composition root integration", () => {
-	it("会話・イベント用と作業エージェント用のツール集合を組み立て、startupからgraceful shutdownまで接続する", async () => {
+	it("実行元の区分ごとのツール集合を組み立て、startupからgraceful shutdownまで接続する", async () => {
 		process.env = {
 			...originalEnvironment,
 			DISCORD_BOT_TOKEN: "discord-token",
@@ -134,23 +134,30 @@ describe("composition root integration", () => {
 		const toolNames = createToolSet.mock.results.map((result) =>
 			result.type === "return" ? result.value.definitions.map((definition) => definition.name) : [],
 		);
-		expect(toolNames[0]).toEqual(
-			expect.arrayContaining([
-				"send_message",
-				"open_conversation",
-				"http_respond",
-				"task_create",
-				"task_message",
-				"task_cancel",
-				"wait",
-			]),
-		);
-		expect(toolNames[1]).toEqual([
+		const shared = [
 			"read_message_history",
 			"list_channels",
 			"list_guild_emojis",
-			"task_report",
+			"open_conversation",
+			"task_create",
+			"task_message",
+			"task_cancel",
 			"wait",
+		];
+		const discordWrite = [
+			"send_message",
+			"reply_message",
+			"edit_message",
+			"delete_message",
+			"add_reaction",
+			"remove_reaction",
+		];
+		expect(toolNames).toEqual([
+			[...shared, ...discordWrite],
+			[...shared, "http_respond"],
+			[...shared, "assist_respond"],
+			shared,
+			["read_message_history", "list_channels", "list_guild_emojis", "task_report", "wait"],
 		]);
 
 		await application.shutdown();

@@ -8,7 +8,11 @@ import type { ToolProvider } from "../../tool/ports/tool-provider";
 import type { DiscordActionPort } from "../ports/discord-action-port";
 import type { DiscordConversationDelegationPort } from "../ports/discord-conversation-delegation-port";
 import type { DiscordReadPort } from "../ports/discord-read-port";
-import { createDiscordReadToolProvider, createDiscordToolProvider } from "./discord-tool-provider";
+import {
+	createConversationDelegationToolProvider,
+	createDiscordReadToolProvider,
+	createDiscordWriteToolProvider,
+} from "./discord-tool-provider";
 
 const READ_TOOLS = ["read_message_history", "list_channels", "list_guild_emojis"];
 const WRITE_TOOLS = [
@@ -21,27 +25,26 @@ const WRITE_TOOLS = [
 ];
 
 describe("Discord tool provider", () => {
-	it("読み取り・書き込み・会話委譲のツールを公開する", () => {
-		const provider = createProvider();
+	it("読み取り・書き込み・会話委譲を別々のプロバイダーで公開する", async () => {
+		const providers = [
+			createDiscordReadToolProvider(createReadPort()),
+			createDiscordWriteToolProvider(createActionPort()),
+			createConversationDelegationToolProvider({ delegate: vi.fn() }),
+		];
 
-		expect(provider.definitions.map((definition) => definition.name)).toEqual([
-			...READ_TOOLS,
-			...WRITE_TOOLS,
-			"open_conversation",
-		]);
-	});
-
-	it("読み取り専用プロバイダーには書き込みと会話委譲のツールがない", async () => {
-		const read = createReadPort();
-		const provider = createDiscordReadToolProvider(read);
-
-		expect(provider.definitions.map((definition) => definition.name)).toEqual(READ_TOOLS);
-		await expect(provider.release("owner-1")).resolves.toBeUndefined();
+		expect(
+			providers.map((provider) => provider.definitions.map((definition) => definition.name)),
+		).toEqual([READ_TOOLS, WRITE_TOOLS, ["open_conversation"]]);
+		await Promise.all(
+			providers.map(async (provider) => {
+				await expect(provider.release("owner-1")).resolves.toBeUndefined();
+			}),
+		);
 	});
 
 	it("読み取りツールを対応するportへそのまま委譲する", async () => {
 		const read = createReadPort();
-		const tools = bind(createProvider({ read }));
+		const tools = bind(createProviders({ read }));
 
 		await call(tools, "read_message_history", {
 			channelId: "300",
@@ -70,7 +73,7 @@ describe("Discord tool provider", () => {
 
 	it("書き込みツールをDiscordActionへ変換して即時実行する", async () => {
 		const actions = createActionPort();
-		const tools = bind(createProvider({ actions }));
+		const tools = bind(createProviders({ actions }));
 		const cases: readonly Readonly<{ name: string; input: JsonValue; action: JsonValue }>[] = [
 			{
 				name: "send_message",
@@ -169,7 +172,7 @@ describe("Discord tool provider", () => {
 		],
 	])("%sをport実行前に拒否する", async (_label, name, input) => {
 		const actions = createActionPort();
-		const tools = bind(createProvider({ actions }));
+		const tools = bind(createProviders({ actions }));
 
 		await expect(
 			tool(tools, name).execute(input, new AbortController().signal),
@@ -188,7 +191,7 @@ describe("Discord tool provider", () => {
 		["0件のlimit", { channelId: "300", limit: 0 }],
 	])("%sのhistory要求をport実行前に拒否する", async (_label, input) => {
 		const read = createReadPort();
-		const tools = bind(createProvider({ read }));
+		const tools = bind(createProviders({ read }));
 
 		const result = await tool(tools, "read_message_history").execute(
 			input,
@@ -206,7 +209,7 @@ describe("Discord tool provider", () => {
 		["空白だけのemojiのquery", "list_guild_emojis", { guildId: "200", query: " " }],
 	])("%sの一覧要求をport実行前に拒否する", async (_label, name, input) => {
 		const read = createReadPort();
-		const tools = bind(createProvider({ read }));
+		const tools = bind(createProviders({ read }));
 
 		const result = await tool(tools, name).execute(input, new AbortController().signal);
 
@@ -218,7 +221,7 @@ describe("Discord tool provider", () => {
 	it("portの失敗をisErrorとしてモデルへ返す", async () => {
 		const actions = createActionPort();
 		actions.execute.mockRejectedValueOnce(new Error("Missing Permissions"));
-		const tools = bind(createProvider({ actions }));
+		const tools = bind(createProviders({ actions }));
 
 		await expect(
 			tool(tools, "send_message").execute(
@@ -233,7 +236,7 @@ describe("Discord tool provider", () => {
 		const delegation = {
 			delegate: vi.fn<DiscordConversationDelegationPort["delegate"]>(async () => scope),
 		};
-		const tools = bind(createProvider({ delegation }));
+		const tools = bind(createProviders({ delegation }));
 
 		const result = await call(tools, "open_conversation", {
 			target: { kind: "dm_user", userId: "100" },
@@ -252,7 +255,7 @@ describe("Discord tool provider", () => {
 		["未知のfield", { target: { kind: "channel", channelId: "200" }, brief: "x", content: "hi" }],
 	])("open_conversationの%sを拒否する", async (_label, input) => {
 		const delegation = { delegate: vi.fn<DiscordConversationDelegationPort["delegate"]>() };
-		const tools = bind(createProvider({ delegation }));
+		const tools = bind(createProviders({ delegation }));
 
 		await expect(
 			tool(tools, "open_conversation").execute(input, new AbortController().signal),
@@ -261,24 +264,24 @@ describe("Discord tool provider", () => {
 	});
 });
 
-function createProvider(
+function createProviders(
 	overrides: Partial<{
 		actions: DiscordActionPort;
 		delegation: DiscordConversationDelegationPort;
 		read: DiscordReadPort;
 	}> = {},
-): ToolProvider {
-	return createDiscordToolProvider({
-		actions: overrides.actions ?? createActionPort(),
-		delegation: overrides.delegation ?? { delegate: vi.fn() },
-		read: overrides.read ?? createReadPort(),
-	});
+): readonly ToolProvider[] {
+	return [
+		createDiscordReadToolProvider(overrides.read ?? createReadPort()),
+		createDiscordWriteToolProvider(overrides.actions ?? createActionPort()),
+		createConversationDelegationToolProvider(overrides.delegation ?? { delegate: vi.fn() }),
+	];
 }
 
-function bind(provider: ToolProvider): readonly AgentTool[] {
-	return createToolSet([provider], createRecordingLogger()).bind({
+function bind(providers: readonly ToolProvider[]): readonly AgentTool[] {
+	return createToolSet(providers, createRecordingLogger()).bind({
 		ownerId: "owner-1",
-		origin: { kind: "event", eventId: "event-1", eventType: "test.v1" },
+		origin: { kind: "event", eventId: "event-1", eventType: "test.v1", eventSource: "test/source" },
 	});
 }
 
