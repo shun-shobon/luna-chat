@@ -40,6 +40,17 @@ export const discordGuildEmojiSchema = z.strictObject({
 export type DiscordChannelSummary = z.infer<typeof discordChannelSummarySchema>;
 export type DiscordGuildEmoji = z.infer<typeof discordGuildEmojiSchema>;
 
+export type DiscordChannelFilter = Readonly<{
+	query?: string | undefined;
+	guildId?: string | undefined;
+	kind?: DiscordChannelSummary["kind"] | undefined;
+}>;
+
+export type DiscordGuildEmojiFilter = Readonly<{
+	guildId: string;
+	query?: string | undefined;
+}>;
+
 export type ReadMessageHistoryInput = Readonly<{
 	channelId: string;
 	limit: number;
@@ -50,6 +61,6 @@ export type ReadMessageHistoryInput = Readonly<{
 
 export interface DiscordReadPort {
 	readMessageHistory(input: ReadMessageHistoryInput): Promise<readonly DiscordMessage[]>;
-	listChannels(): Promise<readonly DiscordChannelSummary[]>;
-	listGuildEmojis(guildId: string): Promise<readonly DiscordGuildEmoji[]>;
+	listChannels(filter: DiscordChannelFilter): Promise<readonly DiscordChannelSummary[]>;
+	listGuildEmojis(filter: DiscordGuildEmojiFilter): Promise<readonly DiscordGuildEmoji[]>;
 }

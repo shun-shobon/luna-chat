@@ -30,7 +30,7 @@ describe("DiscordReadAdapter", () => {
 	it("channelとGuild emojiのSDK responseをstrictに検証する", async () => {
 		const adapter = new DiscordReadAdapter(createClient());
 
-		await expect(adapter.listChannels()).resolves.toEqual([
+		await expect(adapter.listChannels({})).resolves.toEqual([
 			{
 				kind: "guild_channel",
 				id: "300",
@@ -39,7 +39,41 @@ describe("DiscordReadAdapter", () => {
 				name: "general",
 			},
 		]);
-		await expect(adapter.listGuildEmojis("200")).resolves.toEqual([EMOJI]);
+		await expect(adapter.listGuildEmojis({ guildId: "200" })).resolves.toEqual([EMOJI]);
+	});
+
+	it.each([
+		{ filter: {}, expected: ["600", "400", "300", "500"] },
+		{ filter: { query: "GEN" }, expected: ["400", "300"] },
+		{ filter: { query: "ali" }, expected: ["600"] },
+		{ filter: { guildId: "200" }, expected: ["400", "300"] },
+		{ filter: { guildId: "201", query: "general" }, expected: [] },
+		{ filter: { kind: "guild_thread" }, expected: ["400"] },
+		{ filter: { kind: "dm", guildId: "200" }, expected: [] },
+	] as const)("channelを条件ですべて絞り込む: $filter", async ({ filter, expected }) => {
+		const adapter = new DiscordReadAdapter(
+			createClient({ listChannels: vi.fn(async () => CHANNELS) }),
+		);
+
+		const channels = await adapter.listChannels(filter);
+
+		expect(channels.map((channel) => channel.id)).toEqual(expected);
+	});
+
+	it("Guild emojiを名前の部分一致で大文字・小文字を区別せずに絞り込む", async () => {
+		const adapter = new DiscordReadAdapter(
+			createClient({
+				fetchGuildEmojis: vi.fn(async () => [
+					EMOJI,
+					{ ...EMOJI, id: "501", name: "LunaSmile", mention: "<:LunaSmile:501>" },
+					{ ...EMOJI, id: "502", name: "sun", mention: "<:sun:502>" },
+				]),
+			}),
+		);
+
+		const emojis = await adapter.listGuildEmojis({ guildId: "200", query: "LUNA" });
+
+		expect(emojis.map((emoji) => emoji.id)).toEqual(["500", "501"]);
 	});
 
 	it("不正なSDK responseを欠落扱いにせず失敗させる", async () => {
@@ -47,7 +81,7 @@ describe("DiscordReadAdapter", () => {
 			createClient({ listChannels: vi.fn(async () => [{ id: "not-snowflake" }]) }),
 		);
 
-		await expect(adapter.listChannels()).rejects.toThrow(ZodError);
+		await expect(adapter.listChannels({})).rejects.toThrow(ZodError);
 	});
 });
 
@@ -60,6 +94,20 @@ const EMOJI = {
 	mention: "<:luna:500>",
 	url: "https://cdn.discordapp.com/emojis/500.webp",
 };
+
+const CHANNELS = [
+	{ kind: "guild_channel", id: "300", guildId: "200", guildName: "Luna Lab", name: "general" },
+	{
+		kind: "guild_thread",
+		id: "400",
+		guildId: "200",
+		guildName: "Luna Lab",
+		name: "General Thread",
+		parentChannelId: "300",
+	},
+	{ kind: "guild_channel", id: "500", guildId: "201", guildName: "Other", name: "random" },
+	{ kind: "dm", id: "600", recipientId: "700", recipientUsername: "alice" },
+];
 
 function createClient(overrides: Partial<DiscordReadClient> = {}): DiscordReadClient {
 	return {

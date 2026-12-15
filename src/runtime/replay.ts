@@ -271,8 +271,8 @@ function createRecordingToolSet(
 				read: {
 					readMessageHistory: async (historyInput) =>
 						await recorded("read_message_history", historyInput, []),
-					listChannels: async () => await recorded("list_channels", {}, []),
-					listGuildEmojis: async (guildId) => await recorded("list_guild_emojis", { guildId }, []),
+					listChannels: async (filter) => await recorded("list_channels", filter, []),
+					listGuildEmojis: async (filter) => await recorded("list_guild_emojis", filter, []),
 				},
 			}),
 			createHttpResponseToolProvider(new HttpResponseRegistry()),

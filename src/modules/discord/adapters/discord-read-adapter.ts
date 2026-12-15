@@ -5,8 +5,10 @@ import { z } from "zod";
 import { discordIdSchema } from "../domain/discord-id";
 import { discordChannelSummarySchema, discordGuildEmojiSchema } from "../ports/discord-read-port";
 import type {
+	DiscordChannelFilter,
 	DiscordChannelSummary,
 	DiscordGuildEmoji,
+	DiscordGuildEmojiFilter,
 	DiscordReadPort,
 	ReadMessageHistoryInput,
 } from "../ports/discord-read-port";
@@ -32,18 +34,20 @@ export class DiscordReadAdapter implements DiscordReadPort {
 			);
 	}
 
-	async listChannels(): Promise<readonly DiscordChannelSummary[]> {
+	async listChannels(filter: DiscordChannelFilter): Promise<readonly DiscordChannelSummary[]> {
 		const channels = z.array(discordChannelSummarySchema).parse(await this.client.listChannels());
-		return channels.toSorted((left, right) =>
-			channelSortKey(left).localeCompare(channelSortKey(right)),
-		);
+		return channels
+			.filter((channel) => matchesChannel(channel, filter))
+			.toSorted((left, right) => channelSortKey(left).localeCompare(channelSortKey(right)));
 	}
 
-	async listGuildEmojis(guildId: string): Promise<readonly DiscordGuildEmoji[]> {
+	async listGuildEmojis(filter: DiscordGuildEmojiFilter): Promise<readonly DiscordGuildEmoji[]> {
 		const emojis = z
 			.array(discordGuildEmojiSchema)
-			.parse(await this.client.fetchGuildEmojis(guildId));
-		return emojis.toSorted((left, right) => left.name.localeCompare(right.name));
+			.parse(await this.client.fetchGuildEmojis(filter.guildId));
+		return emojis
+			.filter((emoji) => matchesQuery(emoji.name, filter.query))
+			.toSorted((left, right) => left.name.localeCompare(right.name));
 	}
 }
 
@@ -145,6 +149,19 @@ function toGuildEmoji(
 		mention: formatEmoji({ id: emoji.id, name, animated }),
 		url: emoji.imageURL({ extension: animated ? "gif" : "webp" }),
 	};
+}
+
+function matchesChannel(channel: DiscordChannelSummary, filter: DiscordChannelFilter): boolean {
+	if (filter.kind !== undefined && channel.kind !== filter.kind) return false;
+	if (channel.kind === "dm") {
+		return filter.guildId === undefined && matchesQuery(channel.recipientUsername, filter.query);
+	}
+	if (filter.guildId !== undefined && channel.guildId !== filter.guildId) return false;
+	return matchesQuery(channel.name, filter.query);
+}
+
+function matchesQuery(name: string, query: string | undefined): boolean {
+	return query === undefined || name.toLowerCase().includes(query.toLowerCase());
 }
 
 function channelSortKey(channel: DiscordChannelSummary): string {

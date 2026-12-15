@@ -49,15 +49,23 @@ describe("Discord tool provider", () => {
 			beforeMessageId: "100",
 		});
 		await call(tools, "list_channels", {});
+		await call(tools, "list_channels", { query: " gen ", guildId: "200", kind: "guild_channel" });
 		await call(tools, "list_guild_emojis", { guildId: "200" });
+		await call(tools, "list_guild_emojis", { guildId: "200", query: "luna" });
 
 		expect(read.readMessageHistory).toHaveBeenCalledWith({
 			channelId: "300",
 			limit: 10,
 			beforeMessageId: "100",
 		});
-		expect(read.listChannels).toHaveBeenCalledOnce();
-		expect(read.listGuildEmojis).toHaveBeenCalledWith("200");
+		expect(read.listChannels.mock.calls).toEqual([
+			[{}],
+			[{ query: "gen", guildId: "200", kind: "guild_channel" }],
+		]);
+		expect(read.listGuildEmojis.mock.calls).toEqual([
+			[{ guildId: "200" }],
+			[{ guildId: "200", query: "luna" }],
+		]);
 	});
 
 	it("書き込みツールをDiscordActionへ変換して即時実行する", async () => {
@@ -189,6 +197,22 @@ describe("Discord tool provider", () => {
 
 		expect(result.isError).toBe(true);
 		expect(read.readMessageHistory).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["空白だけのquery", "list_channels", { query: "  " }],
+		["未知のkind", "list_channels", { kind: "voice" }],
+		["guildIdのないemoji要求", "list_guild_emojis", { query: "luna" }],
+		["空白だけのemojiのquery", "list_guild_emojis", { guildId: "200", query: " " }],
+	])("%sの一覧要求をport実行前に拒否する", async (_label, name, input) => {
+		const read = createReadPort();
+		const tools = bind(createProvider({ read }));
+
+		const result = await tool(tools, name).execute(input, new AbortController().signal);
+
+		expect(result.isError).toBe(true);
+		expect(read.listChannels).not.toHaveBeenCalled();
+		expect(read.listGuildEmojis).not.toHaveBeenCalled();
 	});
 
 	it("portの失敗をisErrorとしてモデルへ返す", async () => {

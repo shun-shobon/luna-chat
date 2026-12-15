@@ -32,8 +32,16 @@ const historyInputSchema = z
 			).length <= 1,
 		{ message: "Only one Discord history cursor may be specified" },
 	);
-const emptyInputSchema = z.strictObject({});
-const listGuildEmojisInputSchema = z.strictObject({ guildId: discordIdSchema });
+const queryInputSchema = z.string().trim().min(1).optional();
+const listChannelsInputSchema = z.strictObject({
+	query: queryInputSchema,
+	guildId: discordIdSchema.optional(),
+	kind: z.enum(["guild_channel", "guild_thread", "dm"]).optional(),
+});
+const listGuildEmojisInputSchema = z.strictObject({
+	guildId: discordIdSchema,
+	query: queryInputSchema,
+});
 const openConversationInputSchema = z.strictObject({
 	target: discordTargetSchema,
 	brief: z.string().trim().min(1),
@@ -86,18 +94,21 @@ function readDefinitions(read: DiscordReadPort): readonly ToolDefinition[] {
 		}),
 		defineTool({
 			name: "list_channels",
-			description: "List the Discord channels, threads, and DMs you can reach.",
-			inputSchema: emptyInputSchema,
+			description:
+				"List the Discord channels, threads, and DMs you can reach. Narrow the list with query (part of a channel or thread name, or of the DM recipient's username; case-insensitive), guildId, or kind. Omitted fields do not filter.",
+			inputSchema: listChannelsInputSchema,
 			parseInput: (input) => input,
-			execute: async () => await read.listChannels(),
-			describeTarget: () => null,
+			execute: async (input) => await read.listChannels(input),
+			describeTarget: (input) =>
+				input.guildId === undefined ? null : { kind: "guild", guildId: input.guildId },
 		}),
 		defineTool({
 			name: "list_guild_emojis",
-			description: "List the custom emojis of a guild.",
+			description:
+				"List the custom emojis of a guild. Narrow the list with query, part of the emoji name (case-insensitive).",
 			inputSchema: listGuildEmojisInputSchema,
 			parseInput: (input) => input,
-			execute: async (input) => await read.listGuildEmojis(input.guildId),
+			execute: async (input) => await read.listGuildEmojis(input),
 			describeTarget: (input) => ({ kind: "guild", guildId: input.guildId }),
 		}),
 	];
