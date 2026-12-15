@@ -45,7 +45,7 @@ pnpm run test
 pnpm run build
 jactionlint
 zizmor .
-docker compose build
+docker build .
 ```
 
 ソースコードを変更した際は、コミット前に関連テストとすべてのクオリティゲート（CIチェック項目）を通過させてください。実装完了時にはローカルでのDockerビルドも確認します。
