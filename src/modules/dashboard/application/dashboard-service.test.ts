@@ -16,7 +16,7 @@ describe("DashboardService", () => {
 			conversations: () => [],
 			events: () => [],
 			homeAssistant: () => HOME_ASSISTANT_STATUS,
-			tasks: () => ({ maxConcurrent: 2, running: 0, tasks: [] }),
+			tasks: () => ({ running: 0, tasks: [] }),
 			workspace: () => ({
 				disk: { totalBytes: 100, freeBytes: 40 },
 				trash: [{ date: "2026-11-14", deleteOn: "2026-11-28", entries: ["old"] }],
@@ -41,7 +41,7 @@ describe("DashboardService", () => {
 			generatedAt: "2026-10-20T01:00:00.000Z",
 			homeAssistant: HOME_ASSISTANT_STATUS,
 			startedAt: "2026-10-20T00:00:00.000Z",
-			tasks: { maxConcurrent: 2, running: 0, tasks: [] },
+			tasks: { running: 0, tasks: [] },
 			workspace: {
 				disk: { totalBytes: 100, freeBytes: 40 },
 				trash: [{ date: "2026-11-14", deleteOn: "2026-11-28", entries: ["old"] }],

@@ -49,7 +49,6 @@ vi.mock("../modules/workspace/adapters/initialize-workspace", () => {
 						choices: { standard: { ...model, description: "General background work." } },
 					},
 				},
-				tasks: { maxConcurrent: 2 },
 			},
 			configPath: "/tmp/luna-test/config.toml",
 			cronPath: "/tmp/luna-test/workspace/cron.toml",
@@ -142,6 +141,8 @@ describe("composition root integration", () => {
 			"task_create",
 			"task_message",
 			"task_cancel",
+			"task_list",
+			"task_show",
 			"wait",
 		];
 		const discordWrite = [

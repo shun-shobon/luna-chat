@@ -34,10 +34,10 @@ const workers = {
 } as const satisfies WorkerCatalog;
 
 describe("task tool providers", () => {
-	it("依頼側にはtask_create・task_message・task_cancelだけを、作業側にはtask_reportだけを公開する", () => {
+	it("依頼側にはtask_create・task_message・task_cancel・task_list・task_showだけを、作業側にはtask_reportだけを公開する", () => {
 		expect(
 			createTaskBoardToolProvider(createBoard(), workers).definitions.map(({ name }) => name),
-		).toEqual(["task_create", "task_message", "task_cancel"]);
+		).toEqual(["task_create", "task_message", "task_cancel", "task_list", "task_show"]);
 		expect(createTaskReportToolProvider(createBoard()).definitions.map(({ name }) => name)).toEqual(
 			["task_report"],
 		);
@@ -112,9 +112,10 @@ describe("task tool providers", () => {
 			artifacts: ["/workspace/report.md"],
 		});
 
+		const execution = expect.objectContaining({ origin: taskOrigin, ownerId: "owner-1" });
 		expect(board.report.mock.calls).toEqual([
-			[taskOrigin, { kind: "result", summary: "完了", artifacts: [] }],
-			[taskOrigin, { kind: "milestone", summary: "途中", artifacts: ["/workspace/report.md"] }],
+			[execution, { kind: "result", summary: "完了", artifacts: [] }],
+			[execution, { kind: "milestone", summary: "途中", artifacts: ["/workspace/report.md"] }],
 		]);
 	});
 
@@ -127,6 +128,12 @@ describe("task tool providers", () => {
 		["相対path", "task_report", { kind: "result", summary: "x", artifacts: ["a"] }],
 		["未知のkind", "task_report", { kind: "done", summary: "x" }],
 		["長すぎるsummary", "task_report", { kind: "result", summary: "x".repeat(4_001) }],
+		["未知のstatus", "task_list", { status: ["done"] }],
+		["空のstatus", "task_list", { status: [] }],
+		["日時でないsince", "task_list", { since: "昨日" }],
+		["上限を超えるlimit", "task_list", { limit: 51 }],
+		["空のquery", "task_list", { query: " " }],
+		["task_idのないtask_show", "task_show", {}],
 	])("%sをTaskService呼び出し前に拒否する", async (_label, name, input) => {
 		const board = createBoard();
 		const tools = [
@@ -141,6 +148,43 @@ describe("task tool providers", () => {
 		expect(board.message).not.toHaveBeenCalled();
 		expect(board.cancel).not.toHaveBeenCalled();
 		expect(board.report).not.toHaveBeenCalled();
+		expect(board.search).not.toHaveBeenCalled();
+		expect(board.show).not.toHaveBeenCalled();
+	});
+
+	it("task_listの省略した条件を未指定として渡し、件数は20件にする", async () => {
+		const board = createBoard();
+		const tools = bind(createTaskBoardToolProvider(board, workers), eventOrigin);
+
+		await expect(call(tools, "task_list", {})).resolves.toEqual({ tasks: [{ id: "task-1" }] });
+		await call(tools, "task_list", {
+			query: " 散歩 ",
+			status: ["completed", "cancelled"],
+			since: "2026-12-01T00:00:00+09:00",
+			until: "2026-12-15T00:00:00Z",
+			limit: 50,
+		});
+		await expect(call(tools, "task_show", { task_id: "task-1" })).resolves.toEqual({
+			task: { id: "task-1" },
+		});
+
+		expect(board.search.mock.calls).toEqual([
+			[
+				eventOrigin,
+				{ query: undefined, statuses: undefined, since: undefined, until: undefined, limit: 20 },
+			],
+			[
+				eventOrigin,
+				{
+					query: "散歩",
+					statuses: ["completed", "cancelled"],
+					since: "2026-12-01T00:00:00+09:00",
+					until: "2026-12-15T00:00:00Z",
+					limit: 50,
+				},
+			],
+		]);
+		expect(board.show.mock.calls).toEqual([[eventOrigin, "task-1"]]);
 	});
 
 	it("TaskServiceの拒否をisErrorのメッセージとしてモデルへ返す", async () => {
@@ -158,12 +202,17 @@ describe("task tool providers", () => {
 });
 
 const queuedTask: Task = {
-	version: 2,
+	version: 3,
 	id: "task-1",
 	title: "調査",
 	instructions: "調べる",
 	worker: { name: "standard", provider: "openai-codex", model: "gpt-6.2-sol", thinking: "medium" },
 	origin: {
+		kind: "event",
+		eventId: "event-1",
+		eventType: "system.heartbeat.fired.v1",
+	},
+	replyTo: {
 		kind: "event",
 		eventId: "event-1",
 		eventType: "system.heartbeat.fired.v1",
@@ -176,7 +225,10 @@ const queuedTask: Task = {
 	reports: [],
 	messages: [],
 	outcome: null,
+	sessionId: null,
 };
+
+type TaskBoard = Parameters<typeof createTaskBoardToolProvider>[0];
 
 function createBoard() {
 	return {
@@ -184,6 +236,8 @@ function createBoard() {
 		create: vi.fn<TaskService["create"]>(async () => queuedTask),
 		message: vi.fn<TaskService["message"]>(async () => "running"),
 		report: vi.fn<TaskService["report"]>(async () => ({ seq: 1, status: "completed" })),
+		search: vi.fn<TaskBoard["search"]>(async () => [{ id: "task-1" }]),
+		show: vi.fn<TaskBoard["show"]>(async () => ({ task: { id: "task-1" } })),
 	};
 }
 

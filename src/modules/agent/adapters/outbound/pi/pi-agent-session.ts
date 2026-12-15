@@ -38,6 +38,7 @@ import {
 } from "./pi-error-classification";
 import type { RequestFailureSignals } from "./pi-error-classification";
 import type { TranscriptWriter } from "./pi-transcript";
+import type { RestoredConversation } from "./pi-transcript-restore";
 
 const FAST_SERVICE_TIER = "priority";
 // openai-codex のリクエスト本文。知らない項目はそのまま送り返し、service_tier だけを足す。
@@ -102,6 +103,8 @@ export type PiAgentSessionInput = Readonly<{
 	requestTimeoutMs: number;
 	compaction: PiCompactionSettings;
 	transcript: TranscriptWriter;
+	// 記録から開き直す時の会話。なければ空の会話で開く。
+	restored: RestoredConversation | undefined;
 	logger: LoggerPort;
 	now(): Date;
 	onRunCompleted(): void;
@@ -170,7 +173,7 @@ export class PiAgentSession implements AgentSession {
 		});
 
 		this.#transcript.append({
-			type: "session_open",
+			type: input.restored === undefined ? "session_open" : "session_restore",
 			at: this.#phaseSince,
 			sessionId: this.id,
 			kind: input.spec.kind,
@@ -180,6 +183,17 @@ export class PiAgentSession implements AgentSession {
 		// 先頭の system には message_end が出ないため、開いた時点で書く。
 		for (const message of this.#agent.state.messages) {
 			this.#transcript.append({ type: "message", at: this.#phaseSince, message });
+		}
+		if (input.restored !== undefined) {
+			this.#agent.state.messages = [...this.#agent.state.messages, ...input.restored.messages];
+			const compaction = input.restored.compaction;
+			if (compaction !== undefined) {
+				this.#compaction = createCompactionState(
+					compaction.firstKeptMessage,
+					compaction.summary,
+					compaction.at,
+				);
+			}
 		}
 	}
 

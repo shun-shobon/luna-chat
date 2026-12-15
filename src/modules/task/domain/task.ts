@@ -32,6 +32,15 @@ export const taskReportKindSchema = z.enum([
 	"failure",
 ]);
 
+export const taskStatusSchema = z.enum([
+	"queued",
+	"running",
+	"waiting_input",
+	"completed",
+	"failed",
+	"cancelled",
+]);
+
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
 
 // 設定を変えても作成済みのタスクは同じモデルで再開するよう、作成時に選んだモデルを持たせる。
@@ -59,20 +68,25 @@ const taskMessageSchema = z.strictObject({
 });
 
 export const taskSchema = z.strictObject({
-	version: z.literal(2),
+	version: z.literal(3),
 	id: z.string().min(1),
 	title: z.string(),
 	instructions: z.string(),
 	worker: taskWorkerSchema,
+	// 作成した依頼元。公開範囲を決める。
 	origin: taskOriginSchema,
+	// 報告の届け先。最後に task_message を送った依頼元で、送られていなければ作成した依頼元。
+	replyTo: taskOriginSchema,
 	private: z.boolean(),
-	status: z.enum(["queued", "running", "waiting_input", "completed", "failed", "cancelled"]),
+	status: taskStatusSchema,
 	attempts: z.number().int().min(0),
 	createdAt: isoDateTime,
 	updatedAt: isoDateTime,
 	reports: z.array(taskReportSchema),
 	messages: z.array(taskMessageSchema),
 	outcome: z.string().nullable(),
+	// 最後に作業したセッション。続きの実行はこれを記録から開き直す。
+	sessionId: z.string().min(1).nullable(),
 });
 
 export type Task = Readonly<z.infer<typeof taskSchema>>;
@@ -101,10 +115,29 @@ export function workerModelOf(task: Task): WorkerModel {
 }
 
 export type TaskBoardStatus = Readonly<{
-	maxConcurrent: number;
 	running: number;
 	tasks: readonly Task[];
 }>;
+
+export type TaskSearch = Readonly<{
+	query: string | undefined;
+	statuses: readonly TaskStatus[] | undefined;
+	since: string | undefined;
+	until: string | undefined;
+	limit: number;
+}>;
+
+export function matchesSearch(task: Task, search: TaskSearch): boolean {
+	const created = Date.parse(task.createdAt);
+	if (search.since !== undefined && created < Date.parse(search.since)) return false;
+	if (search.until !== undefined && created > Date.parse(search.until)) return false;
+	if (search.statuses !== undefined && !search.statuses.includes(task.status)) return false;
+	if (search.query === undefined) return true;
+	const query = search.query.toLowerCase();
+	return [task.title, task.instructions, ...task.reports.map((report) => report.summary)].some(
+		(text) => text.toLowerCase().includes(query),
+	);
+}
 
 export type TaskViewer =
 	| Readonly<{ kind: "conversation"; sessionKey: string }>
@@ -146,6 +179,7 @@ export function summarizeTask(task: Task): JsonObject {
 		worker: task.worker.name,
 		status: task.status,
 		origin: describeOrigin(task.origin),
+		reply_to: describeOrigin(task.replyTo),
 		created_at: task.createdAt,
 		updated_at: task.updatedAt,
 		latest_report:

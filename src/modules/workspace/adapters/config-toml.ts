@@ -113,11 +113,6 @@ const WorkspaceConfigTomlSchema = z
 				),
 			})
 			.prefault({}),
-		tasks: z
-			.strictObject({
-				max_concurrent: positiveSafeInteger.default(DEFAULT_WORKSPACE_CONFIG.tasks.maxConcurrent),
-			})
-			.prefault({}),
 		voice: z
 			.strictObject({
 				stt_model_kind: z.enum(["nemo-ctc", "nemo-transducer", "transducer", "sense-voice"]),
@@ -250,9 +245,6 @@ function toWorkspaceConfig(config: WorkspaceConfigToml): WorkspaceConfig {
 			voice: toModelSetting(config.models.voice),
 			worker: toWorkerSetting(config.models.worker),
 		},
-		tasks: {
-			maxConcurrent: config.tasks.max_concurrent,
-		},
 		...(config.voice === undefined ? {} : { voice: toVoiceSetting(config.voice) }),
 	};
 }
@@ -288,9 +280,6 @@ function toWorkspaceConfigToml(config: WorkspaceConfig): WorkspaceConfigToml {
 			event: toModelSettingToml(config.models.event),
 			voice: toModelSettingToml(config.models.voice),
 			worker: toWorkerSettingToml(config.models.worker),
-		},
-		tasks: {
-			max_concurrent: config.tasks.maxConcurrent,
 		},
 		...(config.voice === undefined ? {} : { voice: toVoiceSettingToml(config.voice) }),
 	};

@@ -209,6 +209,10 @@ export async function startLunaApplication(
 			await requireTasks(tasks).message(...input),
 		report: async (...input: Parameters<TaskService["report"]>) =>
 			await requireTasks(tasks).report(...input),
+		search: (...input: Parameters<TaskService["search"]>) =>
+			Promise.resolve(requireTasks(tasks).search(...input)),
+		show: (...input: Parameters<TaskService["show"]>) =>
+			Promise.resolve(requireTasks(tasks).show(...input)),
 	};
 	const models = createAgentModels(workspace.lunaHomeDir);
 	const voice =
@@ -267,7 +271,7 @@ export async function startLunaApplication(
 		logger,
 		onUsage: (snapshot) => agent.setUsage(snapshot),
 	});
-	const openSession = createSessionFactory({
+	const sessions = createSessionFactory({
 		agent,
 		fastMode: (origin) =>
 			origin.kind === "conversation" && (voice?.isBound(origin.session.key) ?? false),
@@ -314,10 +318,10 @@ export async function startLunaApplication(
 			},
 			isPrivateSession: (session) => !isDiscordGuildSession(session),
 			logger,
-			maxConcurrent: workspace.config.tasks.maxConcurrent,
 			now: () => new Date(),
-			openSession,
+			openSession: sessions.open,
 			releaseTools,
+			restoreSession: sessions.restore,
 			store: new JsonFileTaskStore(workspace.tasksDir, (path, error) => {
 				logger.error("task.file_invalid", { error, path });
 			}),
@@ -351,7 +355,7 @@ export async function startLunaApplication(
 					}
 					voice?.onBatchSettled(eventIds);
 				},
-				openSession,
+				openSession: sessions.open,
 				releaseTools,
 				tasks: {
 					listFor: (session) =>
@@ -377,7 +381,7 @@ export async function startLunaApplication(
 		const executor = new EventExecutor({
 			logger,
 			now: () => new Date(),
-			openSession,
+			openSession: sessions.open,
 			releaseTools,
 			tasks: { listAll: () => taskService.listFor({ kind: "event" }) },
 		});

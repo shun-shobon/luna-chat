@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createRecordingLogger } from "../../../../observability/testing/recording-logger";
-import { pruneTranscripts, TranscriptWriter } from "./pi-transcript";
+import { findTranscriptFile, pruneTranscripts, TranscriptWriter } from "./pi-transcript";
 
 const DAY_MS = 86_400_000;
 const NOW = new Date("2026-11-14T12:00:00+09:00");
@@ -99,5 +99,27 @@ describe("TranscriptWriter", () => {
 			context: {},
 			details: expect.objectContaining({ sessionId: "session" }),
 		});
+	});
+});
+
+describe("findTranscriptFile", () => {
+	it("日付のディレクトリからセッションIDの記録を探し、日付でないディレクトリは見ない", async () => {
+		const root = await createRoot();
+		const found = await createFile(root, "2026-11-01", "abc.jsonl", NOW);
+		await createFile(root, "scratch", "def.jsonl", NOW);
+
+		await expect(findTranscriptFile(root, "abc")).resolves.toBe(found);
+		await expect(findTranscriptFile(root, "def")).resolves.toBeUndefined();
+		await expect(findTranscriptFile(path.join(root, "none"), "abc")).resolves.toBeUndefined();
+	});
+
+	it("同じIDの記録が複数あれば例外にする", async () => {
+		const root = await createRoot();
+		await createFile(root, "2026-11-01", "abc.jsonl", NOW);
+		await createFile(root, "2026-11-02", "abc.jsonl", NOW);
+
+		await expect(findTranscriptFile(root, "abc")).rejects.toThrow(
+			"Several transcripts exist for session abc",
+		);
 	});
 });

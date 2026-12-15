@@ -11,8 +11,11 @@ import type { FakeBackground } from "../../agent/testing/fake-background";
 import type { LunaEvent } from "../../event/domain/luna-event";
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import type { ToolOrigin } from "../../tool/domain/tool";
-import type { OpenAgentSession } from "../../tool/ports/agent-session-factory-port";
-import type { Task, TaskOrigin, TaskReportKind, WorkerChoice } from "../domain/task";
+import type {
+	OpenAgentSession,
+	RestoreAgentSession,
+} from "../../tool/ports/agent-session-factory-port";
+import type { Task, TaskOrigin, TaskReportKind, TaskSearch, WorkerChoice } from "../domain/task";
 import type { TaskDeliveryPort } from "../ports/task-delivery-port";
 import { TaskService } from "./task-service";
 
@@ -104,21 +107,21 @@ describe("TaskService", () => {
 		await vi.waitFor(() => expect(harness.latest(task.id).reports[0]?.deliveredAt).not.toBeNull());
 	});
 
-	it("同時実行数を超えるtaskは先行taskの終了まで待ち、ボードに実行枠の使用数を出す", async () => {
-		const harness = await createHarness({ maxConcurrent: 1 });
-		const first = await harness.service.create(channelOrigin, input("first"));
-		const second = await harness.service.create(channelOrigin, input("second"));
-		await harness.waitForRuns(1);
+	it("作成したtaskは先行taskを待たずに実行し、ボードに実行中の数を出す", async () => {
+		const harness = await createHarness();
+		const tasks = await Promise.all(
+			["first", "second", "third"].map(
+				async (title) => await harness.service.create(channelOrigin, input(title)),
+			),
+		);
+		await harness.waitForRuns(3);
 
-		expect(harness.service.snapshot()).toMatchObject({ maxConcurrent: 1, running: 1 });
-		expect(harness.latest(second.id).status).toBe("queued");
-		await harness.report(first.id, "result", "done");
+		expect(harness.service.snapshot()).toMatchObject({ running: 3 });
+		expect(harness.runs.map((run) => taskIdOf(run.messages))).toEqual(tasks.map((task) => task.id));
+		await harness.report(tasks[0]?.id ?? "", "result", "done");
 		harness.finishRun(0);
-		await harness.waitForRuns(2);
 
-		expect(harness.latest(first.id).status).toBe("completed");
-		expect(taskIdOf(harness.runs[1]?.messages)).toBe(second.id);
-		expect(harness.runs[1]?.sessionId).toBe("session-2");
+		await vi.waitFor(() => expect(harness.service.snapshot()).toMatchObject({ running: 2 }));
 	});
 
 	it("progressは配送せず、milestoneは配送して作業を続ける", async () => {
@@ -250,8 +253,8 @@ describe("TaskService", () => {
 		expect(harness.runs).toHaveLength(2);
 	});
 
-	it("questionで待機したセッションを閉じずに保持して実行枠を空け、返答を同じセッションのtask_messageとして渡す", async () => {
-		const harness = await createHarness({ maxConcurrent: 1 });
+	it("questionで待機したセッションを閉じずに保持し、返答を同じセッションのtask_messageとして渡す", async () => {
+		const harness = await createHarness();
 		const task = await harness.service.create(channelOrigin, input("ask"));
 		await harness.waitForRuns(1);
 		await expect(harness.report(task.id, "question", "どちらにする？")).resolves.toEqual({
@@ -283,7 +286,7 @@ describe("TaskService", () => {
 		expect(harness.openSession).toHaveBeenCalledTimes(2);
 	});
 
-	it("実行中のmessageをsteerで渡し、配送済みとして記録する", async () => {
+	it("実行中のmessageをsteerで渡し、実行が最後まで終わってから配送済みとして記録する", async () => {
 		const harness = await createHarness();
 		const task = await harness.service.create(channelOrigin, input("steer"));
 		await harness.waitForRuns(1);
@@ -298,7 +301,38 @@ describe("TaskService", () => {
 			task_id: task.id,
 			messages: [{ text: "方針変更" }],
 		});
-		expect(harness.latest(task.id).messages[0]?.deliveredAt).not.toBeNull();
+		expect(harness.latest(task.id).messages[0]?.deliveredAt).toBeNull();
+		await harness.service.message(channelOrigin, task.id, "さらに変更");
+		expect(messagesOf(harness.sessions[0]?.steer.mock.calls[1]?.[0])).toMatchObject([
+			{ text: "さらに変更" },
+		]);
+		await harness.report(task.id, "result", "反映した");
+		harness.finishRun(0);
+
+		await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+		expect(harness.runs).toHaveLength(1);
+		expect(harness.latest(task.id).messages.map((message) => message.deliveredAt)).toEqual([
+			"2026-10-19T00:00:00.000Z",
+			"2026-10-19T00:00:00.000Z",
+		]);
+	});
+
+	it("steerで渡したmessageは、モデルが読む前に止めた実行のものを次の実行で渡し直す", async () => {
+		const harness = await createHarness();
+		const task = await harness.service.create(channelOrigin, input("steer"));
+		await harness.waitForRuns(1);
+		await harness.service.message(channelOrigin, task.id, "方針変更");
+
+		harness.service.stopIntake();
+		await harness.service.drain();
+		const saved = harness.latest(task.id);
+		expect(saved.messages[0]?.deliveredAt).toBeNull();
+		const restarted = await createHarness({ tasks: [saved] });
+		await restarted.waitForRuns(1);
+
+		expect(restarted.runs[0]?.sessionId).toBe("session-1");
+		expect(restarted.runs[0]?.messages[0]?.kind).toBe("task_message");
+		expect(messagesOf(restarted.runs[0]?.messages[0])).toMatchObject([{ text: "方針変更" }]);
 	});
 
 	it("実行の終わり際に届いて渡せなかったmessageは、同じセッションの次の実行で渡す", async () => {
@@ -344,8 +378,8 @@ describe("TaskService", () => {
 		await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
 	});
 
-	it("セッションを開けなければtaskを失敗させ、次のtaskへ実行枠を渡す", async () => {
-		const harness = await createHarness({ maxConcurrent: 1 });
+	it("セッションを開けなければtaskを失敗させ、ほかのtaskの実行は続ける", async () => {
+		const harness = await createHarness();
 		harness.openSession.mockRejectedValueOnce(new Error("model unavailable"));
 		const broken = await harness.service.create(channelOrigin, input("broken"));
 		const next = await harness.service.create(channelOrigin, input("next"));
@@ -366,7 +400,7 @@ describe("TaskService", () => {
 	});
 
 	it("実行中taskの取消でツールを解放して実行を中断し、以後の実行をせずにセッションを閉じる", async () => {
-		const harness = await createHarness({ maxConcurrent: 1 });
+		const harness = await createHarness();
 		const task = await harness.service.create(channelOrigin, input("cancel"));
 		const next = await harness.service.create(channelOrigin, input("next"));
 		await harness.waitForRuns(1);
@@ -380,7 +414,7 @@ describe("TaskService", () => {
 		expect(taskIdOf(harness.runs[1]?.messages)).toBe(next.id);
 		expect(harness.latest(task.id)).toMatchObject({ status: "cancelled", outcome: "不要" });
 		expect(harness.delivered).toEqual([]);
-		await expect(harness.service.message(channelOrigin, task.id, "やっぱり")).rejects.toThrow(
+		await expect(harness.service.cancel(channelOrigin, task.id, null)).rejects.toThrow(
 			"already cancelled",
 		);
 	});
@@ -536,22 +570,23 @@ describe("TaskService", () => {
 		expect(harness.latest(task.id).reports.map((item) => item.deliveredAt)).toEqual([null, null]);
 	});
 
-	it("停止後の報告は配送せず、次回起動時の再配送に残す", async () => {
+	it("停止で止めた実行からの報告は受け付けない", async () => {
 		const harness = await createHarness();
 		const task = await harness.service.create(channelOrigin, input("late report"));
 		await harness.waitForRuns(1);
 
 		harness.service.stopIntake();
-		await expect(harness.report(task.id, "milestone", "late")).resolves.toMatchObject({ seq: 1 });
+		await expect(harness.report(task.id, "result", "late")).rejects.toThrow(
+			"is not running in this session",
+		);
 
 		expect(harness.delivered).toEqual([]);
-		expect(harness.latest(task.id).reports[0]?.deliveredAt).toBeNull();
+		expect(harness.latest(task.id)).toMatchObject({ status: "queued", reports: [] });
 	});
 
 	it("DM起点のtaskは他の会話から見えず操作できないが、eventからは見える", async () => {
 		const harness = await createHarness({
 			isPrivateSession: (session) => session.key.startsWith("discord:dm:"),
-			maxConcurrent: 0,
 		});
 		const privateTask = await harness.service.create(dmOrigin, input("private"));
 		const shared = await harness.service.create(channelOrigin, input("shared"));
@@ -600,15 +635,347 @@ describe("TaskService", () => {
 		expect(harness.service.snapshot().tasks.map((task) => task.id)).toEqual(["recent"]);
 	});
 
+	describe("続きの依頼と再開", () => {
+		it("完了したtaskへのmessageで前回のセッションを記録から開き直し、task_messageで続けて送った側へ報告する", async () => {
+			const harness = await createHarness();
+			const task = await harness.service.create(channelOrigin, input("散歩"));
+			await harness.waitForRuns(1);
+			await harness.report(task.id, "result", "前半");
+			harness.finishRun(0);
+			await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+
+			// 前回のセッションを閉じ終えていれば、その場で実行を始める。
+			await expect(harness.service.message(dmOrigin, task.id, "続きを歩いて")).resolves.toBe(
+				"running",
+			);
+			await harness.waitForRuns(2);
+
+			expect(harness.restoreSession).toHaveBeenCalledWith(
+				{ kind: "task", taskId: task.id },
+				"session-1",
+				STANDARD_WORKER.model,
+			);
+			expect(harness.runs[1]?.sessionId).toBe("session-1");
+			expect(harness.runs[1]?.messages).toEqual([
+				{
+					kind: "task_message",
+					text: JSON.stringify({
+						task_id: task.id,
+						messages: [
+							{ id: "id-3", text: "続きを歩いて", received_at: "2026-10-19T00:00:00.000Z" },
+						],
+					}),
+				},
+			]);
+			expect(harness.latest(task.id)).toMatchObject({
+				status: "running",
+				attempts: 1,
+				outcome: null,
+				origin: channelOrigin,
+				replyTo: dmOrigin,
+				sessionId: "session-1",
+			});
+			await harness.report(task.id, "result", "後半");
+			harness.finishRun(1);
+
+			await vi.waitFor(() => expect(harness.delivered).toHaveLength(2));
+			expect(harness.delivered.map(({ origin }) => origin)).toEqual([channelOrigin, dmOrigin]);
+			expect(harness.delivered[1]?.event.data).toMatchObject({
+				task: { reply_to: dmOrigin.session.key, status: "completed" },
+				report: { kind: "result", summary: "後半" },
+			});
+		});
+
+		it("取消したtaskもmessageで再開し、前回のセッションを閉じ終えるまで次の実行を始めない", async () => {
+			const harness = await createHarness();
+			const closing = createDeferred<undefined>();
+			const task = await harness.service.create(channelOrigin, input("髪色"));
+			await harness.waitForRuns(1);
+			harness.sessions[0]?.close.mockImplementationOnce(async () => await closing.promise);
+
+			await harness.service.cancel(channelOrigin, task.id, "一旦ストップ");
+			await expect(harness.service.message(channelOrigin, task.id, "続けて")).resolves.toBe(
+				"queued",
+			);
+			await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+			expect(harness.restoreSession).not.toHaveBeenCalled();
+			closing.resolve(undefined);
+			await harness.waitForRuns(2);
+
+			expect(harness.restoreSession).toHaveBeenCalledOnce();
+			expect(harness.runs[1]?.messages[0]?.kind).toBe("task_message");
+		});
+
+		it("起動時に実行中だったtaskは前回のセッションを開き直し、未配送のmessageがなければtask_resumeを渡す", async () => {
+			const harness = await createHarness({
+				tasks: [storedTask({ id: "stored", status: "running", attempts: 1, sessionId: "old" })],
+			});
+			await harness.waitForRuns(1);
+
+			expect(harness.openSession).not.toHaveBeenCalled();
+			expect(harness.runs[0]).toEqual({
+				sessionId: "old",
+				messages: [{ kind: "task_resume", text: JSON.stringify({ task_id: "stored" }) }],
+			});
+			expect(harness.latest("stored")).toMatchObject({ status: "running", attempts: 2 });
+		});
+
+		const missing: RestoreAgentSession = async () => undefined;
+		const unreadable: RestoreAgentSession = async () => {
+			throw new Error("Invalid transcript message");
+		};
+		it.each([
+			["記録がない", missing, { reason: "transcript_missing" }],
+			["記録が読めない", unreadable, { error: expect.any(Error) }],
+		] as const)(
+			"%s時は警告を記録し、新しいセッションでtask_assignmentから始める",
+			async (_label, restore, details) => {
+				const harness = await createHarness({
+					restore,
+					tasks: [storedTask({ id: "stored", status: "running", attempts: 1, sessionId: "old" })],
+				});
+
+				await harness.waitForRuns(1);
+
+				expect(harness.runs[0]?.sessionId).toBe("session-1");
+				expect(harness.runs[0]?.messages[0]?.kind).toBe("task_assignment");
+				expect(harness.latest("stored").sessionId).toBe("session-1");
+				expect(harness.logs).toContainEqual({
+					level: "warn",
+					event: "task.session_restore_failed",
+					context: { taskId: "stored" },
+					details: { sessionId: "old", ...details },
+				});
+			},
+		);
+
+		it("質問待ちのtaskを取り消してすぐ続きを頼んでも、保持していたセッションを閉じ終えてから開き直す", async () => {
+			const harness = await createHarness();
+			const closing = createDeferred<undefined>();
+			const task = await harness.service.create(channelOrigin, input("質問"));
+			await harness.waitForRuns(1);
+			await harness.report(task.id, "question", "どっち？");
+			harness.finishRun(0);
+			await vi.waitFor(() => expect(harness.service.snapshot().running).toBe(0));
+			harness.sessions[0]?.close.mockImplementationOnce(async () => await closing.promise);
+
+			await harness.service.cancel(channelOrigin, task.id, null);
+			await expect(harness.service.message(channelOrigin, task.id, "やっぱりA")).resolves.toBe(
+				"queued",
+			);
+			expect(harness.restoreSession).not.toHaveBeenCalled();
+			closing.resolve(undefined);
+			await harness.waitForRuns(2);
+
+			expect(harness.restoreSession).toHaveBeenCalledWith(
+				{ kind: "task", taskId: task.id },
+				"session-1",
+				STANDARD_WORKER.model,
+			);
+		});
+
+		it("記録の開き直し中に届いたmessageは、開き直した後の最初の入力で渡す", async () => {
+			const restoring = createDeferred<undefined>();
+			const harness = await createHarness({
+				tasks: [storedTask({ id: "stored", status: "running", attempts: 1, sessionId: "old" })],
+				restore: async (origin, sessionId) => {
+					await restoring.promise;
+					return harness.createSession(origin, sessionId);
+				},
+			});
+			await vi.waitFor(() => expect(harness.restoreSession).toHaveBeenCalledOnce());
+			await harness.service.message(channelOrigin, "stored", "ついでにこれも");
+			restoring.resolve(undefined);
+			await harness.waitForRuns(1);
+
+			expect(harness.runs[0]?.messages[0]?.kind).toBe("task_message");
+			expect(messagesOf(harness.runs[0]?.messages[0])).toMatchObject([{ text: "ついでにこれも" }]);
+		});
+
+		it("終了報告の後に届いて渡せなかったmessageは、同じセッションで続けて渡す", async () => {
+			const harness = await createHarness();
+			const task = await harness.service.create(channelOrigin, input("終わり際"));
+			await harness.waitForRuns(1);
+			await harness.report(task.id, "result", "終えた");
+			await harness.service.message(channelOrigin, task.id, "もう一つ");
+			harness.finishRun(0);
+
+			await harness.waitForRuns(2);
+			expect(harness.runs[1]?.sessionId).toBe("session-1");
+			expect(harness.restoreSession).not.toHaveBeenCalled();
+			expect(harness.runs[1]?.messages[0]?.kind).toBe("task_message");
+			expect(harness.latest(task.id)).toMatchObject({ status: "running" });
+		});
+
+		it("開き直しの間に止めたtaskは、入力を作らずセッションIDも保存しない", async () => {
+			const restoring = createDeferred<undefined>();
+			const harness = await createHarness({
+				restore: async (origin, sessionId) => {
+					await restoring.promise;
+					return harness.createSession(origin, sessionId);
+				},
+			});
+			const task = await harness.service.create(channelOrigin, input("止める"));
+			await harness.waitForRuns(1);
+			await harness.report(task.id, "result", "前半");
+			harness.finishRun(0);
+			await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+			await harness.service.message(channelOrigin, task.id, "続き");
+			await vi.waitFor(() => expect(harness.restoreSession).toHaveBeenCalledOnce());
+
+			await harness.service.cancel(channelOrigin, task.id, null);
+			restoring.resolve(undefined);
+			await vi.waitFor(() => expect(harness.sessions[1]?.close).toHaveBeenCalledOnce());
+
+			expect(harness.runs).toHaveLength(1);
+			expect(harness.latest(task.id).messages.at(-1)?.deliveredAt).toBeNull();
+		});
+
+		it("再開したtaskはattemptsを0から数え直す", async () => {
+			const harness = await createHarness({
+				tasks: [storedTask({ id: "failed", status: "failed", attempts: 5, sessionId: "old" })],
+			});
+
+			await harness.service.message(channelOrigin, "failed", "もう一度");
+			await harness.waitForRuns(1);
+
+			expect(harness.latest("failed")).toMatchObject({ status: "running", attempts: 1 });
+		});
+
+		it("止めた実行のセッションからの報告を拒否する", async () => {
+			const harness = await createHarness();
+			const task = await harness.service.create(channelOrigin, input("報告"));
+			await harness.waitForRuns(1);
+			await harness.service.cancel(channelOrigin, task.id, null);
+			await harness.service.message(channelOrigin, task.id, "続けて");
+			await harness.waitForRuns(2);
+
+			await expect(
+				harness.service.report(
+					{ origin: { kind: "task", taskId: task.id }, ownerId: "owner-1" },
+					{ kind: "result", summary: "古い結果", artifacts: [] },
+				),
+			).rejects.toThrow("is not running in this session");
+			await expect(harness.report(task.id, "progress", "新しい実行")).resolves.toEqual({
+				seq: 1,
+				status: "running",
+			});
+		});
+
+		it("見えないtaskへのmessageと、終了したtaskの取消を拒否する", async () => {
+			const harness = await createHarness({
+				isPrivateSession: (session) => session.key === dmOrigin.session.key,
+				tasks: [storedTask({ id: "done", status: "completed" })],
+			});
+			const secret = await harness.service.create(dmOrigin, input("秘密"));
+
+			await expect(harness.service.message(channelOrigin, secret.id, "見せて")).rejects.toThrow(
+				"is not available here",
+			);
+			await expect(harness.service.cancel(channelOrigin, "done", null)).rejects.toThrow(
+				"already completed",
+			);
+		});
+	});
+
+	describe("検索と閲覧", () => {
+		const longAgo = "2026-09-01T00:00:00.000Z";
+		const stored = [
+			storedTask({
+				id: "walk-1",
+				title: "ストリートビュー散歩",
+				status: "completed",
+				createdAt: "2026-09-01T00:00:00.000Z",
+				updatedAt: longAgo,
+			}),
+			storedTask({
+				id: "walk-2",
+				title: "続き",
+				status: "cancelled",
+				createdAt: "2026-10-10T00:00:00.000Z",
+				updatedAt: "2026-10-10T00:00:00.000Z",
+				reports: [report(1, "milestone", "品川の散歩を続けた", longAgo)],
+				messages: [{ id: "m-1", text: "続けて", receivedAt: longAgo, deliveredAt: longAgo }],
+			}),
+			storedTask({
+				id: "secret",
+				title: "散歩の秘密",
+				status: "completed",
+				origin: dmOrigin,
+				replyTo: dmOrigin,
+				private: true,
+				updatedAt: longAgo,
+			}),
+			storedTask({ id: "other", title: "新聞", status: "failed", updatedAt: longAgo }),
+		];
+		const all: TaskSearch = {
+			query: undefined,
+			statuses: undefined,
+			since: undefined,
+			until: undefined,
+			limit: 20,
+		};
+
+		it("終了から24時間を過ぎたtaskも、見えるものだけを更新の新しい順に探す", async () => {
+			const harness = await createHarness({ tasks: stored });
+			const ids = (origin: ToolOrigin, search: Partial<TaskSearch>) =>
+				harness.service.search(origin, { ...all, ...search }).map((task) => task["id"]);
+
+			expect(ids(channelOrigin, {})).toEqual(["walk-2", "walk-1", "other"]);
+			expect(ids(channelOrigin, { query: "散歩" })).toEqual(["walk-2", "walk-1"]);
+			expect(ids(dmOrigin, { query: "散歩" })).toEqual(["walk-2", "walk-1", "secret"]);
+			expect(ids(heartbeatOrigin, { query: "ストリート" })).toEqual(["walk-1"]);
+			expect(ids(channelOrigin, { statuses: ["cancelled", "failed"] })).toEqual([
+				"walk-2",
+				"other",
+			]);
+			expect(
+				ids(channelOrigin, {
+					since: "2026-09-01T00:00:00.000Z",
+					until: "2026-10-01T00:00:00.000Z",
+				}),
+			).toEqual(["walk-1"]);
+			expect(ids(channelOrigin, { limit: 1 })).toEqual(["walk-2"]);
+		});
+
+		it("見えるtaskの指示・報告・メッセージをすべて返し、見えないtaskは拒否する", async () => {
+			const harness = await createHarness({ tasks: stored });
+
+			expect(harness.service.show(channelOrigin, "walk-2")).toEqual({
+				task: expect.objectContaining({ id: "walk-2", status: "cancelled" }),
+				instructions: "stored",
+				reports: [
+					{
+						seq: 1,
+						kind: "milestone",
+						summary: "品川の散歩を続けた",
+						artifacts: [],
+						reported_at: "2026-10-18T21:00:00.000Z",
+					},
+				],
+				messages: [{ id: "m-1", text: "続けて", received_at: longAgo }],
+			});
+			expect(() => harness.service.show(channelOrigin, "secret")).toThrow("is not available here");
+			expect(() => harness.service.show({ kind: "task", taskId: "walk-1" }, "walk-2")).toThrow(
+				"cannot see other tasks",
+			);
+		});
+	});
+
 	it("worker以外からの報告、実行していないtaskへの報告、workerからのtask作成を拒否する", async () => {
 		const harness = await createHarness({
 			tasks: [storedTask({ id: "done", status: "completed" })],
 		});
 
 		await expect(
-			harness.service.report(channelOrigin, { kind: "result", summary: "x", artifacts: [] }),
+			harness.service.report(
+				{ origin: channelOrigin, ownerId: "owner-1" },
+				{ kind: "result", summary: "x", artifacts: [] },
+			),
 		).rejects.toThrow("Only a task worker can report");
-		await expect(harness.report("done", "result", "again")).rejects.toThrow("is not running");
+		await expect(harness.report("done", "result", "again")).rejects.toThrow(
+			"is not running in this session",
+		);
 		await expect(
 			harness.service.create({ kind: "task", taskId: "done" }, input("nested")),
 		).rejects.toThrow("cannot create a task");
@@ -651,7 +1018,7 @@ async function createHarness(
 		isPrivateSession?: (
 			session: Extract<TaskOrigin, { kind: "conversation" }>["session"],
 		) => boolean;
-		maxConcurrent?: number;
+		restore?: RestoreAgentSession;
 		tasks?: Task[];
 	} = {},
 ) {
@@ -660,11 +1027,16 @@ async function createHarness(
 	const settlers: Array<{ resolve(result: AgentRunResult): void; reject(error: unknown): void }> =
 		[];
 	const sessions: FakeSession[] = [];
+	// 報告は今の実行のセッションからだけ受け付けるため、タスクごとに最後に開いたセッションの ownerId を覚える。
+	const owners = new Map<string, string>();
 	let idCount = 0;
 
-	function createSession(_origin: ToolOrigin): { ownerId: string; session: FakeSession } {
+	function createSession(
+		origin: ToolOrigin,
+		sessionId?: string,
+	): { ownerId: string; session: FakeSession } {
 		const index = sessions.length + 1;
-		const id = `session-${String(index)}`;
+		const id = sessionId ?? `session-${String(index)}`;
 		const background = createFakeBackground();
 		const session: FakeSession = {
 			id,
@@ -692,10 +1064,15 @@ async function createHarness(
 			status: vi.fn<AgentSession["status"]>(),
 		};
 		sessions.push(session);
-		return { ownerId: `owner-${String(index)}`, session };
+		const ownerId = `owner-${String(index)}`;
+		if (origin.kind === "task") owners.set(origin.taskId, ownerId);
+		return { ownerId, session };
 	}
 
 	const openSession = vi.fn<OpenAgentSession>(async (origin) => createSession(origin));
+	const restoreSession = vi.fn<RestoreAgentSession>(
+		options.restore ?? (async (origin, sessionId) => createSession(origin, sessionId)),
+	);
 	const releaseTools = vi.fn(async (ownerId: string) => {
 		calls.push(`release:${ownerId}`);
 	});
@@ -716,10 +1093,10 @@ async function createHarness(
 		},
 		isPrivateSession: options.isPrivateSession ?? (() => false),
 		logger,
-		maxConcurrent: options.maxConcurrent ?? 2,
 		now: () => new Date("2026-10-19T00:00:00.000Z"),
 		openSession,
 		releaseTools,
+		restoreSession,
 		store: { loadAll: async () => options.tasks ?? [], save },
 	});
 	await service.start();
@@ -752,7 +1129,12 @@ async function createHarness(
 			kind: TaskReportKind,
 			summary: string,
 			artifacts: string[] = [],
-		) => await service.report({ kind: "task", taskId }, { kind, summary, artifacts }),
+		) =>
+			await service.report(
+				{ origin: { kind: "task", taskId }, ownerId: owners.get(taskId) ?? "none" },
+				{ kind, summary, artifacts },
+			),
+		restoreSession,
 		runs,
 		save,
 		service,
@@ -768,6 +1150,13 @@ function taskIdOf(messages: readonly AgentInputMessage[] | undefined): unknown {
 	if (text === undefined) return undefined;
 	const value: unknown = JSON.parse(text);
 	return typeof value === "object" && value != null && "id" in value ? value.id : undefined;
+}
+
+function messagesOf(message: AgentInputMessage | undefined): unknown {
+	const value: unknown = JSON.parse(message?.text ?? "");
+	return typeof value === "object" && value != null && "messages" in value
+		? value.messages
+		: undefined;
 }
 
 function input(
@@ -795,11 +1184,12 @@ function report(
 
 function storedTask(overrides: Partial<Task> & Pick<Task, "id">): Task {
 	return {
-		version: 2,
+		version: 3,
 		title: overrides.id,
 		instructions: "stored",
 		worker: { name: STANDARD_WORKER.name, ...STANDARD_WORKER.model },
 		origin: channelOrigin,
+		replyTo: channelOrigin,
 		private: false,
 		status: "queued",
 		attempts: 0,
@@ -808,6 +1198,7 @@ function storedTask(overrides: Partial<Task> & Pick<Task, "id">): Task {
 		reports: [],
 		messages: [],
 		outcome: null,
+		sessionId: null,
 		...overrides,
 	};
 }
