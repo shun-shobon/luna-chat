@@ -1,43 +1,31 @@
-import { describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ChokidarFileWatcher } from "./chokidar-file-watcher";
 
-const fake = vi.hoisted(() => {
-	const listeners = new Map<string, Set<(value?: unknown) => void>>();
-	const watcher = {
-		close: vi.fn(async () => {
-			listeners.clear();
-		}),
-		on: vi.fn((event: string, listener: (value?: unknown) => void) => {
-			const eventListeners = listeners.get(event) ?? new Set();
-			eventListeners.add(listener);
-			listeners.set(event, eventListeners);
-			return watcher;
-		}),
-		once: vi.fn((event: string, listener: (value?: unknown) => void) => {
-			const onceListener = (value?: unknown) => {
-				listeners.get(event)?.delete(onceListener);
-				listener(value);
-			};
-			const eventListeners = listeners.get(event) ?? new Set();
-			eventListeners.add(onceListener);
-			listeners.set(event, eventListeners);
-			return watcher;
-		}),
-	};
-	return { watcher };
-});
+const directories: string[] = [];
 
-vi.mock("chokidar", () => ({ watch: vi.fn(() => fake.watcher) }));
+afterEach(async () => {
+	await Promise.all(directories.splice(0).map(async (path) => await rm(path, { recursive: true })));
+});
 
 describe("ChokidarFileWatcher", () => {
 	it("ready待機中のcloseでstartを失敗させる", async () => {
-		const watcher = new ChokidarFileWatcher("/tmp/cron.toml");
-		const starting = watcher.start({ onChange: vi.fn(), onError: vi.fn() });
+		const directory = await mkdtemp(join(tmpdir(), "luna-schedule-watcher-"));
+		directories.push(directory);
+		const schedulePath = join(directory, "cron.toml");
+		await writeFile(schedulePath, "");
+		const onChange = vi.fn();
+		const watcher = new ChokidarFileWatcher(schedulePath);
+		const starting = watcher.start({ onChange, onError: vi.fn() });
 
-		await watcher.close();
+		const closing = watcher.close();
 
 		await expect(starting).rejects.toThrow("closed before becoming ready");
-		expect(fake.watcher.close).toHaveBeenCalledOnce();
+		await closing;
+		expect(onChange).not.toHaveBeenCalled();
 	});
 });

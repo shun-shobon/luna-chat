@@ -6,11 +6,14 @@ export default shun_shobon(
 		overrides: [
 			{
 				// tsconfig の対象外で型情報がなく、すべての値が error 型として扱われるため
-				files: ["scripts/**/*.mjs"],
+				files: ["scripts/**/*.mjs", "src/**/fake-*.{cjs,mjs}"],
 				rules: {
+					"typescript/no-unsafe-argument": "off",
 					"typescript/no-unsafe-assignment": "off",
 					"typescript/no-unsafe-call": "off",
 					"typescript/no-unsafe-member-access": "off",
+					"typescript/no-unsafe-return": "off",
+					"typescript/strict-boolean-expressions": "off",
 				},
 			},
 			{

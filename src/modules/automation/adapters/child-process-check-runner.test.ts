@@ -74,10 +74,11 @@ describe("ChildProcessCheckRunner", () => {
 	});
 
 	it("SIGTERMを無視するcheckは猶予後にプロセスグループごとSIGKILLする", async () => {
+		// SIGTERM が trap より先に届くと sh がそのまま終わる。負荷が高くても trap を済ませられるだけ待つ。
 		const runner = createRunner({
 			cwd: await createTemporaryDirectory(),
 			killGraceMs: 100,
-			timeoutMs: 100,
+			timeoutMs: 1_000,
 		});
 
 		await expect(runner.run("trap '' TERM; sleep 10; sleep 10")).resolves.toMatchObject({
