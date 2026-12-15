@@ -48,7 +48,6 @@ type TaskServiceDependencies = Readonly<{
 	delivery: TaskDeliveryPort;
 	isPrivateSession: (session: TaskSession) => boolean;
 	logger: LoggerPort;
-	maxConcurrent: number;
 	now: () => Date;
 	openSession: OpenAgentSession;
 	releaseTools: (ownerId: string) => Promise<void>;
@@ -265,7 +264,6 @@ export class TaskService {
 
 	snapshot(): TaskBoardStatus {
 		return {
-			maxConcurrent: this.dependencies.maxConcurrent,
 			running: this.#runs.size,
 			tasks: this.#recentTasks().slice(0, BOARD_LIMIT),
 		};
@@ -290,7 +288,6 @@ export class TaskService {
 			)
 			.toSorted((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
 		for (const task of queued) {
-			if (this.#runs.size >= this.dependencies.maxConcurrent) return;
 			const run: ActiveRun = {
 				nudged: false,
 				opened: this.#parked.get(task.id),

@@ -49,7 +49,6 @@ vi.mock("../modules/workspace/adapters/initialize-workspace", () => {
 						choices: { standard: { ...model, description: "General background work." } },
 					},
 				},
-				tasks: { maxConcurrent: 2 },
 			},
 			configPath: "/tmp/luna-test/config.toml",
 			cronPath: "/tmp/luna-test/workspace/cron.toml",

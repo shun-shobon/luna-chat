@@ -318,7 +318,6 @@ export async function startLunaApplication(
 			},
 			isPrivateSession: (session) => !isDiscordGuildSession(session),
 			logger,
-			maxConcurrent: workspace.config.tasks.maxConcurrent,
 			now: () => new Date(),
 			openSession: sessions.open,
 			releaseTools,

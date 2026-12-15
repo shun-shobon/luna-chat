@@ -402,7 +402,7 @@ details > summary::-webkit-details-marker { display: none; }
 		replace("kpis", [
 			kpi("会話セッション", String(s.conversations.length), "応答中 " + activeConversations),
 			kpi("イベント実行中", String(s.events.length), s.events.length > 0 ? truncate(s.events.map(eventLabel).join("・"), 40) : "なし"),
-			kpi("タスク実行枠", s.tasks.running + " / " + s.tasks.maxConcurrent, "未完了 " + openTasks + "件"),
+			kpi("実行中のタスク", s.tasks.running + "件", "未完了 " + openTasks + "件"),
 			kpi("次のハートビート", heartbeat.nextFireAt ? until(heartbeat.nextFireAt) : (heartbeat.enabled ? "実行中" : "無効"), heartbeat.nextFireAt ? clock(heartbeat.nextFireAt) : ""),
 			kpi("エラー（1時間）", String(errors), ""),
 			usageKpi(s.agent.usage)
@@ -461,7 +461,7 @@ details > summary::-webkit-details-marker { display: none; }
 			var rank = function (t) { return TASK_STATUS[t.status] ? TASK_STATUS[t.status][2] : 9; };
 			return rank(a) - rank(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
 		});
-		document.getElementById("tasks-count").textContent = "実行枠 " + s.tasks.running + " / " + s.tasks.maxConcurrent + " · 直近" + tasks.length + "件";
+		document.getElementById("tasks-count").textContent = "実行中 " + s.tasks.running + "件 · 直近" + tasks.length + "件";
 		replace("tasks", tasks.length === 0 ? empty("直近24時間のタスクはありません") : tasks.map(renderTask));
 	}
 	function renderTask(t) {

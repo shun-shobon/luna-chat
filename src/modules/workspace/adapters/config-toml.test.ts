@@ -255,7 +255,7 @@ tts_voice = "luna"
 		],
 		["negative history limit", "[discord]\ninitial_history_limit = -1"],
 		["zero duration", "[discord]\ndebounce_ms = 0"],
-		["zero task concurrency", "[tasks]\nmax_concurrent = 0"],
+		["removed task concurrency", "[tasks]\nmax_concurrent = 2"],
 		["unsafe integer", "[agent]\ntranscript_retention_ms = 9007199254740992"],
 		["timer duration above Node.js limit", "[discord]\nsession_idle_ms = 2147483648"],
 		["request timeout above Node.js limit", "[agent]\nrequest_timeout_ms = 2147483648"],

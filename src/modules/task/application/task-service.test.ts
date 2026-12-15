@@ -107,21 +107,21 @@ describe("TaskService", () => {
 		await vi.waitFor(() => expect(harness.latest(task.id).reports[0]?.deliveredAt).not.toBeNull());
 	});
 
-	it("同時実行数を超えるtaskは先行taskの終了まで待ち、ボードに実行枠の使用数を出す", async () => {
-		const harness = await createHarness({ maxConcurrent: 1 });
-		const first = await harness.service.create(channelOrigin, input("first"));
-		const second = await harness.service.create(channelOrigin, input("second"));
-		await harness.waitForRuns(1);
+	it("作成したtaskは先行taskを待たずに実行し、ボードに実行中の数を出す", async () => {
+		const harness = await createHarness();
+		const tasks = await Promise.all(
+			["first", "second", "third"].map(
+				async (title) => await harness.service.create(channelOrigin, input(title)),
+			),
+		);
+		await harness.waitForRuns(3);
 
-		expect(harness.service.snapshot()).toMatchObject({ maxConcurrent: 1, running: 1 });
-		expect(harness.latest(second.id).status).toBe("queued");
-		await harness.report(first.id, "result", "done");
+		expect(harness.service.snapshot()).toMatchObject({ running: 3 });
+		expect(harness.runs.map((run) => taskIdOf(run.messages))).toEqual(tasks.map((task) => task.id));
+		await harness.report(tasks[0]?.id ?? "", "result", "done");
 		harness.finishRun(0);
-		await harness.waitForRuns(2);
 
-		expect(harness.latest(first.id).status).toBe("completed");
-		expect(taskIdOf(harness.runs[1]?.messages)).toBe(second.id);
-		expect(harness.runs[1]?.sessionId).toBe("session-2");
+		await vi.waitFor(() => expect(harness.service.snapshot()).toMatchObject({ running: 2 }));
 	});
 
 	it("progressは配送せず、milestoneは配送して作業を続ける", async () => {
@@ -253,8 +253,8 @@ describe("TaskService", () => {
 		expect(harness.runs).toHaveLength(2);
 	});
 
-	it("questionで待機したセッションを閉じずに保持して実行枠を空け、返答を同じセッションのtask_messageとして渡す", async () => {
-		const harness = await createHarness({ maxConcurrent: 1 });
+	it("questionで待機したセッションを閉じずに保持し、返答を同じセッションのtask_messageとして渡す", async () => {
+		const harness = await createHarness();
 		const task = await harness.service.create(channelOrigin, input("ask"));
 		await harness.waitForRuns(1);
 		await expect(harness.report(task.id, "question", "どちらにする？")).resolves.toEqual({
@@ -378,8 +378,8 @@ describe("TaskService", () => {
 		await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
 	});
 
-	it("セッションを開けなければtaskを失敗させ、次のtaskへ実行枠を渡す", async () => {
-		const harness = await createHarness({ maxConcurrent: 1 });
+	it("セッションを開けなければtaskを失敗させ、ほかのtaskの実行は続ける", async () => {
+		const harness = await createHarness();
 		harness.openSession.mockRejectedValueOnce(new Error("model unavailable"));
 		const broken = await harness.service.create(channelOrigin, input("broken"));
 		const next = await harness.service.create(channelOrigin, input("next"));
@@ -400,7 +400,7 @@ describe("TaskService", () => {
 	});
 
 	it("実行中taskの取消でツールを解放して実行を中断し、以後の実行をせずにセッションを閉じる", async () => {
-		const harness = await createHarness({ maxConcurrent: 1 });
+		const harness = await createHarness();
 		const task = await harness.service.create(channelOrigin, input("cancel"));
 		const next = await harness.service.create(channelOrigin, input("next"));
 		await harness.waitForRuns(1);
@@ -587,7 +587,6 @@ describe("TaskService", () => {
 	it("DM起点のtaskは他の会話から見えず操作できないが、eventからは見える", async () => {
 		const harness = await createHarness({
 			isPrivateSession: (session) => session.key.startsWith("discord:dm:"),
-			maxConcurrent: 0,
 		});
 		const privateTask = await harness.service.create(dmOrigin, input("private"));
 		const shared = await harness.service.create(channelOrigin, input("shared"));
@@ -1019,7 +1018,6 @@ async function createHarness(
 		isPrivateSession?: (
 			session: Extract<TaskOrigin, { kind: "conversation" }>["session"],
 		) => boolean;
-		maxConcurrent?: number;
 		restore?: RestoreAgentSession;
 		tasks?: Task[];
 	} = {},
@@ -1095,7 +1093,6 @@ async function createHarness(
 		},
 		isPrivateSession: options.isPrivateSession ?? (() => false),
 		logger,
-		maxConcurrent: options.maxConcurrent ?? 2,
 		now: () => new Date("2026-10-19T00:00:00.000Z"),
 		openSession,
 		releaseTools,

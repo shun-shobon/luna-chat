@@ -42,9 +42,6 @@ export type WorkspaceConfig = {
 		voice: ModelSetting;
 		worker: WorkerSetting;
 	};
-	tasks: {
-		maxConcurrent: number;
-	};
 	voice?: VoiceSetting;
 };
 
@@ -126,8 +123,5 @@ export const DEFAULT_WORKSPACE_CONFIG: WorkspaceConfig = {
 				},
 			},
 		},
-	},
-	tasks: {
-		maxConcurrent: 2,
 	},
 };

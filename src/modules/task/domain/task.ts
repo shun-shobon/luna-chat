@@ -115,7 +115,6 @@ export function workerModelOf(task: Task): WorkerModel {
 }
 
 export type TaskBoardStatus = Readonly<{
-	maxConcurrent: number;
 	running: number;
 	tasks: readonly Task[];
 }>;
