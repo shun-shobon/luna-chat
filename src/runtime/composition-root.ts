@@ -47,7 +47,6 @@ import {
 	createDiscordToolProvider,
 } from "../modules/discord/adapters/discord-tool-provider";
 import { resolveSendFile } from "../modules/discord/adapters/filesystem-send-file-resolver";
-import { TypingLeaseRegistry } from "../modules/discord/application/typing-lease-registry";
 import {
 	createDiscordConversationSession,
 	isDiscordConversationSession,
@@ -141,7 +140,6 @@ import { readRuntimeEnvironment } from "./runtime-environment";
 import { buildSystemPrompt, createSessionFactory } from "./session-factory";
 import { SESSION_DEVELOPER_INSTRUCTIONS } from "./session-instructions";
 
-const TYPING_REFRESH_INTERVAL_MS = 8_000;
 const MEMORY_CHECKPOINT_INTERVAL_MS = 30 * 60_000;
 const MEMORY_CHECKPOINT_IDLE_MS = 5 * 60_000;
 const SCHEDULE_RELOAD_DEBOUNCE_MS = 250;
@@ -187,10 +185,7 @@ export async function startLunaApplication(
 		onEntry: (entry) => recentLogs.record(entry),
 	});
 	const client = createDiscordGatewayClient({ voice: workspace.config.voice !== undefined });
-	const typing = new TypingLeaseRegistry(TYPING_REFRESH_INTERVAL_MS, (error, context) => {
-		logger.error("discord.typing.refresh_failed", { error, ...context });
-	});
-	const actionAdapter = new DiscordActionAdapter(client, resolveSendFile, typing);
+	const actionAdapter = new DiscordActionAdapter(client, resolveSendFile);
 	let conversation: ConversationCoordinator | undefined;
 	const delegation = new DiscordConversationDelegation(client, {
 		accept: (input) => conversation?.accept(input) ?? false,
@@ -331,7 +326,6 @@ export async function startLunaApplication(
 		() => httpResponses.failAll(),
 		() => assistResponses.failAll(),
 		() => homeAssistant?.connection.stop(),
-		() => typing.releaseAll(),
 		async () => await voice?.stop(),
 		async () => await client.destroy(),
 		async () => await usage.stop(),
@@ -621,7 +615,6 @@ export async function startLunaApplication(
 					httpFailPending: () => httpResponses.failAll(),
 					logger,
 					tasks: taskService,
-					typingRelease: () => typing.releaseAll(),
 					usageStop: () => usage.stop(),
 					voiceStop: async () => await voice?.stop(),
 				});
@@ -651,7 +644,6 @@ export async function shutdownApplication(input: {
 	httpFailPending(): void;
 	logger: LoggerPort & Readonly<{ flush(): Promise<void> }>;
 	tasks: Pick<TaskService, "drain" | "stopIntake">;
-	typingRelease(): void;
 	usageStop(): Promise<void>;
 	voiceStop(): Promise<void>;
 }): Promise<void> {
@@ -681,7 +673,6 @@ export async function shutdownApplication(input: {
 			runCleanup(() => input.homeAssistant.stop()),
 			input.httpClose(),
 			input.dashboardClose(),
-			runCleanup(() => input.typingRelease()),
 			input.usageStop(),
 			input.clientDestroy(),
 		],

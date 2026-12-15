@@ -3,7 +3,6 @@ import { basename } from "node:path";
 import { AttachmentBuilder } from "discord.js";
 import type { MessageCreateOptions, MessageEditOptions } from "discord.js";
 
-import type { TypingLeaseRegistry } from "../application/typing-lease-registry";
 import type {
 	DiscordAction,
 	DiscordEmoji,
@@ -17,7 +16,6 @@ type SentMessage = Readonly<{ id: string }>;
 export type SendableChannel = Readonly<{
 	id: string;
 	send(options: MessageCreateOptions): Promise<SentMessage>;
-	sendTyping(): Promise<void>;
 }>;
 
 type MessageHandle = Readonly<{
@@ -51,10 +49,9 @@ export class DiscordActionAdapter implements DiscordActionPort {
 	constructor(
 		private readonly client: DiscordActionClient,
 		private readonly resolveFile: (file: SendFile) => Promise<SendFile>,
-		private readonly typing: TypingLeaseRegistry,
 	) {}
 
-	async execute(action: DiscordAction, ownerId: string): Promise<DiscordActionSuccess> {
+	async execute(action: DiscordAction): Promise<DiscordActionSuccess> {
 		switch (action.kind) {
 			case "send_message": {
 				const channel = await this.#resolveTarget(action.target);
@@ -88,28 +85,11 @@ export class DiscordActionAdapter implements DiscordActionPort {
 				await reaction.users.remove();
 				return success(action.kind, { channelId: action.channelId, messageId: action.messageId });
 			}
-			case "start_typing": {
-				const channel = await this.#resolveTarget(action.target);
-				await this.typing.start({ ownerId, channelId: channel.id }, async () => {
-					await channel.sendTyping();
-				});
-				return success(action.kind, { channelId: channel.id });
-			}
-			case "stop_typing": {
-				const channel = await this.#resolveTarget(action.target);
-				this.typing.stop({ ownerId, channelId: channel.id });
-				return success(action.kind, { channelId: channel.id });
-			}
 			default: {
 				const unknownAction: never = action;
 				throw new Error(`Unknown Discord action: ${JSON.stringify(unknownAction)}`);
 			}
 		}
-	}
-
-	releaseTyping(ownerId: string): Promise<void> {
-		this.typing.releaseOwner(ownerId);
-		return Promise.resolve();
 	}
 
 	async #resolveTarget(target: DiscordTarget): Promise<SendableChannel> {

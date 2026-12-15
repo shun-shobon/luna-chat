@@ -263,7 +263,6 @@ function createRecordingToolSet(
 							actionKind: action.kind,
 							detail: { messageId: "0" },
 						}),
-					releaseTyping: async () => {},
 				},
 				delegation: {
 					delegate: async (target, brief) =>
@@ -273,9 +272,7 @@ function createRecordingToolSet(
 					readMessageHistory: async (historyInput) =>
 						await recorded("read_message_history", historyInput, []),
 					listChannels: async () => await recorded("list_channels", {}, []),
-					getUserDetail: async (userInput) => await unavailable("get_user_detail", userInput),
 					listGuildEmojis: async (guildId) => await recorded("list_guild_emojis", { guildId }, []),
-					getGuildEmoji: async (emojiInput) => await unavailable("get_guild_emoji", emojiInput),
 				},
 			}),
 			createHttpResponseToolProvider(new HttpResponseRegistry()),

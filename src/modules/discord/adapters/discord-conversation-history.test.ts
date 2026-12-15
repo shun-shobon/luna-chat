@@ -106,8 +106,6 @@ describe("DiscordConversationHistory", () => {
 
 function createReadPort(overrides: Partial<DiscordReadPort>): DiscordReadPort {
 	return {
-		getGuildEmoji: vi.fn(),
-		getUserDetail: vi.fn(),
 		listChannels: vi.fn(),
 		listGuildEmojis: vi.fn(),
 		readMessageHistory: vi.fn(),

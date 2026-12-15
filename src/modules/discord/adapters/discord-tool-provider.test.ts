@@ -10,13 +10,7 @@ import type { DiscordConversationDelegationPort } from "../ports/discord-convers
 import type { DiscordReadPort } from "../ports/discord-read-port";
 import { createDiscordReadToolProvider, createDiscordToolProvider } from "./discord-tool-provider";
 
-const READ_TOOLS = [
-	"read_message_history",
-	"list_channels",
-	"get_user_detail",
-	"list_guild_emojis",
-	"get_guild_emoji",
-];
+const READ_TOOLS = ["read_message_history", "list_channels", "list_guild_emojis"];
 const WRITE_TOOLS = [
 	"send_message",
 	"reply_message",
@@ -24,8 +18,6 @@ const WRITE_TOOLS = [
 	"delete_message",
 	"add_reaction",
 	"remove_reaction",
-	"start_typing",
-	"stop_typing",
 ];
 
 describe("Discord tool provider", () => {
@@ -57,9 +49,7 @@ describe("Discord tool provider", () => {
 			beforeMessageId: "100",
 		});
 		await call(tools, "list_channels", {});
-		await call(tools, "get_user_detail", { userId: "400", guildId: "200" });
 		await call(tools, "list_guild_emojis", { guildId: "200" });
-		const emoji = await call(tools, "get_guild_emoji", { guildId: "200", emojiId: "500" });
 
 		expect(read.readMessageHistory).toHaveBeenCalledWith({
 			channelId: "300",
@@ -67,13 +57,10 @@ describe("Discord tool provider", () => {
 			beforeMessageId: "100",
 		});
 		expect(read.listChannels).toHaveBeenCalledOnce();
-		expect(read.getUserDetail).toHaveBeenCalledWith({ userId: "400", guildId: "200" });
 		expect(read.listGuildEmojis).toHaveBeenCalledWith("200");
-		expect(read.getGuildEmoji).toHaveBeenCalledWith({ guildId: "200", emojiId: "500" });
-		expect(JSON.parse(emoji.text)).toMatchObject({ id: "500", name: "luna" });
 	});
 
-	it("書き込みツールをDiscordActionへ変換し、実行元のownerIdで即時実行する", async () => {
+	it("書き込みツールをDiscordActionへ変換して即時実行する", async () => {
 		const actions = createActionPort();
 		const tools = bind(createProvider({ actions }));
 		const cases: readonly Readonly<{ name: string; input: JsonValue; action: JsonValue }>[] = [
@@ -130,16 +117,6 @@ describe("Discord tool provider", () => {
 					emoji: { kind: "custom", id: "400" },
 				},
 			},
-			{
-				name: "start_typing",
-				input: { target: { kind: "channel", channelId: "200" } },
-				action: { kind: "start_typing", target: { kind: "channel", channelId: "200" } },
-			},
-			{
-				name: "stop_typing",
-				input: { target: { kind: "channel", channelId: "200" } },
-				action: { kind: "stop_typing", target: { kind: "channel", channelId: "200" } },
-			},
 		];
 
 		for (const testCase of cases) {
@@ -147,7 +124,7 @@ describe("Discord tool provider", () => {
 			expect(JSON.parse(result.text)).toEqual({ actionKind: testCase.name, detail: {} });
 		}
 
-		expect(actions.execute.mock.calls).toEqual(cases.map(({ action }) => [action, "owner-1"]));
+		expect(actions.execute.mock.calls).toEqual(cases.map(({ action }) => [action]));
 	});
 
 	it.each([
@@ -179,8 +156,8 @@ describe("Discord tool provider", () => {
 		],
 		[
 			"snowflakeでないchannelId",
-			"start_typing",
-			{ target: { kind: "channel", channelId: "general" } },
+			"send_message",
+			{ target: { kind: "channel", channelId: "general" }, content: "hi" },
 		],
 	])("%sをport実行前に拒否する", async (_label, name, input) => {
 		const actions = createActionPort();
@@ -258,14 +235,6 @@ describe("Discord tool provider", () => {
 		).resolves.toMatchObject({ isError: true });
 		expect(delegation.delegate).not.toHaveBeenCalled();
 	});
-
-	it("releaseで実行元のtypingを解放する", async () => {
-		const actions = createActionPort();
-
-		await createProvider({ actions }).release("owner-1");
-
-		expect(actions.releaseTyping).toHaveBeenCalledWith("owner-1");
-	});
 });
 
 function createProvider(
@@ -307,7 +276,6 @@ function createActionPort() {
 			actionKind: action.kind,
 			detail: {},
 		})),
-		releaseTyping: vi.fn<DiscordActionPort["releaseTyping"]>(async () => undefined),
 	};
 }
 
@@ -315,24 +283,6 @@ function createReadPort() {
 	return {
 		readMessageHistory: vi.fn<DiscordReadPort["readMessageHistory"]>(async () => []),
 		listChannels: vi.fn<DiscordReadPort["listChannels"]>(async () => []),
-		getUserDetail: vi.fn<DiscordReadPort["getUserDetail"]>(async ({ userId }) => ({
-			id: userId,
-			username: "alice",
-			globalName: null,
-			bot: false,
-			system: false,
-			avatarUrl: null,
-			bannerUrl: null,
-		})),
 		listGuildEmojis: vi.fn<DiscordReadPort["listGuildEmojis"]>(async () => []),
-		getGuildEmoji: vi.fn<DiscordReadPort["getGuildEmoji"]>(async ({ guildId, emojiId }) => ({
-			id: emojiId,
-			guildId,
-			name: "luna",
-			animated: false,
-			available: true,
-			mention: `<:luna:${emojiId}>`,
-			url: `https://cdn.discordapp.com/emojis/${emojiId}.webp`,
-		})),
 	};
 }

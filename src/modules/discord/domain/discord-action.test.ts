@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { reactionInputSchema, sendMessageInputSchema, typingInputSchema } from "./discord-action";
+import { reactionInputSchema, sendMessageInputSchema } from "./discord-action";
 
 describe("Discord action input schemas", () => {
 	it("対応済みactionの入力を検証する", () => {
@@ -24,8 +24,9 @@ describe("Discord action input schemas", () => {
 
 	it("未知fieldを拒否する", () => {
 		expect(
-			typingInputSchema.safeParse({
+			sendMessageInputSchema.safeParse({
 				target: { kind: "channel", channelId: "123" },
+				content: "hi",
 				fallback: true,
 			}).success,
 		).toBe(false);

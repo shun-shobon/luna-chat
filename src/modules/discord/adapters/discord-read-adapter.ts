@@ -3,16 +3,11 @@ import type { Client, DMChannel } from "discord.js";
 import { z } from "zod";
 
 import { discordIdSchema } from "../domain/discord-id";
-import {
-	discordChannelSummarySchema,
-	discordGuildEmojiSchema,
-	discordUserDetailSchema,
-} from "../ports/discord-read-port";
+import { discordChannelSummarySchema, discordGuildEmojiSchema } from "../ports/discord-read-port";
 import type {
 	DiscordChannelSummary,
 	DiscordGuildEmoji,
 	DiscordReadPort,
-	DiscordUserDetail,
 	ReadMessageHistoryInput,
 } from "../ports/discord-read-port";
 import { toDiscordMessage } from "./discord-message-adapter";
@@ -20,9 +15,7 @@ import { toDiscordMessage } from "./discord-message-adapter";
 export interface DiscordReadClient {
 	fetchMessages(input: ReadMessageHistoryInput): Promise<readonly unknown[]>;
 	listChannels(): Promise<unknown>;
-	fetchUser(input: Readonly<{ userId: string; guildId?: string | undefined }>): Promise<unknown>;
 	fetchGuildEmojis(guildId: string): Promise<unknown>;
-	fetchGuildEmoji(input: Readonly<{ guildId: string; emojiId: string }>): Promise<unknown>;
 }
 
 export class DiscordReadAdapter implements DiscordReadPort {
@@ -46,23 +39,11 @@ export class DiscordReadAdapter implements DiscordReadPort {
 		);
 	}
 
-	async getUserDetail(
-		input: Readonly<{ userId: string; guildId?: string | undefined }>,
-	): Promise<DiscordUserDetail> {
-		return discordUserDetailSchema.parse(await this.client.fetchUser(input));
-	}
-
 	async listGuildEmojis(guildId: string): Promise<readonly DiscordGuildEmoji[]> {
 		const emojis = z
 			.array(discordGuildEmojiSchema)
 			.parse(await this.client.fetchGuildEmojis(guildId));
 		return emojis.toSorted((left, right) => left.name.localeCompare(right.name));
-	}
-
-	async getGuildEmoji(
-		input: Readonly<{ guildId: string; emojiId: string }>,
-	): Promise<DiscordGuildEmoji> {
-		return discordGuildEmojiSchema.parse(await this.client.fetchGuildEmoji(input));
 	}
 }
 
@@ -135,47 +116,10 @@ export function createDiscordReadClient(client: Client): DiscordReadClient {
 				});
 			return [...guildChannelGroups.flat(2), ...directMessages];
 		},
-		fetchUser: async (input) => {
-			const user = await client.users.fetch(input.userId, { force: true });
-			const guildMember =
-				input.guildId === undefined
-					? undefined
-					: await client.guilds
-							.fetch(input.guildId)
-							.then(
-								async (guild) => await guild.members.fetch({ force: true, user: input.userId }),
-							);
-			return {
-				id: user.id,
-				username: user.username,
-				globalName: user.globalName,
-				bot: user.bot,
-				system: user.system,
-				avatarUrl: user.displayAvatarURL({ size: 1024 }),
-				bannerUrl: user.bannerURL({ size: 1024 }) ?? null,
-				...(guildMember === undefined
-					? {}
-					: {
-							guildMember: {
-								guildId: guildMember.guild.id,
-								displayName: guildMember.displayName,
-								nickname: guildMember.nickname,
-								joinedAt: guildMember.joinedAt?.toISOString() ?? null,
-								avatarUrl: guildMember.displayAvatarURL({ size: 1024 }),
-								bannerUrl: guildMember.displayBannerURL({ size: 1024 }),
-							},
-						}),
-			};
-		},
 		fetchGuildEmojis: async (guildId) => {
 			const guild = await client.guilds.fetch(guildId);
 			const emojis = await guild.emojis.fetch();
 			return Array.from(emojis.values()).map((emoji) => toGuildEmoji(guildId, emoji));
-		},
-		fetchGuildEmoji: async (input) => {
-			const guild = await client.guilds.fetch(input.guildId);
-			const emoji = await guild.emojis.fetch(input.emojiId, { force: true });
-			return toGuildEmoji(input.guildId, emoji);
 		},
 	};
 }

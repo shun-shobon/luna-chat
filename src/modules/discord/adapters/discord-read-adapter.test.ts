@@ -27,7 +27,7 @@ describe("DiscordReadAdapter", () => {
 		});
 	});
 
-	it("channel、user、Guild emojiのSDK responseをstrictに検証する", async () => {
+	it("channelとGuild emojiのSDK responseをstrictに検証する", async () => {
 		const adapter = new DiscordReadAdapter(createClient());
 
 		await expect(adapter.listChannels()).resolves.toEqual([
@@ -39,12 +39,7 @@ describe("DiscordReadAdapter", () => {
 				name: "general",
 			},
 		]);
-		await expect(adapter.getUserDetail({ userId: "400", guildId: "200" })).resolves.toMatchObject({
-			id: "400",
-			guildMember: { guildId: "200", displayName: "Alice" },
-		});
 		await expect(adapter.listGuildEmojis("200")).resolves.toEqual([EMOJI]);
-		await expect(adapter.getGuildEmoji({ guildId: "200", emojiId: "500" })).resolves.toEqual(EMOJI);
 	});
 
 	it("不正なSDK responseを欠落扱いにせず失敗させる", async () => {
@@ -78,25 +73,7 @@ function createClient(overrides: Partial<DiscordReadClient> = {}): DiscordReadCl
 				name: "general",
 			},
 		]),
-		fetchUser: vi.fn(async () => ({
-			id: "400",
-			username: "alice",
-			globalName: "Alice",
-			bot: false,
-			system: false,
-			avatarUrl: "https://cdn.discordapp.com/avatar.png",
-			bannerUrl: null,
-			guildMember: {
-				guildId: "200",
-				displayName: "Alice",
-				nickname: null,
-				joinedAt: "2026-01-01T00:00:00.000Z",
-				avatarUrl: "https://cdn.discordapp.com/avatar.png",
-				bannerUrl: null,
-			},
-		})),
 		fetchGuildEmojis: vi.fn(async () => [EMOJI]),
-		fetchGuildEmoji: vi.fn(async () => EMOJI),
 		...overrides,
 	};
 }

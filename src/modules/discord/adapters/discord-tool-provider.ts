@@ -1,16 +1,15 @@
 import { z } from "zod";
 
 import type { JsonValue } from "../../../shared/json";
-import type { ToolExecution } from "../../tool/domain/tool";
 import { defineTool } from "../../tool/ports/tool-provider";
 import type { ToolDefinition, ToolProvider } from "../../tool/ports/tool-provider";
 import {
 	deleteMessageInputSchema,
+	discordTargetSchema,
 	editMessageInputSchema,
 	reactionInputSchema,
 	replyMessageInputSchema,
 	sendMessageInputSchema,
-	typingInputSchema,
 } from "../domain/discord-action";
 import type { DiscordAction, DiscordTarget } from "../domain/discord-action";
 import { discordIdSchema } from "../domain/discord-id";
@@ -34,17 +33,9 @@ const historyInputSchema = z
 		{ message: "Only one Discord history cursor may be specified" },
 	);
 const emptyInputSchema = z.strictObject({});
-const getUserInputSchema = z.strictObject({
-	userId: discordIdSchema,
-	guildId: discordIdSchema.optional(),
-});
 const listGuildEmojisInputSchema = z.strictObject({ guildId: discordIdSchema });
-const getGuildEmojiInputSchema = z.strictObject({
-	guildId: discordIdSchema,
-	emojiId: discordIdSchema,
-});
 const openConversationInputSchema = z.strictObject({
-	target: typingInputSchema.shape.target,
+	target: discordTargetSchema,
 	brief: z.string().trim().min(1),
 });
 
@@ -78,7 +69,7 @@ export function createDiscordToolProvider(ports: DiscordToolPorts): ToolProvider
 				describeTarget: (input) => input.target,
 			}),
 		]),
-		release: async (ownerId: string) => await ports.actions.releaseTyping(ownerId),
+		release: async () => {},
 	});
 }
 
@@ -102,14 +93,6 @@ function readDefinitions(read: DiscordReadPort): readonly ToolDefinition[] {
 			describeTarget: () => null,
 		}),
 		defineTool({
-			name: "get_user_detail",
-			description: "Read a Discord user and, with guildId, the guild member details.",
-			inputSchema: getUserInputSchema,
-			parseInput: (input) => input,
-			execute: async (input) => await read.getUserDetail(input),
-			describeTarget: (input) => ({ kind: "user", userId: input.userId }),
-		}),
-		defineTool({
 			name: "list_guild_emojis",
 			description: "List the custom emojis of a guild.",
 			inputSchema: listGuildEmojisInputSchema,
@@ -117,20 +100,12 @@ function readDefinitions(read: DiscordReadPort): readonly ToolDefinition[] {
 			execute: async (input) => await read.listGuildEmojis(input.guildId),
 			describeTarget: (input) => ({ kind: "guild", guildId: input.guildId }),
 		}),
-		defineTool({
-			name: "get_guild_emoji",
-			description: "Read one custom emoji of a guild.",
-			inputSchema: getGuildEmojiInputSchema,
-			parseInput: (input) => input,
-			execute: async (input) => await read.getGuildEmoji(input),
-			describeTarget: (input) => ({ kind: "guild", guildId: input.guildId }),
-		}),
 	];
 }
 
 function writeDefinitions(actions: DiscordActionPort): readonly ToolDefinition[] {
-	const execute = async (action: DiscordAction, execution: ToolExecution): Promise<unknown> => {
-		const result = await actions.execute(action, execution.ownerId);
+	const execute = async (action: DiscordAction): Promise<unknown> => {
+		const result = await actions.execute(action);
 		return { actionKind: result.actionKind, detail: result.detail };
 	};
 	return [
@@ -182,23 +157,6 @@ function writeDefinitions(actions: DiscordActionPort): readonly ToolDefinition[]
 			description: "Remove your reaction from a Discord message.",
 			inputSchema: reactionInputSchema,
 			parseInput: (input): DiscordAction => ({ kind: "remove_reaction", ...input }),
-			execute,
-			describeTarget: describeAction,
-		}),
-		defineTool({
-			name: "start_typing",
-			description:
-				"Show the typing indicator in a channel or DM until stop_typing or the end of this run.",
-			inputSchema: typingInputSchema,
-			parseInput: (input): DiscordAction => ({ kind: "start_typing", ...input }),
-			execute,
-			describeTarget: describeAction,
-		}),
-		defineTool({
-			name: "stop_typing",
-			description: "Stop the typing indicator started by start_typing.",
-			inputSchema: typingInputSchema,
-			parseInput: (input): DiscordAction => ({ kind: "stop_typing", ...input }),
 			execute,
 			describeTarget: describeAction,
 		}),

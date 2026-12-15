@@ -148,9 +148,7 @@ describe("composition root integration", () => {
 		expect(toolNames[1]).toEqual([
 			"read_message_history",
 			"list_channels",
-			"get_user_detail",
 			"list_guild_emojis",
-			"get_guild_emoji",
 			"task_report",
 			"wait",
 		]);
