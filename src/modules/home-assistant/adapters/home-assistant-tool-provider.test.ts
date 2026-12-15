@@ -35,6 +35,12 @@ describe("createHomeAssistantToolProvider", () => {
 		for (const tool of tools) expect(tool.parameters).toMatchObject({ type: "object" });
 	});
 
+	it("入力スキーマに自分を参照する定義を含めない（Geminiが拒否するため）", () => {
+		const { tools } = createHarness();
+
+		for (const tool of tools) expect(JSON.stringify(tool.parameters)).not.toContain("$ref");
+	});
+
 	it("ha_list_entitiesはareaを指定しなければ登録情報を引かずに一覧を返す", async () => {
 		const { registry, run } = createHarness();
 

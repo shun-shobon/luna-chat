@@ -29,7 +29,8 @@ const callServiceInputSchema = z.strictObject({
 	domain: domainSchema,
 	service: domainSchema,
 	entity_id: z.union([entityIdSchema, z.array(entityIdSchema).min(1)]).optional(),
-	data: jsonObjectSchema.optional(),
+	// jsonObjectSchema は自分を参照するJSON Schemaになり、Geminiがツールの定義ごと拒否する。値の検証は parseInput で行う。
+	data: z.record(z.string(), z.unknown()).optional(),
 	return_response: z.boolean().optional(),
 });
 
@@ -105,7 +106,10 @@ export function createHomeAssistantToolProvider(
 				description:
 					"Call a Home Assistant service to control devices or run automations and scripts. Never guess an entity_id: find it with ha_list_entities first and use the exact id. The service domain must match the entity's own domain (a light.* entity needs light.turn_on); calling another domain changes nothing. data holds the service parameters (for example brightness_pct or temperature). Set return_response to true for services that return data, such as weather.get_forecasts or calendar.get_events. The result lists the states that changed; an empty list can mean the device has not reported the change yet, so check with ha_get_state when it matters.",
 				inputSchema: callServiceInputSchema,
-				parseInput: (input) => input,
+				parseInput: ({ data, ...input }) => ({
+					...input,
+					...(data === undefined ? {} : { data: jsonObjectSchema.parse(data) }),
+				}),
 				execute: async (input, execution) => {
 					const data: JsonObject = {
 						...input.data,
