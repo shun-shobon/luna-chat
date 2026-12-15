@@ -34,12 +34,15 @@ describe("JsonFileTaskStore", () => {
 		await store.save(task("valid"));
 		await writeFile(join(directory, "broken.json"), "{");
 		await writeFile(join(directory, "invalid.json"), JSON.stringify({ ...task("x"), status: "?" }));
+		const { replyTo: _replyTo, sessionId: _sessionId, ...previous } = task("old");
+		await writeFile(join(directory, "old.json"), JSON.stringify({ ...previous, version: 2 }));
 		await writeFile(join(directory, "valid.json.tmp"), "{");
 
 		await expect(store.loadAll()).resolves.toEqual([task("valid")]);
 		expect(onInvalidFile.mock.calls.map(([path]) => path)).toEqual([
 			join(directory, "broken.json"),
 			join(directory, "invalid.json"),
+			join(directory, "old.json"),
 		]);
 	});
 
@@ -64,7 +67,7 @@ async function createDirectory(): Promise<string> {
 
 function task(id: string): Task {
 	return {
-		version: 2,
+		version: 3,
 		id,
 		title: "title",
 		instructions: "instructions",
@@ -75,6 +78,7 @@ function task(id: string): Task {
 			thinking: "medium",
 		},
 		origin: { kind: "event", eventId: "event-1", eventType: "system.heartbeat.fired.v1" },
+		replyTo: { kind: "event", eventId: "event-1", eventType: "system.heartbeat.fired.v1" },
 		private: true,
 		status: "queued",
 		attempts: 0,
@@ -83,5 +87,6 @@ function task(id: string): Task {
 		reports: [],
 		messages: [],
 		outcome: null,
+		sessionId: null,
 	};
 }

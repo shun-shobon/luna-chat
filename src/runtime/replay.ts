@@ -283,12 +283,13 @@ function createRecordingToolSet(
 				{
 					create: async (_origin, taskInput) =>
 						await recorded("task_create", taskInput, {
-							version: 2,
+							version: 3,
 							id: "replay",
 							title: taskInput.title,
 							instructions: taskInput.instructions,
 							worker: { name: taskInput.worker.name, ...taskInput.worker.model },
 							origin: { kind: "event", eventId: "replay", eventType: "replay" },
+							replyTo: { kind: "event", eventId: "replay", eventType: "replay" },
 							private: false,
 							status: "queued",
 							attempts: 0,
@@ -297,6 +298,7 @@ function createRecordingToolSet(
 							reports: [],
 							messages: [],
 							outcome: null,
+							sessionId: null,
 						}),
 					message: async (_origin, taskId, text) =>
 						await recorded("task_message", { taskId, text }, "running"),

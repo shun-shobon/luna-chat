@@ -112,9 +112,10 @@ describe("task tool providers", () => {
 			artifacts: ["/workspace/report.md"],
 		});
 
+		const execution = expect.objectContaining({ origin: taskOrigin, ownerId: "owner-1" });
 		expect(board.report.mock.calls).toEqual([
-			[taskOrigin, { kind: "result", summary: "完了", artifacts: [] }],
-			[taskOrigin, { kind: "milestone", summary: "途中", artifacts: ["/workspace/report.md"] }],
+			[execution, { kind: "result", summary: "完了", artifacts: [] }],
+			[execution, { kind: "milestone", summary: "途中", artifacts: ["/workspace/report.md"] }],
 		]);
 	});
 
@@ -158,12 +159,17 @@ describe("task tool providers", () => {
 });
 
 const queuedTask: Task = {
-	version: 2,
+	version: 3,
 	id: "task-1",
 	title: "調査",
 	instructions: "調べる",
 	worker: { name: "standard", provider: "openai-codex", model: "gpt-6.2-sol", thinking: "medium" },
 	origin: {
+		kind: "event",
+		eventId: "event-1",
+		eventType: "system.heartbeat.fired.v1",
+	},
+	replyTo: {
 		kind: "event",
 		eventId: "event-1",
 		eventType: "system.heartbeat.fired.v1",
@@ -176,6 +182,7 @@ const queuedTask: Task = {
 	reports: [],
 	messages: [],
 	outcome: null,
+	sessionId: null,
 };
 
 function createBoard() {

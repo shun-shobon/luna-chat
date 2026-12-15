@@ -76,7 +76,7 @@ export function createTaskBoardToolProvider(
 			defineTool({
 				name: "task_message",
 				description:
-					"Send an answer, a correction, or new instructions to a background task that is still open.",
+					"Send an answer, a correction, or new instructions to a background task. Sending to a task that already ended (completed, failed, or cancelled) resumes it: the worker continues from its earlier conversation, and its reports then come to you.",
 				inputSchema: messageInputSchema,
 				parseInput: (input) => input,
 				execute: async (input, execution) => ({
@@ -87,7 +87,8 @@ export function createTaskBoardToolProvider(
 			}),
 			defineTool({
 				name: "task_cancel",
-				description: "Stop a background task that is no longer wanted.",
+				description:
+					"Stop a background task that is still open. A stopped task can be resumed later with task_message.",
 				inputSchema: cancelInputSchema,
 				parseInput: (input) => input,
 				execute: async (input, execution) => ({
@@ -111,7 +112,7 @@ export function createTaskReportToolProvider(tasks: TaskBoard): ToolProvider {
 				inputSchema: reportInputSchema,
 				parseInput: (input) => input,
 				execute: async (input, execution) => {
-					const reported = await tasks.report(execution.origin, {
+					const reported = await tasks.report(execution, {
 						kind: input.kind,
 						summary: input.summary,
 						artifacts: input.artifacts ?? [],

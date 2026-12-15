@@ -318,6 +318,7 @@ export async function startLunaApplication(
 			now: () => new Date(),
 			openSession: sessions.open,
 			releaseTools,
+			restoreSession: sessions.restore,
 			store: new JsonFileTaskStore(workspace.tasksDir, (path, error) => {
 				logger.error("task.file_invalid", { error, path });
 			}),

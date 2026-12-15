@@ -3,11 +3,12 @@ import type { JsonObject } from "../../../shared/json";
 import type { AgentInputMessage } from "../../agent/ports/outbound/agent-session-port";
 import type { LunaEvent } from "../../event/domain/luna-event";
 import type { LoggerPort } from "../../observability/ports/logger-port";
-import type { ToolOrigin } from "../../tool/domain/tool";
+import type { ToolExecution, ToolOrigin } from "../../tool/domain/tool";
 import { describeRunFailure } from "../../tool/ports/agent-session-factory-port";
 import type {
 	OpenAgentSession,
 	OpenedAgentSession,
+	RestoreAgentSession,
 } from "../../tool/ports/agent-session-factory-port";
 import {
 	describeOrigin,
@@ -49,6 +50,7 @@ type TaskServiceDependencies = Readonly<{
 	now: () => Date;
 	openSession: OpenAgentSession;
 	releaseTools: (ownerId: string) => Promise<void>;
+	restoreSession: RestoreAgentSession;
 	store: TaskStorePort;
 }>;
 
@@ -56,6 +58,8 @@ type ActiveRun = {
 	nudged: boolean;
 	opened: OpenedAgentSession | undefined;
 	running: boolean;
+	// 割り込みで渡したメッセージ。モデルが読む前に中断されうるため、実行が最後まで終わってから配送済みにする。
+	steered: Set<string>;
 	stopReason: "cancelled" | "shutdown" | undefined;
 	// バックグラウンド実行の終了を待っている間に届いたメッセージで待ちを解く。
 	wake: (() => void) | undefined;
@@ -70,6 +74,8 @@ class TaskError extends Error {
 
 export class TaskService {
 	readonly #background = new ActiveExecutionSet();
+	// 取消で閉じている最中のセッション。閉じ終えるまで同じタスクの次の実行を始めない。
+	readonly #closing = new Set<string>();
 	readonly #parked = new Map<string, OpenedAgentSession>();
 	readonly #runs = new Map<string, ActiveRun>();
 	readonly #tasks = new Map<string, Task>();
@@ -117,16 +123,15 @@ export class TaskService {
 		if (!this.#accepting) throw new TaskError("Task intake is stopped");
 		if (origin.kind === "task") throw new TaskError("A background task cannot create a task");
 		const now = this.#timestamp();
+		const requester = toTaskOrigin(origin);
 		const task: Task = {
-			version: 2,
+			version: 3,
 			id: this.dependencies.createId(),
 			title: input.title,
 			instructions: input.instructions,
 			worker: { name: input.worker.name, ...input.worker.model },
-			origin:
-				origin.kind === "event"
-					? { kind: "event", eventId: origin.eventId, eventType: origin.eventType }
-					: origin,
+			origin: requester,
+			replyTo: requester,
 			private: origin.kind === "event" ? true : this.dependencies.isPrivateSession(origin.session),
 			status: "queued",
 			attempts: 0,
@@ -135,6 +140,7 @@ export class TaskService {
 			reports: [],
 			messages: [],
 			outcome: null,
+			sessionId: null,
 		};
 		this.#tasks.set(task.id, task);
 		await this.#persist(task.id);
@@ -143,22 +149,24 @@ export class TaskService {
 	}
 
 	async message(origin: ToolOrigin, taskId: string, text: string): Promise<TaskStatus> {
-		const task = this.#openTaskFor(origin, taskId);
-		this.#update(taskId, {
-			messages: [
-				...task.messages,
-				{
-					id: this.dependencies.createId(),
-					text,
-					receivedAt: this.#timestamp(),
-					deliveredAt: null,
-				},
-			],
-		});
+		const task = this.#visibleTaskFor(origin, taskId);
+		const messages = [
+			...task.messages,
+			{ id: this.dependencies.createId(), text, receivedAt: this.#timestamp(), deliveredAt: null },
+		];
+		const replyTo = toTaskOrigin(origin);
+		if (isTerminalStatus(task.status)) {
+			// 続きの依頼。前回のセッションを閉じ終えてから、記録から開き直して続ける。
+			this.#update(taskId, { messages, replyTo, status: "queued", attempts: 0, outcome: null });
+			this.#pump();
+			await this.#persist(taskId);
+			return this.#require(taskId).status;
+		}
+		this.#update(taskId, { messages, replyTo });
 		const run = this.#runs.get(taskId);
 		// 質問を報告した直後に届いた返答は、実行の終わりに未配送として拾い直して続きを渡す。
 		if (run !== undefined && run.running && run.opened !== undefined && task.status === "running") {
-			run.opened.session.steer(this.#messagesInput(taskId));
+			this.#steer(taskId, run, run.opened);
 		} else if (task.status === "waiting_input") {
 			this.#update(taskId, { status: "queued" });
 			this.#pump();
@@ -170,7 +178,10 @@ export class TaskService {
 	}
 
 	async cancel(origin: ToolOrigin, taskId: string, reason: string | null): Promise<TaskStatus> {
-		this.#openTaskFor(origin, taskId);
+		const task = this.#visibleTaskFor(origin, taskId);
+		if (isTerminalStatus(task.status)) {
+			throw new TaskError(`Task ${taskId} is already ${task.status}`);
+		}
 		this.#update(taskId, { status: "cancelled", outcome: reason });
 		const run = this.#runs.get(taskId);
 		if (run !== undefined) {
@@ -180,20 +191,33 @@ export class TaskService {
 		const parked = this.#parked.get(taskId);
 		if (parked !== undefined) {
 			this.#parked.delete(taskId);
-			this.#background.track(this.#closeSession(parked));
+			this.#closing.add(taskId);
+			this.#background.track(
+				this.#closeSession(parked).finally(() => {
+					this.#closing.delete(taskId);
+					this.#pump();
+				}),
+			);
 		}
 		await this.#persist(taskId);
 		return "cancelled";
 	}
 
 	async report(
-		origin: ToolOrigin,
+		execution: Pick<ToolExecution, "origin" | "ownerId">,
 		input: Readonly<{ kind: TaskReportKind; summary: string; artifacts: readonly string[] }>,
 	): Promise<Readonly<{ seq: number; status: TaskStatus }>> {
+		const origin = execution.origin;
 		if (origin.kind !== "task") throw new TaskError("Only a task worker can report");
 		const task = this.#require(origin.taskId);
-		if (!this.#runs.has(task.id) || isTerminalStatus(task.status)) {
-			throw new TaskError(`Task ${task.id} is not running`);
+		// 止めた実行の報告が、続きの実行の状態や結果を上書きしないよう、今の実行のセッションからだけ受け付ける。
+		const run = this.#runs.get(task.id);
+		if (
+			run?.opened?.ownerId !== execution.ownerId ||
+			isStopped(run) ||
+			isTerminalStatus(task.status)
+		) {
+			throw new TaskError(`Task ${task.id} is not running in this session`);
 		}
 		const report: TaskReport = {
 			seq: task.reports.length + 1,
@@ -238,7 +262,10 @@ export class TaskService {
 	#pump(): void {
 		if (!this.#accepting) return;
 		const queued = [...this.#tasks.values()]
-			.filter((task) => task.status === "queued" && !this.#runs.has(task.id))
+			.filter(
+				(task) =>
+					task.status === "queued" && !this.#runs.has(task.id) && !this.#closing.has(task.id),
+			)
 			.toSorted((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
 		for (const task of queued) {
 			if (this.#runs.size >= this.dependencies.maxConcurrent) return;
@@ -246,6 +273,7 @@ export class TaskService {
 				nudged: false,
 				opened: this.#parked.get(task.id),
 				running: false,
+				steered: new Set(),
 				stopReason: undefined,
 				wake: undefined,
 			};
@@ -256,33 +284,77 @@ export class TaskService {
 	}
 
 	async #drive(taskId: string, run: ActiveRun): Promise<void> {
-		const resumed = run.opened !== undefined;
+		const parked = run.opened;
 		try {
 			const task = this.#update(taskId, {
 				status: "running",
-				attempts: resumed ? this.#require(taskId).attempts : this.#require(taskId).attempts + 1,
+				attempts:
+					parked === undefined
+						? this.#require(taskId).attempts + 1
+						: this.#require(taskId).attempts,
 			});
 			if (task.attempts > MAX_ATTEMPTS) {
 				this.#fail(taskId, `Task was interrupted ${String(MAX_ATTEMPTS)} times.`);
 				return;
 			}
-			const opened =
-				run.opened ??
-				(await this.dependencies.openSession({ kind: "task", taskId }, workerModelOf(task)));
+			const started = parked === undefined ? await this.#start(task) : undefined;
+			const opened = parked ?? started?.opened;
+			if (opened === undefined) return;
 			run.opened = opened;
+			// 止めた実行のためにメッセージを配送済みにしたり、入力を渡していないセッションを保存したりしないよう、入力は停止を確かめてから作る。
 			if (isStopped(run)) return;
-			let messages: readonly AgentInputMessage[] | undefined = [
-				resumed ? this.#messagesInput(taskId) : this.#assignmentInput(taskId),
-			];
+			let messages: readonly AgentInputMessage[] | undefined = [this.#firstInput(taskId, started)];
+			if (started !== undefined) this.#update(taskId, { sessionId: opened.session.id });
 			while (messages !== undefined) messages = await this.#runOnce(taskId, run, opened, messages);
 		} catch (error: unknown) {
 			if (isStopped(run)) return;
 			this.dependencies.logger.child({ taskId }).error("task.run_failed", { error });
 			this.#fail(taskId, error instanceof Error ? error.message : String(error));
 		} finally {
-			this.#runs.delete(taskId);
+			// 同じタスクの次の実行が同じセッションを記録から開き直すため、閉じ終えてから実行枠を外す。
 			if (run.opened !== undefined) await this.#closeSession(run.opened);
+			this.#runs.delete(taskId);
 			this.#pump();
+		}
+	}
+
+	// 前回のセッションがあれば記録から開き直し、なければ新しいセッションで依頼文から始める。
+	async #start(task: Task): Promise<Readonly<{ opened: OpenedAgentSession; restored: boolean }>> {
+		const restored = task.sessionId == null ? undefined : await this.#restore(task, task.sessionId);
+		if (restored !== undefined) return { opened: restored, restored: true };
+		const opened = await this.dependencies.openSession(
+			{ kind: "task", taskId: task.id },
+			workerModelOf(task),
+		);
+		return { opened, restored: false };
+	}
+
+	#firstInput(
+		taskId: string,
+		started: Readonly<{ restored: boolean }> | undefined,
+	): AgentInputMessage {
+		if (started !== undefined && !started.restored) return this.#assignmentInput(taskId);
+		const pending = this.#require(taskId).messages.some((message) => message.deliveredAt == null);
+		return started === undefined || pending
+			? this.#messagesInput(taskId)
+			: this.#resumeInput(taskId);
+	}
+
+	async #restore(task: Task, sessionId: string): Promise<OpenedAgentSession | undefined> {
+		const logger = this.dependencies.logger.child({ taskId: task.id });
+		try {
+			const restored = await this.dependencies.restoreSession(
+				{ kind: "task", taskId: task.id },
+				sessionId,
+				workerModelOf(task),
+			);
+			if (restored === undefined) {
+				logger.warn("task.session_restore_failed", { sessionId, reason: "transcript_missing" });
+			}
+			return restored;
+		} catch (error: unknown) {
+			logger.warn("task.session_restore_failed", { sessionId, error });
+			return undefined;
 		}
 	}
 
@@ -299,12 +371,15 @@ export class TaskService {
 		});
 		if (isStopped(run)) return undefined;
 		if (result.status !== "completed") throw new Error(describeRunFailure(result));
+		this.#markMessagesDelivered(taskId, run.steered);
+		run.steered.clear();
 		const current = this.#require(taskId);
-		if (isTerminalStatus(current.status)) return undefined;
+		// 実行中に渡せなかったメッセージは、終了報告の後でも同じセッションで渡して続ける。
 		if (current.messages.some((message) => message.deliveredAt == null)) {
-			this.#update(taskId, { status: "running" });
+			this.#update(taskId, { status: "running", outcome: null });
 			return [this.#messagesInput(taskId)];
 		}
+		if (isTerminalStatus(current.status)) return undefined;
 		if (current.status === "waiting_input") {
 			this.#parked.set(taskId, opened);
 			run.opened = undefined;
@@ -359,10 +434,20 @@ export class TaskService {
 	#messagesInput(taskId: string): AgentInputMessage {
 		const pending = this.#require(taskId).messages.filter((message) => message.deliveredAt == null);
 		this.#markMessagesDelivered(taskId);
-		return {
-			kind: "task_message",
-			text: JSON.stringify({ task_id: taskId, messages: pending.map(toMessageJson) }),
-		};
+		return toMessagesInput(taskId, pending);
+	}
+
+	#steer(taskId: string, run: ActiveRun, opened: OpenedAgentSession): void {
+		const pending = this.#require(taskId).messages.filter(
+			(message) => message.deliveredAt == null && !run.steered.has(message.id),
+		);
+		if (pending.length === 0) return;
+		for (const message of pending) run.steered.add(message.id);
+		opened.session.steer(toMessagesInput(taskId, pending));
+	}
+
+	#resumeInput(taskId: string): AgentInputMessage {
+		return { kind: "task_resume", text: JSON.stringify({ task_id: taskId }) };
 	}
 
 	#markMessagesDelivered(taskId: string, ids?: ReadonlySet<string>): Task {
@@ -409,7 +494,7 @@ export class TaskService {
 				report: toReportJson(report),
 			},
 		};
-		const delivery = this.dependencies.delivery.deliver(task.origin, event).then(
+		const delivery = this.dependencies.delivery.deliver(task.replyTo, event).then(
 			(outcome) => {
 				if (outcome === "rejected") {
 					this.dependencies.logger
@@ -457,7 +542,7 @@ export class TaskService {
 		});
 	}
 
-	#openTaskFor(origin: ToolOrigin, taskId: string): Task {
+	#visibleTaskFor(origin: ToolOrigin, taskId: string): Task {
 		const task = this.#tasks.get(taskId);
 		const viewer: TaskViewer | undefined =
 			origin.kind === "conversation"
@@ -467,9 +552,6 @@ export class TaskService {
 					: undefined;
 		if (task === undefined || viewer === undefined || !isVisibleTo(task, viewer)) {
 			throw new TaskError(`Task ${taskId} is not available here`);
-		}
-		if (isTerminalStatus(task.status)) {
-			throw new TaskError(`Task ${taskId} is already ${task.status}`);
 		}
 		return task;
 	}
@@ -508,6 +590,13 @@ export class TaskService {
 	}
 }
 
+function toTaskOrigin(origin: ToolOrigin): TaskOrigin {
+	if (origin.kind === "task") throw new TaskError("A background task cannot make requests");
+	return origin.kind === "event"
+		? { kind: "event", eventId: origin.eventId, eventType: origin.eventType }
+		: origin;
+}
+
 const STATUS_AFTER_REPORT: Readonly<Record<TaskReportKind, TaskStatus | undefined>> = {
 	progress: undefined,
 	milestone: undefined,
@@ -539,6 +628,13 @@ function toReportJson(report: TaskReport): JsonObject {
 		summary: report.summary,
 		artifacts: report.artifacts,
 		reported_at: report.reportedAt,
+	};
+}
+
+function toMessagesInput(taskId: string, messages: readonly TaskMessage[]): AgentInputMessage {
+	return {
+		kind: "task_message",
+		text: JSON.stringify({ task_id: taskId, messages: messages.map(toMessageJson) }),
 	};
 }
 

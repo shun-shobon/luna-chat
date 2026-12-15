@@ -59,12 +59,15 @@ const taskMessageSchema = z.strictObject({
 });
 
 export const taskSchema = z.strictObject({
-	version: z.literal(2),
+	version: z.literal(3),
 	id: z.string().min(1),
 	title: z.string(),
 	instructions: z.string(),
 	worker: taskWorkerSchema,
+	// 作成した依頼元。公開範囲を決める。
 	origin: taskOriginSchema,
+	// 報告の届け先。最後に task_message を送った依頼元で、送られていなければ作成した依頼元。
+	replyTo: taskOriginSchema,
 	private: z.boolean(),
 	status: z.enum(["queued", "running", "waiting_input", "completed", "failed", "cancelled"]),
 	attempts: z.number().int().min(0),
@@ -73,6 +76,8 @@ export const taskSchema = z.strictObject({
 	reports: z.array(taskReportSchema),
 	messages: z.array(taskMessageSchema),
 	outcome: z.string().nullable(),
+	// 最後に作業したセッション。続きの実行はこれを記録から開き直す。
+	sessionId: z.string().min(1).nullable(),
 });
 
 export type Task = Readonly<z.infer<typeof taskSchema>>;
@@ -146,6 +151,7 @@ export function summarizeTask(task: Task): JsonObject {
 		worker: task.worker.name,
 		status: task.status,
 		origin: describeOrigin(task.origin),
+		reply_to: describeOrigin(task.replyTo),
 		created_at: task.createdAt,
 		updated_at: task.updatedAt,
 		latest_report:
