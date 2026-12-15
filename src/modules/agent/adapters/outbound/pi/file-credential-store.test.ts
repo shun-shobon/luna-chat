@@ -1,15 +1,4 @@
-import {
-	chmod,
-	mkdir,
-	mkdtemp,
-	readdir,
-	readFile,
-	rename,
-	rm,
-	stat,
-	writeFile,
-} from "node:fs/promises";
-import type * as fsPromises from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -18,11 +7,6 @@ import type { Credential } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FileCredentialStore } from "./file-credential-store";
-
-vi.mock("node:fs/promises", async (importOriginal) => {
-	const actual = await importOriginal<typeof fsPromises>();
-	return { ...actual, rename: vi.fn(actual.rename) };
-});
 
 function oauth(access: string): Credential {
 	return { type: "oauth", access, refresh: "refresh", expires: 1, accountId: "account" };
@@ -40,7 +24,6 @@ describe("FileCredentialStore", () => {
 	});
 
 	afterEach(async () => {
-		vi.mocked(rename).mockClear();
 		await rm(root, { recursive: true, force: true });
 	});
 
@@ -76,28 +59,14 @@ describe("FileCredentialStore", () => {
 		expect((await stat(directory)).mode & 0o777).toBe(0o700);
 	});
 
-	it("一時ファイルからrenameで置き換え、一時ファイルを残さない", async () => {
+	// 置き換えの失敗時の後片付けは writeFileAtomic のテストで確かめる。
+	it("上書きしても一時ファイルを残さない", async () => {
 		const store = new FileCredentialStore(filePath);
 		await store.modify("openai-codex", async () => oauth("a1"));
 
 		await store.modify("openai-codex", async () => oauth("a2"));
 
-		const [from, to] = vi.mocked(rename).mock.calls[1] ?? [];
-		expect(path.dirname(String(from))).toBe(directory);
-		expect(to).toBe(filePath);
-		await expect(readdir(directory)).resolves.toEqual(["credentials.json"]);
-	});
-
-	it("置き換えに失敗しても元のファイルを保ち、一時ファイルを消す", async () => {
-		const store = new FileCredentialStore(filePath);
-		await store.modify("openai-codex", async () => oauth("a1"));
-		vi.mocked(rename).mockRejectedValueOnce(new Error("rename failed"));
-
-		await expect(store.modify("openai-codex", async () => oauth("a2"))).rejects.toThrow(
-			"rename failed",
-		);
-
-		await expect(store.read("openai-codex")).resolves.toEqual(oauth("a1"));
+		await expect(store.read("openai-codex")).resolves.toEqual(oauth("a2"));
 		await expect(readdir(directory)).resolves.toEqual(["credentials.json"]);
 	});
 
