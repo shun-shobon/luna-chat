@@ -103,13 +103,13 @@ export const DEFAULT_WORKSPACE_CONFIG: WorkspaceConfig = {
 			choices: {
 				standard: {
 					provider: "claude-code",
-					model: "claude-opus-5-5",
+					model: "claude-opus-5-6",
 					thinking: "medium",
 					description: "Most background work: research, coding, and file or media production.",
 				},
 				light: {
 					provider: "claude-code",
-					model: "claude-sonnet-5-5",
+					model: "claude-sonnet-5-6",
 					thinking: "medium",
 					description:
 						"Simple, well-defined work such as collecting information or routine file edits.",

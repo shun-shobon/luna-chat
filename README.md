@@ -79,7 +79,7 @@ DISCORD_BOT_TOKEN=... pnpm start
 
 ### Claudeのモデルを使う
 
-Lunaを動かすユーザーで `claude` をPATHに置き、`LUNA_HOME/claude-code` を設定ディレクトリにしてログインしておくと、`config.toml` の `[models.*]` で `claude-code/claude-opus-5-5` などを選べます（[agent.md](./docs/agent.md)）。リクエストはClaude Code CLIを通してサブスクリプションの枠で送られ、超過課金に回された時点でLunaは実行を止めます。
+Lunaを動かすユーザーで `claude` をPATHに置き、`LUNA_HOME/claude-code` を設定ディレクトリにしてログインしておくと、`config.toml` の `[models.*]` で `claude-code/claude-opus-5-6` などを選べます（[agent.md](./docs/agent.md)）。リクエストはClaude Code CLIを通してサブスクリプションの枠で送られ、超過課金に回された時点でLunaは実行を止めます。
 
 ```sh
 CLAUDE_CONFIG_DIR="$LUNA_HOME/claude-code" claude auth login
