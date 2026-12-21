@@ -65,7 +65,7 @@ export function createAgentModels(lunaHomeDir: string): Models {
 	const models = createModels({
 		credentials: new FileCredentialStore(credentialsPath(lunaHomeDir)),
 	});
-	models.setProvider(withGpt62Models(openaiCodexProvider()));
+	models.setProvider(withNewerCodexModels(openaiCodexProvider()));
 	models.setProvider(claudeCodeProvider({ configDir: claudeCodeConfigDir(lunaHomeDir) }));
 	models.setProvider(
 		antigravityProvider({
@@ -76,8 +76,8 @@ export function createAgentModels(lunaHomeDir: string): Models {
 	return models;
 }
 
-// pi-ai 1.5.2 の一覧にまだ無い。上流（earendil-works/pi cead615）の定義に合わせて前の世代を写す。6.2 入りの pi-ai へ上げたら消す。
-function withGpt62Models(
+// pi-ai 1.5.2 の一覧にまだ無い。上流（earendil-works/pi）の定義に合わせて前の世代を写す。入った pi-ai へ上げたら消す。
+function withNewerCodexModels(
 	provider: Provider<"openai-codex-responses">,
 ): Provider<"openai-codex-responses"> {
 	const findModel = (id: string) => {
@@ -87,22 +87,23 @@ function withGpt62Models(
 		}
 		return model;
 	};
+	// 文脈長は gpt-6-astra の 272K（Codex の既定）のまま。Codex は 872K まで受け付けるが、272K を超えると倍の料金の区分になる。
+	const astra = (id: string, name: string) => ({
+		...findModel("gpt-6-astra"),
+		id,
+		name,
+		cost: {
+			input: 8,
+			output: 40,
+			cacheRead: 0.4,
+			cacheWrite: 10,
+			tiers: [{ inputTokensAbove: 272_000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 }],
+		},
+	});
 	const added = [
 		{ ...findModel("gpt-6.1-sol"), id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
-		{
-			...findModel("gpt-6-astra"),
-			id: "gpt-6.2-astra",
-			name: "GPT-6.2 Astra",
-			cost: {
-				input: 8,
-				output: 40,
-				cacheRead: 0.4,
-				cacheWrite: 10,
-				tiers: [
-					{ inputTokensAbove: 272_000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 },
-				],
-			},
-		},
+		astra("gpt-6.2-astra", "GPT-6.2 Astra"),
+		astra("gpt-6.3-astra", "GPT-6.3 Astra"),
 	];
 	return {
 		...provider,
