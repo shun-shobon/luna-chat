@@ -13,7 +13,9 @@ describe("CLAUDE_CODE_MODELS", () => {
 	it("pi-ai の Anthropic の定義を Claude Code 用に写す", () => {
 		expect(CLAUDE_CODE_MODELS.map((model) => model.id)).toEqual([
 			"claude-fable-5-2",
+			"claude-opus-5-6",
 			"claude-opus-5-5",
+			"claude-sonnet-5-6",
 			"claude-sonnet-5-5",
 			"claude-haiku-5-5",
 		]);
@@ -28,8 +30,8 @@ describe("CLAUDE_CODE_MODELS", () => {
 			});
 			expect(model).not.toHaveProperty("compat");
 		}
-		expect(CLAUDE_CODE_MODELS.find((model) => model.id === "claude-opus-5-5")).toMatchObject({
-			name: "Claude Opus 5.5",
+		expect(CLAUDE_CODE_MODELS.find((model) => model.id === "claude-opus-5-6")).toMatchObject({
+			name: "Claude Opus 5.6",
 			reasoning: true,
 			input: ["text", "image"],
 			thinkingLevelMap: { off: null, low: "low", high: "high", max: "max" },
@@ -37,8 +39,8 @@ describe("CLAUDE_CODE_MODELS", () => {
 	});
 
 	it("pi-ai の定義から思考とツール変更への対応を決める", () => {
-		expect(supportsAdaptiveThinking("claude-opus-5-5")).toBe(true);
-		expect(supportsDisabledThinking("claude-opus-5-5")).toBe(false);
+		expect(supportsAdaptiveThinking("claude-opus-5-6")).toBe(true);
+		expect(supportsDisabledThinking("claude-opus-5-6")).toBe(false);
 		expect(supportsDisabledThinking("claude-haiku-5-5")).toBe(true);
 		expect(supportsNativeToolChanges("claude-fable-5-2")).toBe(true);
 	});

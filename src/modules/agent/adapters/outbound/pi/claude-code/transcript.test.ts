@@ -284,6 +284,8 @@ describe("prepareTools と buildExtraBody", () => {
 		});
 		// Opus 5.5 などは disabled を拒む（上流 issue #2）。
 		for (const id of [
+			"claude-opus-5-6",
+			"claude-sonnet-5-6",
 			"claude-opus-5-5",
 			"claude-sonnet-5-5",
 			"claude-fable-5-2",

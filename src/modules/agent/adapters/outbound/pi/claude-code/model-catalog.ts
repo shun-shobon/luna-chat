@@ -11,7 +11,9 @@ type ClaudeCodeModel = Model<typeof API_ID>;
 // どれも元から 1M のモデルで、[1m] を付けても Claude Code が送る前に外すだけで何も変わらない。
 const CLAUDE_CODE_MODEL_IDS = [
 	"claude-fable-5-2",
+	"claude-opus-5-6",
 	"claude-opus-5-5",
+	"claude-sonnet-5-6",
 	"claude-sonnet-5-5",
 	"claude-haiku-5-5",
 ] as const;

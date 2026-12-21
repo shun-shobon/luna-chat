@@ -7,7 +7,7 @@
 エージェントは、Lunaのプロセス内でpi（`@earendil-works/pi-agent-core` と `@earendil-works/pi-ai`）を使って実行する。モデルの提供元は次の3つで、`[models]` ごとに選べる。
 
 - `openai-codex`: ChatGPTのサブスクリプションをOAuthで使う。
-- `claude-code`: Claudeのサブスクリプション（Pro・Max）を、Claude Code CLI を通して使う。モデルは `claude-fable-5-2`・`claude-opus-5-5`・`claude-sonnet-5-5`・`claude-haiku-5-5`。
+- `claude-code`: Claudeのサブスクリプション（Pro・Max）を、Claude Code CLI を通して使う。モデルは `claude-fable-5-2`・`claude-opus-5-6`・`claude-opus-5-5`・`claude-sonnet-5-6`・`claude-sonnet-5-5`・`claude-haiku-5-5`。5.6 のモデルには Claude Code 2.1.354 以降を使う（それより古い版は最大出力を 32,000 トークンに下げて送る）。
 - `antigravity`: GoogleのAntigravityのアカウントを、Antigravity CLI（`agy`）を通して使う。モデルは `gemini-4-neon`（Google AI Pro・Ultraの有料プランだけ）と `gemini-4-hydrogen`（無料のアカウントでも使える）で、推論強度は `low`・`medium`・`high`・`xhigh` のいずれか（`off`・`minimal` は選べない）。
 
 `antigravity` のモデルは、たとえば次のように選ぶ。
