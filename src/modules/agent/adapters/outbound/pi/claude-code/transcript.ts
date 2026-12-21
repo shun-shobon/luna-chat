@@ -26,6 +26,13 @@ import type { NativeContentBlock, NativeFrame, NativeMessage } from "./native-ty
 export const TOOL_PREFIX = "mcp__pi__";
 const NATIVE_REPLAY_DIAGNOSTIC = "claude-code.native-assistant.v1";
 export const NATIVE_TOOL_CHANGES_BETA = "mid-conversation-tool-changes-2026-07-01";
+export const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
+
+// 思考ブロックは、書かれた時点の system・ツール・履歴が変わると API に拒まれる。luna は要約への置き換えや再開でそれらを変えるため、合わなくなった思考だけを外して続けさせる。
+const ADAPTIVE_THINKING = {
+	type: "adaptive",
+	block_binding: { prefix_mismatch_behavior: "drop_block" },
+};
 
 const DEFERRED_TOOL_PLACEHOLDER = {
 	name: "__pi_deferred_placeholder__",
@@ -426,14 +433,14 @@ export function buildExtraBody(
 
 	if (options?.reasoning !== undefined) {
 		if (supportsAdaptiveThinking(modelId)) {
-			body["thinking"] = { type: "adaptive", display: "summarized" };
+			body["thinking"] = { ...ADAPTIVE_THINKING, display: "summarized" };
 		}
 		body["output_config"] = {
 			effort: options.reasoning === "minimal" ? "low" : options.reasoning,
 		};
 	} else if (!supportsDisabledThinking(modelId)) {
 		// Opus 5.5 などは disabled を拒むため、適応的思考の最小の effort で代える。
-		body["thinking"] = { type: "adaptive" };
+		body["thinking"] = ADAPTIVE_THINKING;
 		body["output_config"] = { effort: "low" };
 	} else {
 		body["thinking"] = { type: "disabled" };

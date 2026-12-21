@@ -191,12 +191,12 @@ thinking = "medium"
 default = "standard"
 
 [models.worker.choices.standard]
-model = "claude-code/claude-opus-5-5"
+model = "claude-code/claude-opus-5-6"
 thinking = "medium"
 description = "Most background work: research, coding, and file or media production."
 
 [models.worker.choices.light]
-model = "claude-code/claude-sonnet-5-5"
+model = "claude-code/claude-sonnet-5-6"
 thinking = "medium"
 description = "Simple, well-defined work such as collecting information or routine file edits."
 
@@ -214,7 +214,7 @@ model = "claude-code/claude-haiku-5-5"
 thinking = "off"
 ```
 
-- `[models.*]` の `model` は `provider/model` の形（例: `claude-code/claude-opus-5-5`。提供元は [agent.md](./agent.md)）とし、`thinking` は `off`・`minimal`・`low`・`medium`・`high`・`xhigh` のいずれかとする。起動時に、提供元のモデルのカタログにない組み合わせ（モデルが存在しない、またはモデルがその推論強度に対応しない）は不正として起動を中止する。
+- `[models.*]` の `model` は `provider/model` の形（例: `claude-code/claude-opus-5-6`。提供元は [agent.md](./agent.md)）とし、`thinking` は `off`・`minimal`・`low`・`medium`・`high`・`xhigh` のいずれかとする。起動時に、提供元のモデルのカタログにない組み合わせ（モデルが存在しない、またはモデルがその推論強度に対応しない）は不正として起動を中止する。
 - `[models.worker]` は作業エージェントの選択肢で、`[models.worker.choices.<名前>]` に `model`・`thinking`・`description`（1〜500文字）を書き、`default` にその中の名前を1つ書く。名前は英小文字か数字で始まり、英小文字・数字・`_`・`-` からなる32文字以内とする。依頼元のエージェントには名前と `description` だけを見せるので、`description` にはどんな作業に向くかを書く。`[models.worker]` を書く場合、`default` と1つ以上の選択肢、選択肢のすべての項目を必須とし、`default` が選択肢にない設定は不正とする。
 - `*_ms` のうちタイマーとして使う値（`transcript_retention_ms` 以外）は、Node.jsのタイマー上限である `2147483647` 以下でなければならない。
 

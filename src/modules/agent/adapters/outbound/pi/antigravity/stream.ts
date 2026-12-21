@@ -13,7 +13,6 @@ import type {
 	ThinkingContent,
 	TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { mapStopReasonString } from "@earendil-works/pi-ai/api/google-shared";
 
 import { runAntigravityGeneration } from "./agy-cli";
 import type { AgyProcessPool } from "./agy-pool";
@@ -41,6 +40,20 @@ function emptyUsage(): AssistantMessage["usage"] {
 	};
 }
 
+function mapFinishReason(reason: string): "stop" | "length" | "error" {
+	switch (reason) {
+		case "STOP": {
+			return "stop";
+		}
+		case "MAX_TOKENS": {
+			return "length";
+		}
+		default: {
+			return "error";
+		}
+	}
+}
+
 // Gemini の応答の部品を pi のイベントへ順に写す。pi-ai の google-generative-ai と同じ区切り方をする。
 class EventTranslator {
 	#current: TextContent | ThinkingContent | undefined;
@@ -62,7 +75,7 @@ class EventTranslator {
 		for (const part of candidate?.content?.parts ?? []) this.#part(part);
 		if (candidate?.finishReason !== undefined) {
 			this.output.rawStopReason = candidate.finishReason;
-			const stopReason = mapStopReasonString(candidate.finishReason);
+			const stopReason = mapFinishReason(candidate.finishReason);
 			this.output.stopReason =
 				stopReason === "stop" && this.output.content.some((block) => block.type === "toolCall")
 					? "toolUse"
