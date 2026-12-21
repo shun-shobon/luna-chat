@@ -156,7 +156,7 @@ export function buildGeminiRequest(
 	const initialSystem = getInitialSystemMessage(normalized.messages);
 	const systemText = initialSystem ? getSystemMessageText(initialSystem) : "";
 	const currentTools = getCurrentTools(normalized.messages);
-	const strict = supportsGoogleStrictToolSampling(model.id);
+	const strict = supportsGoogleStrictToolSampling(googleModel);
 	const mode =
 		currentTools.length > 0
 			? resolveGoogleFunctionCallingMode(currentTools, options?.toolChoice, strict)
