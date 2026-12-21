@@ -8,6 +8,7 @@ export const BASE_URL = "process://claude-code";
 type ClaudeCodeModel = Model<typeof API_ID>;
 
 // Claude Code の --model にはモデルIDをそのまま渡す。文脈長も pi-ai の定義どおり（2026-11-19 に Max で 1M を実測）。
+// どれも元から 1M のモデルで、[1m] を付けても Claude Code が送る前に外すだけで何も変わらない。
 const CLAUDE_CODE_MODEL_IDS = [
 	"claude-fable-5-2",
 	"claude-opus-5-5",

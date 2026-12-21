@@ -387,6 +387,8 @@ function processEnvironment(
 		CLAUDE_CODE_MAX_RETRIES: "0",
 		DISABLE_AUTO_COMPACT: "1",
 		DISABLE_COMPACT: "1",
+		// 履歴を流し込んだプロセスは使用量を知らず、送る前に「バイト数÷3」で見積もって止める。英語の思考本文が多いと実際の約2倍になり、1M に届く前に止まるため、上限の判定は API に任せる。
+		CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE: "1000000000",
 		CLAUDE_CODE_TOTAL_TOKENS_REMINDER: "off",
 		DISABLE_ERROR_REPORTING: "1",
 		CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
