@@ -259,13 +259,21 @@ describe("prepareTools と buildExtraBody", () => {
 	it("思考の指定をモデルの対応に合わせる", () => {
 		expect(buildExtraBody("claude-sonnet-5-5", [], { reasoning: "minimal" })).toEqual({
 			tools: [],
-			thinking: { type: "adaptive", display: "summarized" },
+			thinking: {
+				type: "adaptive",
+				display: "summarized",
+				block_binding: { prefix_mismatch_behavior: "drop_block" },
+			},
 			output_config: { effort: "low" },
 		});
 		expect(buildExtraBody("claude-opus-5-5", [], { reasoning: "high", maxTokens: 10 })).toEqual({
 			tools: [],
 			max_tokens: 10,
-			thinking: { type: "adaptive", display: "summarized" },
+			thinking: {
+				type: "adaptive",
+				display: "summarized",
+				block_binding: { prefix_mismatch_behavior: "drop_block" },
+			},
 			output_config: { effort: "high" },
 		});
 		// Haiku 5.5 は thinking.type: disabled を受け付ける。
@@ -275,10 +283,14 @@ describe("prepareTools と buildExtraBody", () => {
 			context_management: { edits: [] },
 		});
 		// Opus 5.5 などは disabled を拒む（上流 issue #2）。
-		for (const id of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"]) {
+		for (const id of [
+			"claude-opus-5-5",
+			"claude-sonnet-5-5",
+			"claude-fable-5-2",
+		]) {
 			expect(buildExtraBody(id, [], {})).toEqual({
 				tools: [],
-				thinking: { type: "adaptive" },
+				thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
 				output_config: { effort: "low" },
 			});
 		}

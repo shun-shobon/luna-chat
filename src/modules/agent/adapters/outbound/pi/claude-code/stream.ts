@@ -38,6 +38,7 @@ import {
 	prepareMessages,
 	prepareNativeTranscript,
 	prepareTools,
+	THINKING_BINDING_BETA,
 	TOOL_PREFIX,
 } from "./transcript";
 
@@ -506,7 +507,7 @@ export function streamClaudeCode(
 				env: options?.env,
 				initialSystemMessages,
 				nativeSystemInjections: nativeTranscript?.systemInjections,
-				betas: nativeTranscript ? [NATIVE_TOOL_CHANGES_BETA] : undefined,
+				betas: [THINKING_BINDING_BETA, ...(nativeTranscript ? [NATIVE_TOOL_CHANGES_BETA] : [])],
 				sessionId: options?.cacheRetention === "none" ? undefined : options?.sessionId,
 				onEvent: (event) => {
 					translator.event(event);
