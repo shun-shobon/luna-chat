@@ -123,6 +123,7 @@ PiAgentSession ─► Models.streamSimple ─► claude-code provider
 - `keepSpareClaudeProcess(sessionId)` で登録したセッション（音声モードの表）は、毎回の要求が続きにならない前提で、起動済みの予備プロセスを1つ控える。予備は再利用の枠に入れず、会話の温まったプロセスを追い出さない。起動の条件の指紋が違えば予備を捨てて起動し直し、5分で入れ替える。予備の起動の失敗は報告せず、次の要求が自分で起動して失敗を返す。
 - 応答のネイティブの内容（署名付きの思考を含む）は assistant メッセージの diagnostics（`claude-code.native-assistant.v1`）に載せ、次の再生で使う。そのぶんセッションの記録が大きくなる。
 - モデルの一覧は静的で、pi-ai の anthropic のカタログから写し、料金は0にする。文脈長（1M）と最大出力（128K）は、Max のアカウントで Claude Code が報告する値と一致する。
+- 文脈長の上限は API の拒否だけで判定し、Claude Code の送信前の判定は `CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE` で外す。履歴を流し込んだプロセスは使用量を知らず、思考の本文などのバイト数を3で割って見積もるため、英語の思考が多い履歴では実際の約2倍になり、1M に届く前に「Prompt is too long」で止まる（2026-12 に本番で実測 49万トークンで発生）。
 - `rate_limit_event` の `isUsingOverage` が立った応答と、超過課金を求める拒否は「Claude Code billing」で始まるエラーにし、`classifyAgentError` が `usage_limit` に分類する。
 
 ### Antigravity プロバイダ
