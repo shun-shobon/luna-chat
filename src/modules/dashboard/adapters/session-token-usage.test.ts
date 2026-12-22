@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 
 import type { UsageDay } from "../domain/token-usage";
-import type { OpenTranscript } from "./session-file-usage";
+import type { OpenTranscript, SessionFileUsage } from "./session-file-usage";
 import { SessionTokenUsage } from "./session-token-usage";
 
 const COUNTS = { input: 2, output: 3, cacheRead: 5, cacheWrite: 7 };
@@ -21,13 +21,15 @@ describe("SessionTokenUsage", () => {
 	let now: Date;
 	let usage: SessionTokenUsage;
 	let openTranscript: Mock<OpenTranscript>;
+	let usageFile: ReturnType<typeof createUsageFile>;
 
 	beforeEach(async () => {
 		sessionsDir = await mkdtemp(join(tmpdir(), "session-token-usage-"));
 		await mkdir(join(sessionsDir, "2026-11-30"));
 		now = new Date(2026, 11, 1, 10);
 		openTranscript = vi.fn(async (path) => await open(path, "r"));
-		usage = new SessionTokenUsage({ sessionsDir, now: () => now, openTranscript });
+		usageFile = createUsageFile();
+		usage = new SessionTokenUsage({ sessionsDir, now: () => now, openTranscript, usageFile });
 	});
 
 	afterEach(async () => {
@@ -116,6 +118,35 @@ describe("SessionTokenUsage", () => {
 		expect(readPositions()).toEqual([]);
 	});
 
+	it("再起動の後は、保存した集計値に追記分だけを足す", async () => {
+		await writeFile(transcriptPath(), ASSISTANT_LINE);
+		await writeFile(transcriptPath("unchanged.jsonl"), ASSISTANT_LINE);
+		await usage.dailyUsage();
+		await appendFile(transcriptPath(), ASSISTANT_LINE);
+
+		usage = new SessionTokenUsage({ sessionsDir, now: () => now, openTranscript, usageFile });
+		const readPositions = await watchReadPositions(openTranscript, transcriptPath());
+		const days = await usage.dailyUsage();
+
+		expect(dayOf(days, "2026-11-30")[0]?.input).toBe(6);
+		expect(Math.min(...readPositions())).toBe(ASSISTANT_LINE.length);
+	});
+
+	it("集計値が変わったときだけ保存する", async () => {
+		await writeFile(transcriptPath(), ASSISTANT_LINE);
+		await usage.dailyUsage();
+		expect(usageFile.save).toHaveBeenCalledTimes(1);
+
+		expireCache();
+		await usage.dailyUsage();
+		expect(usageFile.save).toHaveBeenCalledTimes(1);
+
+		await rm(transcriptPath());
+		expireCache();
+		await usage.dailyUsage();
+		expect(usageFile.save).toHaveBeenLastCalledWith(new Map());
+	});
+
 	it("切り詰め・入れ替え・削除を反映する", async () => {
 		await writeFile(transcriptPath(), ASSISTANT_LINE.repeat(3));
 		expect(await inputOn("2026-11-30")).toBe(6);
@@ -202,4 +233,15 @@ async function watchReadPositions(
 	openTranscript.mockResolvedValueOnce(handle);
 
 	return () => read.mock.calls.map((call) => Number(call.at(3)));
+}
+
+// 保存した集計値を、再起動をまたぐ間だけメモリに持つ。
+function createUsageFile() {
+	let saved: ReadonlyMap<string, SessionFileUsage> = new Map();
+	return {
+		load: vi.fn(async () => new Map(saved)),
+		save: vi.fn(async (files: ReadonlyMap<string, SessionFileUsage>) => {
+			saved = files;
+		}),
+	};
 }

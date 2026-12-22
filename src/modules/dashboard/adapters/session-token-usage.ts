@@ -8,6 +8,7 @@ import type { UsageDay } from "../domain/token-usage";
 import type { TokenUsagePort } from "../ports/token-usage-port";
 import { readSessionFileUsage } from "./session-file-usage";
 import type { OpenTranscript, SessionFileUsage } from "./session-file-usage";
+import type { SessionUsageFile } from "./session-usage-file";
 
 const USAGE_DAYS = 30;
 
@@ -18,6 +19,13 @@ type CachedUsage = Readonly<{
 	date: string;
 	expiresAt: number;
 	days: readonly UsageDay[];
+}>;
+
+type SessionTokenUsageInput = Readonly<{
+	sessionsDir: string;
+	now: () => Date;
+	openTranscript: OpenTranscript;
+	usageFile: Pick<SessionUsageFile, "load" | "save">;
 }>;
 
 type ScanResult = Readonly<{
@@ -54,22 +62,34 @@ async function listTranscriptPaths(directory: string): Promise<string[]> {
 	}
 }
 
+// 変わっていないファイルは前回と同じ集計値のオブジェクトを使い回すため、参照で比べる。
+function hasChanged(
+	previous: ReadonlyMap<string, SessionFileUsage>,
+	current: ReadonlyMap<string, SessionFileUsage>,
+): boolean {
+	return (
+		previous.size !== current.size ||
+		[...current].some(([path, usage]) => previous.get(path) !== usage)
+	);
+}
+
 // LUNA_HOME/sessions/YYYY-MM-DD/*.jsonl から日別のトークン使用量を集計する。
-// 前回読んだファイルの読み取り位置と集計値を持ち、再集計では追記された分だけを読む。
+// 前回読んだファイルの読み取り位置と集計値を持って保存もし、再集計では、再起動の後でも追記された分だけを読む。
 export class SessionTokenUsage implements TokenUsagePort {
 	readonly #sessionsDir: string;
 	readonly #now: () => Date;
 	readonly #openTranscript: OpenTranscript;
-	#files = new Map<string, SessionFileUsage>();
+	readonly #usageFile: SessionTokenUsageInput["usageFile"];
+	// 最初の集計で保存済みの集計値を読み込むまでは undefined。
+	#files: ReadonlyMap<string, SessionFileUsage> | undefined;
 	#cached: CachedUsage | undefined;
 	#inFlight: Promise<readonly UsageDay[]> | undefined;
 
-	constructor(
-		input: Readonly<{ sessionsDir: string; now: () => Date; openTranscript: OpenTranscript }>,
-	) {
+	constructor(input: SessionTokenUsageInput) {
 		this.#sessionsDir = input.sessionsDir;
 		this.#now = input.now;
 		this.#openTranscript = input.openTranscript;
+		this.#usageFile = input.usageFile;
 	}
 
 	async dailyUsage(): Promise<readonly UsageDay[]> {
@@ -93,7 +113,8 @@ export class SessionTokenUsage implements TokenUsagePort {
 
 	async #refresh(now: Date): Promise<readonly UsageDay[]> {
 		// 途中で失敗したら、前回の読み取り位置と結果を残したまま例外にし、次の取得で読み直す。
-		const { days, files } = await this.#scan(recentLocalDates(now));
+		const previous = this.#files ?? (await this.#usageFile.load());
+		const { days, files } = await this.#scan(recentLocalDates(now), previous);
 
 		// 期間外になったファイルや消えたファイルは、ここで手放す。
 		this.#files = files;
@@ -103,10 +124,17 @@ export class SessionTokenUsage implements TokenUsagePort {
 			days,
 		};
 
+		if (hasChanged(previous, files)) {
+			await this.#usageFile.save(files);
+		}
+
 		return days;
 	}
 
-	async #scan(dates: readonly string[]): Promise<ScanResult> {
+	async #scan(
+		dates: readonly string[],
+		previous: ReadonlyMap<string, SessionFileUsage>,
+	): Promise<ScanResult> {
 		const files = new Map<string, SessionFileUsage>();
 		const days: UsageDay[] = [];
 
@@ -115,7 +143,7 @@ export class SessionTokenUsage implements TokenUsagePort {
 			const paths = await listTranscriptPaths(join(this.#sessionsDir, date));
 
 			for (const path of paths) {
-				const fileUsage = await this.#readFile(path);
+				const fileUsage = await this.#readFile(path, previous.get(path));
 				if (fileUsage === undefined) {
 					continue;
 				}
@@ -130,9 +158,12 @@ export class SessionTokenUsage implements TokenUsagePort {
 		return { days, files };
 	}
 
-	async #readFile(path: string): Promise<SessionFileUsage | undefined> {
+	async #readFile(
+		path: string,
+		previous: SessionFileUsage | undefined,
+	): Promise<SessionFileUsage | undefined> {
 		try {
-			return await readSessionFileUsage(this.#openTranscript, path, this.#files.get(path));
+			return await readSessionFileUsage(this.#openTranscript, path, previous);
 		} catch (error: unknown) {
 			// 一覧を取ってから開くまでの間に消えたファイルは、記録がないものとして扱う。
 			if (hasErrorCode(error, "ENOENT")) {

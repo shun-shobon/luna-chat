@@ -22,6 +22,7 @@ import { MemoryFileViews } from "../modules/conversation/adapters/memory-file-vi
 import { ConversationCoordinator } from "../modules/conversation/application/conversation-coordinator";
 import type { AcceptedConversationEvent } from "../modules/conversation/domain/conversation-session";
 import { SessionTokenUsage } from "../modules/dashboard/adapters/session-token-usage";
+import { SessionUsageFile } from "../modules/dashboard/adapters/session-usage-file";
 import { DashboardService } from "../modules/dashboard/application/dashboard-service";
 import { DiscordActionAdapter } from "../modules/discord/adapters/discord-action-adapter";
 import {
@@ -568,6 +569,10 @@ export async function startLunaApplication(
 				sessionsDir: resolve(workspace.lunaHomeDir, "sessions"),
 				openTranscript: async (path) => await open(path, "r"),
 				now: () => new Date(),
+				usageFile: new SessionUsageFile({
+					filePath: resolve(workspace.lunaHomeDir, "state", "token-usage.json"),
+					logger,
+				}),
 			}),
 			hostname: environment.dashboardHost,
 			port: environment.dashboardPort,
