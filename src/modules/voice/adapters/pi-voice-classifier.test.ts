@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PiInterruptClassifier } from "./pi-interrupt-classifier";
+import { PiVoiceClassifier } from "./pi-voice-classifier";
 
 const QUESTION = { heard: "ちょっと待って", lunaSaying: "明日は晴れるみたいだよ。" };
 
@@ -34,8 +34,16 @@ function decision(choice: unknown): Response {
 	});
 }
 
+function finishedWith(probability: number): Response {
+	return Response.json({
+		model: "gpt-6-luna",
+		answers: [{ type: "predicate", name: "turn", probability }],
+		usage: { input_tokens: 80, output_tokens: 0, total_tokens: 80 },
+	});
+}
+
 async function classifier(fetch: typeof globalThis.fetch, timeoutMs = 2000) {
-	return await PiInterruptClassifier.create({
+	return await PiVoiceClassifier.create({
 		provider: "openai",
 		model: "gpt-6-luna",
 		timeoutMs,
@@ -51,7 +59,7 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 });
 
-describe("PiInterruptClassifier", () => {
+describe("PiVoiceClassifier", () => {
 	it("聞こえた声と読み上げ中の文を Decisions API の3択で尋ね、選ばれた判定を返す", async () => {
 		const { fetch, requests } = fetchWith(() => decision("interruption"));
 
@@ -73,6 +81,37 @@ describe("PiInterruptClassifier", () => {
 				},
 			],
 		});
+	});
+
+	it.each([
+		[0.9, true],
+		[0.1, false],
+	])("言い終えたかを末尾の句点を外して尋ね、確率%dなら%sを返す", async (probability, expected) => {
+		const { fetch, requests } = fetchWith(() => finishedWith(probability));
+
+		const finished = await (
+			await classifier(fetch)
+		).hasFinished(
+			{ heard: "友達と。それから。", lunaSaid: "誰と行ったの？" },
+			new AbortController().signal,
+		);
+
+		expect(finished).toBe(expected);
+		expect(requests[0]?.body).toMatchObject({
+			input: JSON.stringify({ luna_said: "誰と行ったの？", heard: "友達と。それから" }),
+			questions: [{ type: "predicate", name: "turn" }],
+		});
+	});
+
+	it("言い終えたかの判定で違う種類の答えが返ったら例外にする", async () => {
+		const { fetch } = fetchWith(() => decision("interruption"));
+
+		await expect(
+			(await classifier(fetch)).hasFinished(
+				{ heard: "あの", lunaSaid: "" },
+				new AbortController().signal,
+			),
+		).rejects.toThrow(/did not return a predicate answer/u);
 	});
 
 	it("HTTP の失敗は再試行せずに例外にする", async () => {
@@ -112,7 +151,7 @@ describe("PiInterruptClassifier", () => {
 	it("カタログにない判定モデルと鍵のない提供元は作る時に断る", async () => {
 		const { fetch } = fetchWith(() => decision("backchannel"));
 		await expect(
-			PiInterruptClassifier.create({ provider: "openai", model: "missing", timeoutMs: 1, fetch }),
+			PiVoiceClassifier.create({ provider: "openai", model: "missing", timeoutMs: 1, fetch }),
 		).rejects.toThrow("Unknown classifier model: openai/missing");
 
 		vi.stubEnv("OPENAI_API_KEY", undefined);

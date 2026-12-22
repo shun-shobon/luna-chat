@@ -41,6 +41,8 @@ function setup() {
 	const turns = new TurnTracker(
 		{
 			transcriber: voices.transcriber,
+			turnEndClassifier: { hasFinished: async () => true },
+			lunaSaid: () => "",
 			speakerName,
 			logger,
 			now: () => Date.now(),

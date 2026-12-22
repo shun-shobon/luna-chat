@@ -22,7 +22,7 @@ tts_emoji = false
 - 音声認識と読み上げは、別に動かした speech.cpp の `speech serve`（OpenAI 互換API）で行う。`stt_url` に認識、`tts_url` に読み上げのサーバーのURL（`http` か `https`）を書く。モデルはサーバーの側で選ぶ。
 - `vad_model` は Silero VAD の `.onnx` のファイルとする。声の検知はLunaのプロセス内で行い、起動時に読めなければ起動を中止する。
 - `tts_voice` は `speech serve --add-voice` で登録した声の名前とする。読み方の指示として絵文字を読むモデル（Irodori-TTS）では `tts_emoji` を `true` にする。
-- `interrupt_model` は割り込み判定に使う決定モデル（`provider/model`）で、`openai/gpt-6-luna`（OpenAIのDecisions API）か、TypeSafe の Jev（`typesafe/jev` など）を選べる。提供元のカタログにない、または提供元の鍵（`OPENAI_API_KEY`・`TYPESAFE_API_KEY`）がなければ起動を中止する。
+- `interrupt_model` は割り込みの判定と、言い終えたかの判定に使う決定モデル（`provider/model`）で、`openai/gpt-6-luna`（OpenAIのDecisions API）か、TypeSafe の Jev（`typesafe/jev` など）を選べる。提供元のカタログにない、または提供元の鍵（`OPENAI_API_KEY`・`TYPESAFE_API_KEY`）がなければ起動を中止する。
 - 音声モードの返事に使うモデルは `[models.voice]`（[SPEC.md](./SPEC.md) の設定）で選ぶ。
 
 ## 参加とモード
@@ -54,7 +54,9 @@ tts_emoji = false
 - 区切った音声は、Silero VAD（`vad_model`）で声の区間を探し、前後0.2秒を残して区間だけをつなげて認識する。声の区間がなければ認識しない。無音や雑音からの誤認識を防ぐため。
 - 認識は、16kHz・16bitモノラルのWAVと `language: "ja"` を `POST /v1/audio/transcriptions` に送って行う。1回を5秒で打ち切り、再試行しない。
 - 認識に失敗した区切りはログに残し、そのターンに何も足さない。
-- 区切りの後 `turn_wait_ms` の間に同じ話者の声がなければ、ターンを確定する。認識結果が接続助詞や言いよどみ（「〜けど」「〜から」「えっと」など）で終わり文が途中に見えるときは、`unfinished_turn_wait_ms` まで待つ。待っている間に同じ話者が話し始めたら確定を待たず、次の区切りで音声をつなげて最初から認識し直す。断片ごとの文字列をつなぐと境目で認識が崩れるため。
+- 認識が済むと、言い終えたかを `interrupt_model` に尋ねる。聞き取った発話（末尾の句点は外す）と、その直前にエージェントが声に出していたことを渡す。テキストモードと、間に人の発話を挟んだ時は、後者を空にする。
+- 認識が済んでから `turn_wait_ms` の間に同じ話者の声がなければ、ターンを確定する。その間に「まだ途中」と判定されたときだけ、`unfinished_turn_wait_ms` まで待つ。判定が間に合わない時と失敗した時は、待ちを延ばさない。
+- 待っている間に同じ話者が話し始めたら確定を待たず、次の区切りで音声をつなげて最初から認識し直す。断片ごとの文字列をつなぐと境目で認識が崩れるため。
 - 認識結果が空だった区切りは、そのターンに何も足さない。空の区切りしかない話者のターンは確定しない。
 - 人がいるVCに後から入ると音声の復号に失敗し続けることがある（`@discordjs/voice` の既知の不具合）。復号の失敗が続き、最初の失敗から5秒間どの話者の音声も復号できなければ、同じVCに同じ紐づけとモードで入り直す。
 
@@ -70,7 +72,7 @@ tts_emoji = false
   2. 認識結果が空なら雑音とみなす。
   3. それ以外は、認識結果と、そのときエージェントが読み上げていた文を渡し、「割り込み」「相づち」「エージェントに向けていない発話」の3択で判定する。判定のタイムアウトは3秒で、再試行しない。認識と判定の失敗は割り込みとみなす。
   4. 割り込みなら、その時点で再生と表の要求を止めて返事を捨て、どこまで再生できたかを会話記録に残し、その声を通常の発話としてターンの確定に回す。相づちとエージェントに向けていない発話は会話記録にだけ残す。声が区切れて割り込みでないと決まったら音量を戻す。
-- 待ち時間を区間ごとにinfoログに出す。`voice.segment.transcribed`（認識時間）、`voice.front.responded`（表の最初の文字までと全体の時間）、`voice.turn.latency`（話し終えてからターン確定まで、最初の文字まで、最初の合成まで、話し終えてから声が出るまで、先行生成の有無）、`voice.interrupt.judged`（判定の結果と認識・判定の時間）。
+- 待ち時間を区間ごとにinfoログに出す。`voice.segment.transcribed`（認識時間）、`voice.turn.judged`（言い終えたかの判定と時間。間に合わなければwarnの `voice.turn.judgement_late`）、`voice.front.responded`（表の最初の文字までと全体の時間）、`voice.turn.latency`（話し終えてからターン確定まで、最初の文字まで、最初の合成まで、話し終えてから声が出るまで、先行生成の有無）、`voice.interrupt.judged`（判定の結果と認識・判定の時間）。
 
 ## 裏への依頼と報告
 
@@ -86,12 +88,12 @@ voice_join / voice_leave / voice_report ──► VoiceChannelService ──conn
                                                │  ▲                               │ 話者ごとの受信（Opus→16kHz）・区切り
                           onSegment / onSpeechStarted / onHumanCount / onClosed ◄─┘ 声の検知（Silero VAD）
                                                ▼
-                                          TurnTracker ── 区切りをつなげて認識し直し、ターンを確定
+                                          TurnTracker ── 区切りをつなげて認識し直し、TurnEndClassifierPort の判定でターンを確定
                                                │ テキストモード: 確定 → voice_utterance
                                                │ 音声モード:
                                                ▼
    VoiceSession ── draft で先行生成、commit で再生 ──► VoiceResponder ──► ModelStream（表、[models.voice]）
-      │  │  └─ 再生中の声 ──► InterruptJudge ──► InterruptClassifierPort（PiInterruptClassifier → pi-ai classify）
+      │  │  └─ 再生中の声 ──► InterruptJudge ──► InterruptClassifierPort（PiVoiceClassifier → pi-ai classify）
       │  └──► SpeechOutput ──► SpeechSynthesizerPort（speech.cpp） ──► VoiceLink.play（音量は VoiceLink.setVolume）
       └──► 裏: voice_delegation / voice_utterance / voice_transcript ──► ConversationCoordinator.accept
                          ▲ voice_report（会話のエージェント）               onBatchSettled ──► 依頼の実行の終わり
@@ -106,7 +108,7 @@ voice_join / voice_leave / voice_report ──► VoiceChannelService ──conn
 - 声の合図には話者ごとの Silero VAD を使い、Discordの「話し始め」の通知は使わない。雑音でも届くため。
 - `@discordjs/voice` は復号の失敗を `debug` のメッセージでしか知らせないため、接続を `debug: true` で作り、失敗のメッセージと受信できた音声から「失敗が続いている時間」を測って入り直す。入り直しは `DiscordVoiceLink` の中で行い、サービスの状態（紐づけとモード）は変えない。
 - `sherpa-onnx-node` は声の検知（VAD）だけに使う。型定義を持たないので、使う範囲だけを `sherpa-onnx-node.d.ts` で宣言し、VAD の区間はZodで検証する。
-- `PiInterruptClassifier` は、OpenAI と TypeSafe のプロバイダだけを入れた専用の pi-ai `Models` で `classify` を呼ぶ。会話用の `Models` に入れると、それらのチャットモデルが `/luna model` の候補に混ざるため。
+- `PiVoiceClassifier` は、OpenAI と TypeSafe のプロバイダだけを入れた専用の pi-ai `Models` で `classify` を呼ぶ。会話用の `Models` に入れると、それらのチャットモデルが `/luna model` の候補に混ざるため。
 - VCの入力の集約の待機をなくすため、`ConversationCoordinator` の `isImmediate(event)` はVCの3種類の入力に真を返す。
 - 高速モードは `AgentSessionSpec.fastMode` をリクエストのたびに呼んで決め、真なら pi-ai の `onPayload` でリクエスト本文に `service_tier: "priority"` を足す（pi-ai の `streamSimple` は `serviceTier` を通さないため）。リクエストのたびに決めるので、セッションを開き直さずに参加・退出へ追従する。
 - 紐づいたスコープへの投稿を常設でなくても受け付けるため、`DiscordConversationController` は `isVoiceBound(sessionKey)` を一時セッションの有無と同じ扱いで受付判定に渡す。

@@ -15,6 +15,7 @@ import type { VoiceRecordEntry } from "../domain/voice-record";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
 import type { SpeechSynthesizerPort } from "../ports/speech-port";
 import type { TranscriberPort } from "../ports/transcriber-port";
+import type { TurnEndClassifierPort } from "../ports/turn-end-classifier-port";
 import type { VoiceGatewayPort, VoiceLink } from "../ports/voice-gateway-port";
 import { SpeechOutput } from "./speech-output";
 import { TurnTracker } from "./turn-tracker";
@@ -49,7 +50,7 @@ type VoiceChannelServiceDependencies = Readonly<{
 	gateway: VoiceGatewayPort;
 	transcriber: TranscriberPort;
 	synthesizer: SpeechSynthesizerPort;
-	classifier: InterruptClassifierPort;
+	classifier: InterruptClassifierPort & TurnEndClassifierPort;
 	// 音声モードに入るたびに、その時の人格と記憶で表を開く。
 	openResponder(): Promise<VoiceResponder>;
 	conversation: Readonly<{ accept(input: AcceptedConversationEvent): boolean }>;
@@ -155,6 +156,8 @@ export class VoiceChannelService {
 		const turns = new TurnTracker(
 			{
 				transcriber: this.dependencies.transcriber,
+				turnEndClassifier: this.dependencies.classifier,
+				lunaSaid: () => joined?.voice?.justSaid ?? "",
 				speakerName: (userId) =>
 					joined === undefined ? Promise.resolve(userId) : this.#speakerName(joined, userId),
 				logger: this.dependencies.logger,

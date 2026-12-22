@@ -8,6 +8,7 @@ import { createRecordingLogger } from "../../observability/testing/recording-log
 import type { ToolOrigin } from "../../tool/domain/tool";
 import type { VoiceChannelRef } from "../domain/voice-event";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
+import type { TurnEndClassifierPort } from "../ports/turn-end-classifier-port";
 import type { VoiceLink, VoiceLinkHandlers } from "../ports/voice-gateway-port";
 import {
 	createFakeFront,
@@ -58,6 +59,7 @@ function setup(
 	const front = createFakeFront();
 	const classifier = {
 		classify: vi.fn<InterruptClassifierPort["classify"]>(async () => "interruption"),
+		hasFinished: vi.fn<TurnEndClassifierPort["hasFinished"]>(async () => true),
 	};
 	const openResponder = vi.fn(async () => new VoiceResponder(front.stream, logger));
 	let ids = 0;
@@ -147,6 +149,7 @@ function setup(
 		logger,
 		voices,
 		front,
+		classifier,
 		openResponder,
 		speak,
 		commitTurn,
@@ -420,6 +423,24 @@ describe("VoiceChannelService", () => {
 
 			expect(link().plays.map((play) => play.text)).toEqual(["やっほー。"]);
 			expect(accepted).toEqual([]);
+		});
+
+		it("言い終えたかの判定に、直前にエージェントが声に出した返事を添える", async () => {
+			const { service, link, classifier, speak, commitTurn, frontCall } = setup();
+			await service.join({ target: { channelId: "500" }, mode: "voice" }, from(TEXT_SESSION));
+			await speak("旅行に行ってきたよ");
+			frontCall(0).say("誰と行ったの？");
+			frontCall(0).end();
+			await commitTurn();
+			link().finishPlaying();
+			await flush();
+
+			await speak("友達と。");
+
+			expect(classifier.hasFinished.mock.calls.map(([question]) => question)).toEqual([
+				{ heard: "旅行に行ってきたよ", lunaSaid: "" },
+				{ heard: "友達と。", lunaSaid: "誰と行ったの？" },
+			]);
 		});
 
 		it("表が出した依頼を、まだ渡していない会話記録と一緒に delegated イベントで会話へ渡す", async () => {

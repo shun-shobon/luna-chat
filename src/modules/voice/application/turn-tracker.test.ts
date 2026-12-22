@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import type { Transcription } from "../ports/transcriber-port";
+import type { TurnEndClassifierPort } from "../ports/turn-end-classifier-port";
 import type { Turn } from "./turn-tracker";
 import { TurnTracker } from "./turn-tracker";
 
@@ -19,6 +20,7 @@ function setup() {
 	const logger = createRecordingLogger();
 	const clock = { now: 10_000 };
 	const transcribe = vi.fn<(samples: Float32Array) => Promise<Transcription>>();
+	const hasFinished = vi.fn<TurnEndClassifierPort["hasFinished"]>(async () => true);
 	const speakerName = vi.fn(async (userId: string) => `話者${userId}`);
 	const drafts: Turn[] = [];
 	const commits: Turn[] = [];
@@ -26,6 +28,8 @@ function setup() {
 	const tracker = new TurnTracker(
 		{
 			transcriber: { transcribe },
+			turnEndClassifier: { hasFinished },
+			lunaSaid: () => "どこに着いた？",
 			speakerName,
 			logger,
 			now: () => clock.now,
@@ -39,7 +43,17 @@ function setup() {
 			onDiscard: (userId) => discards.push(userId),
 		},
 	);
-	return { tracker, transcribe, speakerName, logger, clock, drafts, commits, discards };
+	return {
+		tracker,
+		transcribe,
+		hasFinished,
+		speakerName,
+		logger,
+		clock,
+		drafts,
+		commits,
+		discards,
+	};
 }
 
 beforeEach(() => {
@@ -80,16 +94,88 @@ describe("TurnTracker", () => {
 		);
 	});
 
-	it("文が途中に見えるときは unfinishedTurnWaitMs まで確定を待つ", async () => {
-		const { tracker, transcribe, commits } = setup();
-		transcribe.mockResolvedValueOnce(heard("駅に着いたんだけど"));
+	it("途中と判定されたら unfinishedTurnWaitMs まで確定を待つ", async () => {
+		const { tracker, transcribe, hasFinished, commits } = setup();
+		transcribe.mockResolvedValueOnce(heard("駅に着いたんだけど。"));
+		hasFinished.mockResolvedValueOnce(false);
 
 		await tracker.segment("1", samples(0.1));
 		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS - 1);
 		expect(commits).toEqual([]);
 		await vi.advanceTimersByTimeAsync(1);
 
-		expect(commits).toMatchObject([{ text: "駅に着いたんだけど" }]);
+		expect(commits).toMatchObject([{ text: "駅に着いたんだけど。" }]);
+		expect(hasFinished).toHaveBeenCalledExactlyOnceWith(
+			{ heard: "駅に着いたんだけど。", lunaSaid: "どこに着いた？" },
+			expect.any(AbortSignal),
+		);
+	});
+
+	it("判定にかかった時間は、途中と判定された時の待ちに含める", async () => {
+		const { tracker, transcribe, hasFinished, clock, commits } = setup();
+		const verdict = Promise.withResolvers<boolean>();
+		transcribe.mockResolvedValueOnce(heard("駅に着いたら。"));
+		hasFinished.mockReturnValueOnce(verdict.promise);
+
+		await tracker.segment("1", samples(0.1));
+		await vi.advanceTimersByTimeAsync(200);
+		clock.now += 200;
+		verdict.resolve(false);
+		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS - 200 - 1);
+		expect(commits).toEqual([]);
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(commits).toHaveLength(1);
+	});
+
+	it("turnWaitMs のうちに判定が返らなければ確定し、遅れた結果は使わない", async () => {
+		const { tracker, transcribe, hasFinished, logger, commits } = setup();
+		const verdict = Promise.withResolvers<boolean>();
+		transcribe.mockResolvedValueOnce(heard("駅に着いたら。"));
+		hasFinished.mockReturnValueOnce(verdict.promise);
+
+		await tracker.segment("1", samples(0.1));
+		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
+		expect(commits).toHaveLength(1);
+		verdict.resolve(false);
+		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS);
+
+		expect(commits).toHaveLength(1);
+		expect(hasFinished.mock.calls[0]?.[1].aborted).toBe(true);
+		expect(logger.entries.map((entry) => entry.event)).toEqual([
+			"voice.segment.transcribed",
+			"voice.turn.judgement_late",
+		]);
+	});
+
+	it("判定に失敗したらログに残し、turnWaitMs で確定する", async () => {
+		const { tracker, transcribe, hasFinished, logger, commits } = setup();
+		transcribe.mockResolvedValueOnce(heard("駅に着いたら。"));
+		hasFinished.mockRejectedValueOnce(new Error("decisions down"));
+
+		await tracker.segment("1", samples(0.1));
+		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
+
+		expect(commits).toHaveLength(1);
+		expect(logger.entries.map((entry) => entry.event)).toEqual([
+			"voice.segment.transcribed",
+			"voice.turn.classification_failed",
+		]);
+	});
+
+	it("判定を待つ間に話し始めたら、途中という判定が返っても確定待ちを始めない", async () => {
+		const { tracker, transcribe, hasFinished, commits } = setup();
+		const verdict = Promise.withResolvers<boolean>();
+		transcribe.mockResolvedValueOnce(heard("あの。"));
+		hasFinished.mockReturnValueOnce(verdict.promise);
+
+		await tracker.segment("1", samples(0.1));
+		tracker.speechStarted("1");
+		verdict.resolve(false);
+		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS * 10);
+
+		expect(commits).toEqual([]);
+		expect(tracker.idle).toBe(false);
 	});
 
 	it("確定前に続きの区切りが来たら音声をつないで認識し直し、版を上げて待ち直す", async () => {
