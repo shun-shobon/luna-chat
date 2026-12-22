@@ -7,36 +7,28 @@ import type { TranscriberPort } from "../ports/transcriber-port";
 import type { VoiceLink } from "../ports/voice-gateway-port";
 
 export type FakeVoices = Readonly<{
-	// 認識すると text になる音声。nonVerbal なら声以外の音として認識する。
-	voice(text: string, options?: Readonly<{ nonVerbal?: boolean }>): Float32Array;
+	// 認識すると text になる音声。
+	voice(text: string): Float32Array;
 	transcriber: Readonly<{ transcribe: Mock<TranscriberPort["transcribe"]> }>;
 }>;
 
 // 発話ごとに別の値で埋めた音声を作り、つなげた音声はつなげた文字列として認識する。
 export function createFakeVoices(): FakeVoices {
-	const sounds: Array<Readonly<{ text: string; nonVerbal: boolean }>> = [];
+	const sounds: string[] = [];
 	return {
-		voice: (text, options = {}) => {
-			const code = sounds.push({ text, nonVerbal: options.nonVerbal ?? false });
-			return new Float32Array(160).fill(code);
-		},
+		voice: (text) => new Float32Array(160).fill(sounds.push(text)),
 		transcriber: {
 			transcribe: vi.fn<TranscriberPort["transcribe"]>((samples) => {
-				const heard: Array<Readonly<{ text: string; nonVerbal: boolean }>> = [];
+				let text = "";
 				let last: number | undefined;
 				for (const code of samples) {
 					if (code === last) continue;
 					last = code;
 					const sound = sounds[code - 1];
 					if (sound === undefined) throw new Error(`Unknown sound ${String(code)}`);
-					heard.push(sound);
+					text += sound;
 				}
-				const verbal = heard.filter((sound) => !sound.nonVerbal);
-				return Promise.resolve({
-					text: verbal.map((sound) => sound.text).join(""),
-					nonVerbal: verbal.length === 0 && heard.length > 0,
-					elapsedMs: 40,
-				});
+				return Promise.resolve({ text, elapsedMs: 40 });
 			}),
 		},
 	};

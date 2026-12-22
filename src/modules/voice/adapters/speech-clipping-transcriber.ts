@@ -26,7 +26,7 @@ export class SpeechClippingTranscriber implements TranscriberPort {
 		const startedAt = performance.now();
 		const speech = this.#clip(samples);
 		if (speech.length === 0) {
-			return { text: "", nonVerbal: false, elapsedMs: Math.round(performance.now() - startedAt) };
+			return { text: "", elapsedMs: Math.round(performance.now() - startedAt) };
 		}
 		const result = await this.inner.transcribe(speech);
 		return { ...result, elapsedMs: Math.round(performance.now() - startedAt) };

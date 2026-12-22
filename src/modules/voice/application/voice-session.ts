@@ -78,6 +78,12 @@ export class VoiceSession {
 		);
 	}
 
+	// 直前にエージェントが声に出したこと。その後に人が話していれば空。
+	get justSaid(): string {
+		const last = this.#record.recent(RECORD_ENTRIES_FOR_FRONT).findLast(isSpoken);
+		return last?.kind === "said" ? [...last.played, last.cut ?? ""].join("") : "";
+	}
+
 	speechStarted(userId: string): void {
 		if (this.#closed) return;
 		this.#speaking.add(userId);
@@ -342,6 +348,10 @@ export class VoiceSession {
 		this.#unreadReport = false;
 		this.#startReply({ kind: "report" }, undefined, true);
 	}
+}
+
+function isSpoken(entry: VoiceRecordEntry): boolean {
+	return entry.kind === "said" || entry.kind === "heard";
 }
 
 function elapsed(from: number, to: number | undefined): number | undefined {

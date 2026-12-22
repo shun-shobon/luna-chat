@@ -1,6 +1,6 @@
 import type { LoggerPort } from "../../observability/ports/logger-port";
-import { looksUnfinished } from "../domain/turn-text";
 import type { TranscriberPort, Transcription } from "../ports/transcriber-port";
+import type { TurnEndClassifierPort } from "../ports/turn-end-classifier-port";
 
 const SAMPLE_RATE = 16_000;
 
@@ -18,6 +18,9 @@ export type Turn = Readonly<{
 
 type TurnTrackerDependencies = Readonly<{
 	transcriber: TranscriberPort;
+	turnEndClassifier: TurnEndClassifierPort;
+	// エージェントが直前に声に出したこと。短い答えが言い終えたものかを見分ける手がかりにする。
+	lunaSaid(): string;
 	speakerName(userId: string): Promise<string>;
 	logger: LoggerPort;
 	now(): number;
@@ -40,7 +43,13 @@ type Pending = {
 	version: number;
 	// 話者が続きを話している間は、ターンの確定を待たない。
 	continuing: boolean;
-	timer: ReturnType<typeof setTimeout> | undefined;
+	wait: Wait | undefined;
+};
+
+// ターンの確定待ち。中止すると、返っていない判定の結果も使わない。
+type Wait = {
+	readonly controller: AbortController;
+	timer: ReturnType<typeof setTimeout>;
 };
 
 // 話者ごとに区切りをつなげ、続きが来なければターンを確定する。
@@ -59,8 +68,7 @@ export class TurnTracker {
 	speechStarted(userId: string): void {
 		const pending = this.#pending.get(userId);
 		if (pending === undefined) return;
-		clearTimeout(pending.timer);
-		pending.timer = undefined;
+		cancelWait(pending);
 		pending.continuing = true;
 	}
 
@@ -71,11 +79,10 @@ export class TurnTracker {
 			turn: undefined,
 			version: 0,
 			continuing: false,
-			timer: undefined,
+			wait: undefined,
 		};
 		this.#pending.set(userId, pending);
-		clearTimeout(pending.timer);
-		pending.timer = undefined;
+		cancelWait(pending);
 		pending.continuing = false;
 		pending.samples = concat(pending.samples, samples);
 		pending.version += 1;
@@ -100,11 +107,10 @@ export class TurnTracker {
 			durationSec: pending.samples.length / SAMPLE_RATE,
 			sttMs: result.elapsedMs,
 			chars: result.text.length,
-			nonVerbal: result.nonVerbal,
 		});
 		if (this.#pending.get(userId) !== pending || pending.version !== version) return;
 
-		if (result.text === "" || result.nonVerbal) {
+		if (result.text === "") {
 			this.#skipSegment(userId, pending);
 			return;
 		}
@@ -121,7 +127,7 @@ export class TurnTracker {
 	}
 
 	dispose(): void {
-		for (const pending of this.#pending.values()) clearTimeout(pending.timer);
+		for (const pending of this.#pending.values()) cancelWait(pending);
 		this.#pending.clear();
 	}
 
@@ -135,18 +141,46 @@ export class TurnTracker {
 		if (!pending.continuing) this.#arm(userId, pending);
 	}
 
+	// turnWaitMs の間に「まだ途中」と判定されたときだけ、unfinishedTurnWaitMs まで待ちを延ばす。
 	#arm(userId: string, pending: Pending): void {
 		const turn = pending.turn;
 		if (turn === undefined) return;
-		const waitMs = looksUnfinished(turn.text)
-			? this.dependencies.unfinishedTurnWaitMs
-			: this.dependencies.turnWaitMs;
-		pending.timer = setTimeout(() => {
-			if (this.#pending.get(userId) !== pending) return;
+		const { logger, now, turnWaitMs, unfinishedTurnWaitMs } = this.dependencies;
+		const startedAt = now();
+		const controller = new AbortController();
+		let judged = false;
+		const commit = (): void => {
+			controller.abort();
+			if (!judged) logger.warn("voice.turn.judgement_late", { userId });
 			this.#pending.delete(userId);
 			this.handlers.onCommit(turn);
-		}, waitMs);
+		};
+		const wait: Wait = { controller, timer: setTimeout(commit, turnWaitMs) };
+		pending.wait = wait;
+		this.dependencies.turnEndClassifier
+			.hasFinished({ heard: turn.text, lunaSaid: this.dependencies.lunaSaid() }, controller.signal)
+			.then((finished) => {
+				if (controller.signal.aborted) return;
+				judged = true;
+				const classifyMs = Math.round(now() - startedAt);
+				logger.info("voice.turn.judged", { userId, finished, classifyMs });
+				if (finished) return;
+				clearTimeout(wait.timer);
+				wait.timer = setTimeout(commit, Math.max(0, unfinishedTurnWaitMs - classifyMs));
+			})
+			.catch((error: unknown) => {
+				if (controller.signal.aborted) return;
+				judged = true;
+				logger.error("voice.turn.classification_failed", { userId, error });
+			});
 	}
+}
+
+function cancelWait(pending: Pending): void {
+	if (pending.wait === undefined) return;
+	clearTimeout(pending.wait.timer);
+	pending.wait.controller.abort();
+	pending.wait = undefined;
 }
 
 // 認識を待つ間に speechStarted で変わるため、読むたびに確かめる。

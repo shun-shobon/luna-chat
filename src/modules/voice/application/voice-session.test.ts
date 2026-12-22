@@ -41,6 +41,8 @@ function setup() {
 	const turns = new TurnTracker(
 		{
 			transcriber: voices.transcriber,
+			turnEndClassifier: { hasFinished: async () => true },
+			lunaSaid: () => "",
 			speakerName,
 			logger,
 			now: () => Date.now(),
@@ -428,13 +430,13 @@ describe("VoiceSession", () => {
 			]);
 		});
 
-		it("声以外の音なら判定にかけず、何も残さずに音量を戻す", async () => {
+		it("声を聞き取れなければ判定にかけず、何も残さずに音量を戻す", async () => {
 			const context = setup();
 			const { session, front, playback, classifier, voices } = context;
 			await speakingSecondSentence(context);
 
 			session.speechStarted("7");
-			session.segment("7", voices.voice("", { nonVerbal: true }));
+			session.segment("7", voices.voice(""));
 			await flush();
 
 			expect(classifier.classify).not.toHaveBeenCalled();
@@ -506,7 +508,7 @@ describe("VoiceSession", () => {
 			await flush();
 			expect(front.calls).toEqual([]);
 
-			session.segment("42", voices.voice("", { nonVerbal: true }));
+			session.segment("42", voices.voice(""));
 			await flush();
 			expect(call(front, 0).prompt).toContain("A new backstage report arrived");
 		});

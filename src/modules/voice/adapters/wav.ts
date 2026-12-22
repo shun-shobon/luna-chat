@@ -37,3 +37,26 @@ export function monoToStereo(pcm: Buffer): Buffer {
 	}
 	return stereo;
 }
+
+// [-1, 1] のモノラルの音声を、16bitの非圧縮PCMのWAVにする。
+export function encodeMonoWav(samples: Float32Array, sampleRate: number): Buffer<ArrayBuffer> {
+	const dataSize = samples.length * 2;
+	const wav = Buffer.alloc(44 + dataSize);
+	wav.write("RIFF", 0, "ascii");
+	wav.writeUInt32LE(36 + dataSize, 4);
+	wav.write("WAVEfmt ", 8, "ascii");
+	wav.writeUInt32LE(16, 16);
+	wav.writeUInt16LE(1, 20);
+	wav.writeUInt16LE(1, 22);
+	wav.writeUInt32LE(sampleRate, 24);
+	wav.writeUInt32LE(sampleRate * 2, 28);
+	wav.writeUInt16LE(2, 32);
+	wav.writeUInt16LE(16, 34);
+	wav.write("data", 36, "ascii");
+	wav.writeUInt32LE(dataSize, 40);
+	for (const [index, sample] of samples.entries()) {
+		const clamped = Math.max(-1, Math.min(1, sample));
+		wav.writeInt16LE(Math.round(clamped * 32_767), 44 + index * 2);
+	}
+	return wav;
+}
