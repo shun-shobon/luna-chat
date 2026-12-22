@@ -3,7 +3,7 @@ import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-code
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChatGptBackend } from "./chatgpt-backend";
-import { fetchUsage } from "./usage";
+import { fetchUsage, toProviderUsage } from "./usage";
 
 const fetchMock = vi.fn<typeof fetch>();
 const ACCESS_TOKEN = `header.${Buffer.from(
@@ -159,5 +159,30 @@ describe("fetchUsage", () => {
 			kind: "auth_required",
 		});
 		expect(fetchMock).not.toHaveBeenCalled();
+	});
+});
+
+describe("toProviderUsage", () => {
+	it("本体の枠は名前なし、追加の枠は名前付きにし、ない枠は省く", () => {
+		const primary = { usedPercent: 10, windowMinutes: 300, resetsAt: null };
+
+		expect(
+			toProviderUsage({
+				fetchedAt: "2026-11-14T00:00:00.000Z",
+				planType: "pro",
+				limits: [
+					{ limitId: "codex", primary, secondary: null },
+					{ limitId: "image_gen", primary: null, secondary: null },
+				],
+			}),
+		).toEqual({
+			status: "available",
+			fetchedAt: "2026-11-14T00:00:00.000Z",
+			planType: "pro",
+			limits: [
+				{ name: null, windows: [primary] },
+				{ name: "image_gen", windows: [] },
+			],
+		});
 	});
 });

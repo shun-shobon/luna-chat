@@ -30,7 +30,7 @@ const INSTALL_HINT = "Claude Code is not installed. Install it so that `claude` 
 const LOGIN_HINT =
 	"Claude Code is installed but not logged in. Run `claude auth login` and try again.";
 
-type Env = Record<string, string | undefined>;
+export type Env = Record<string, string | undefined>;
 
 type ClaudeStatus = {
 	available: boolean;
@@ -100,7 +100,7 @@ async function resolveClaudeExecutable(env: Env): Promise<string | undefined> {
 	return undefined;
 }
 
-function claudeEnvironment(env: Env): Record<string, string> {
+export function claudeEnvironment(env: Env): Record<string, string> {
 	const output: Record<string, string> = {};
 	for (const [key, value] of Object.entries(env)) {
 		if (value !== undefined && key !== "ANTHROPIC_API_KEY") output[key] = value;
@@ -263,7 +263,7 @@ async function childExit(child: ChildProcess, event: "exit" | "close"): Promise<
 	});
 }
 
-function killProcessTree(child: ChildProcess): void {
+export function killProcessTree(child: ChildProcess): void {
 	if (child.exitCode != null || child.pid === undefined) return;
 	try {
 		process.kill(-child.pid, "SIGKILL");
@@ -350,7 +350,7 @@ function envFlagEnabled(value: string | undefined): boolean {
 }
 
 // 認証や課金の経路を黙って変えないよう、差し替えの指定があれば拒む。
-function conflictingEnvironment(env: Record<string, string>): string[] {
+export function conflictingEnvironment(env: Record<string, string>): string[] {
 	const conflicts = [
 		"ANTHROPIC_AUTH_TOKEN",
 		"ANTHROPIC_BASE_URL",

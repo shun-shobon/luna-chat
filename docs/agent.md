@@ -54,9 +54,11 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 
 - ChatGPTの資格情報は `LUNA_HOME/auth/credentials.json`（ディレクトリは0700、ファイルは0600）に保存する。`luna-chat login` を実行すると、デバイスコード方式でログインして保存する。表示されたコードを任意の端末のブラウザで入力する。
 - アクセストークンは期限の5分前からリクエストの直前に更新する。更新に失敗した実行は再試行せずに失敗とし、エラーログを記録する。次に実行が成功するまで、ダッシュボードに再ログインが必要であることを示す。
-- 使用枠は起動時と以後10分ごとに取得し、`LUNA_HOME/state/usage.json` に書き出してダッシュボードに表示する。書き出す内容は `UsageSnapshot`（取得時刻、プラン、limitごとのprimary・secondaryウィンドウの使用率・長さ・リセット時刻）とする。
+- 使用枠は `openai-codex`・`claude-code`・`antigravity` のそれぞれについて、起動時と、前回の取得が終わってから10分ごとに取得し、ダッシュボードに表示する。どの取得もモデルの生成を伴わない。取得は提供元ごとに独立させ、1つの失敗をほかへ広げない。失敗したらwarnログ `agent.usage_fetch_failed` を記録し、最後に取得できた値に失敗の内容を添えて残す。
+- `claude-code`・`antigravity` のCLIが未インストールか未ログインのとき、またはプランの枠がないアカウントのときは、失敗ではなく、その理由を表示する。
+- `openai-codex` の使用枠は `LUNA_HOME/state/usage.json` にも書き出す。書き出す内容は `UsageSnapshot`（取得時刻、プラン、limitごとのprimary・secondaryウィンドウの使用率・長さ・リセット時刻）とする。
 - `claude-code` は、Lunaのプロセスと同じユーザーで `claude`（Claude Code CLI）がPATHにあることを前提とする。Claude Codeの設定ディレクトリには `LUNA_HOME/claude-code` を使い（`CLAUDE_CONFIG_DIR`）、ログインは `CLAUDE_CONFIG_DIR=$LUNA_HOME/claude-code claude auth login` で行う。エージェントがシェルから使う `claude` には渡さず、そちらは通常の設定ディレクトリを使う。資格情報はClaude Codeが持ち、Lunaは読まない。`ANTHROPIC_API_KEY` はClaude Codeへ渡さず、認証や接続先を差し替える環境変数（`ANTHROPIC_AUTH_TOKEN`・`ANTHROPIC_BASE_URL`・Bedrock・Vertex・Foundry）があればリクエストを失敗とする。未インストール・未ログインもその実行の失敗とし、ダッシュボードの認証状態（ChatGPTのもの）は変えない。
-- `claude-code` の応答がプランの枠ではなく超過課金（usage credits）に回されたら、その実行を失敗にして以後のリクエストを止める。Anthropicが超過課金を求めて拒否した場合も同じ。使用枠の取得と表示、高速モード（[voice.md](./voice.md)）は `openai-codex` だけが対象である。
+- `claude-code` の応答がプランの枠ではなく超過課金（usage credits）に回されたら、その実行を失敗にして以後のリクエストを止める。Anthropicが超過課金を求めて拒否した場合も同じ。高速モード（[voice.md](./voice.md)）は `openai-codex` だけが対象である。
 - `antigravity` は、Lunaのプロセスと同じユーザーで `agy`（Antigravity CLI）がPATHにあることを前提とする。動作は agy 1.5.17 で確認した。agyのデータディレクトリには `LUNA_HOME/antigravity` を使い（`--gemini-dir`。agyの設定・ログイン・ログ・会話の記録がすべてこの下に入る）、ログインは `agy acp --login --gemini-dir "$LUNA_HOME/antigravity"` で行う。表示されたURLをブラウザで開いてGoogleでログインし、認証後のページのURLか認可コードを貼る。エージェントがシェルから使う `agy` は通常のデータディレクトリ（`~/.gemini`）を使い、Lunaのものと混ざらない。資格情報はagyが持ち、Lunaは読まない。
 - `antigravity` は、agy自身のGoogleのログインだけを使う。agyが生成を中継以外へ送る設定があれば、agyを起動せずにその実行を失敗にする。対象は、空でない値の環境変数 `AGY_LLM_GATEWAY_*`（企業のモデルゲートウェイ）・`AGY_ACP_ENABLE_GATEWAY_AUTH`・`AGY_ADC_AUTH`・`GEMINI_API_KEY`・`GOOGLE_GEMINI_BASE_URL` と、`LUNA_HOME/antigravity` の中の設定（`antigravity-cli/settings.json` の `modelProvider`、`antigravity-cli/cache/acp-auth-state.json` に保存された `oauth-personal` 以外の認証方法）である。どちらも黙って取り除いたり別の認証へ切り替えたりはしない。
 - `antigravity` の未インストール、未ログイン、そのアカウントで使えないモデル（無料のアカウントの `gemini-4-neon` など）は、その実行の失敗とし、ダッシュボードの認証状態（ChatGPTのもの）は変えない。リクエストはAntigravityのアカウントの枠で送られ、上限に達したときのHTTP 429は使用枠の上限到達として扱う。
@@ -125,6 +127,7 @@ PiAgentSession ─► Models.streamSimple ─► claude-code provider
 - モデルの一覧は静的で、pi-ai の anthropic のカタログから写し、料金は0にする。文脈長（1M）と最大出力（128K）は、Max のアカウントで Claude Code が報告する値と一致する。
 - 署名付きの思考は、書かれた時点のシステムプロンプト・ツール・履歴と結び付いており、それらが変わった履歴で送り返すと API が 400 で拒む（5.6 と Fable 5.2 は全アカウントが対象）。Luna は圧縮で古い部分を要約に置き換え、再開でシステムプロンプトを新しくするため、`thinking.block_binding.prefix_mismatch_behavior` を `drop_block` にし、合わなくなった思考だけを API に外させて続ける。外された思考は応答の `input_transformations` に載る。
 - 文脈長の上限は API の拒否だけで判定し、Claude Code の送信前の判定は `CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE` で外す。履歴を流し込んだプロセスは使用量を知らず、思考の本文などのバイト数を3で割って見積もるため、英語の思考が多い履歴では実際の約2倍になり、1M に届く前に「Prompt is too long」で止まる（2026-12 に本番で実測 49万トークンで発生）。
+- 使用枠は、使い捨ての `claude -p` に stream-json の制御要求 `get_usage` を送って読む（Agent SDK の `SDKControlGetUsageResponse`。実験的な形とされている）。Claude Code が自分のログインで問い合わせ、5時間・週・モデルごとの週の枠を返す。
 - `rate_limit_event` の `isUsingOverage` が立った応答と、超過課金を求める拒否は「Claude Code billing」で始まるエラーにし、`classifyAgentError` が `usage_limit` に分類する。
 
 ### Antigravity プロバイダ
@@ -159,6 +162,7 @@ PiAgentSession ─► Models.streamSimple ─► antigravity provider
 - 中断と時間切れ（`request_timeout_ms` の間、中継に要求も上流の応答の続きも届かない）では、そのリクエストを失敗にしてagyを止めて片付ける。
 - 起動の前に、生成の経路を変える環境変数と設定を調べて、あれば起動しない（外部仕様は「認証と使用枠」）。agyが見つからない場合も、経路を変える設定があればその拒否を先に報告する。常駐プロセスを使い回すときも、プロセスを専有するたびに設定を読み直し、経路を変える設定があればそのリクエストを失敗にして常駐プロセスを捨てる。環境変数は起動の条件に含めるので、違う環境変数のリクエストが既存のプロセスを使うことはない。環境変数は agy 1.5.17 のバイナリと同梱の changelog で確かめたものだけを対象にする。`AGY_LLM_GATEWAY_URL` があると、agyはGoogleにログインしていなくても `session/new` に成功し、ゲートウェイへ接続することを実機で確かめた。設定は資格情報を含まない2つのファイルだけを読み、ログインの情報（`antigravity-oauth-token`）は読まない。ACPの `authenticate` で認証方法を毎回選び直す方法は、未ログインで画面のある環境ではagyがブラウザを開こうとするので採らない。
 - ログインの確認（`checkAuth`）も、同じ中継を通してagyを起動し、`session/new` が成功するか（未ログインなら `-32000`）で判断する。生成は送らない。確認には常駐プロセスを使わず、確認のたびに起動して止める。
+- 使用枠は、ログインの確認と同じくagyを起動して `session/new` まで進め、agyが問い合わせる `retrieveUserQuotaSummary` の応答を中継で読む。グループごとに5時間・週などの残量が返る。中継が読めるよう、この応答だけは圧縮させない。この問い合わせの失敗は、生成の失敗にしない。`agy usage` は `--gemini-dir` を受け付けず、Lunaとは別のログインの枠を返し得るため使わない。
 - モデルの一覧は静的で、料金は0にする。Hydrogenの文脈長（1048576）と最大出力（262144）は、agy 1.5.17 の `fetchAvailableModels` とACPの `usage_update` が報告する値である。Neonの文脈長（524288）は公式の値で、最大出力は無料のアカウントの `fetchAvailableModels` がNeonに示す値（262144）である。NeonのCLIのスラッグ（`gemini-4-neon-low` から `-xhigh`）は公式のheadlessの説明に載っているが、有料のアカウントでの動作は実機で確かめていない。
 - agyは会話の記録を `LUNA_HOME/antigravity` に残す。中身は固定の文と固定の応答だけで、Lunaの会話の内容は入らない。
 

@@ -1,0 +1,62 @@
+/* 最近の出来事の一覧。1行目に時刻・レベルの印・名前、2行目に要約を置く。 */
+
+.log {
+	padding: 6px 2px;
+	border-bottom: 1px solid var(--border);
+}
+
+.log:last-child {
+	border-bottom: 0;
+}
+
+.log summary {
+	display: grid;
+	grid-template-columns: 70px 10px minmax(0, 1fr);
+	align-items: baseline;
+	gap: 8px;
+}
+
+.log-time {
+	color: var(--muted);
+	font-family: var(--mono);
+	font-size: 12px;
+}
+
+.log-dot {
+	align-self: center;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--idle);
+}
+
+.log-dot.level-warn {
+	background: var(--wait);
+}
+
+.log-dot.level-error {
+	background: var(--bad);
+}
+
+.log-what {
+	min-width: 0;
+}
+
+.log-name {
+	font-weight: 500;
+}
+
+.log-context {
+	margin-left: 6px;
+	color: var(--muted);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.log-snippet {
+	overflow: hidden;
+	color: var(--muted);
+	font-size: 12.5px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

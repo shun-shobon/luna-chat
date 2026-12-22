@@ -1,0 +1,88 @@
+/* 日別トークン使用量。棒グラフの色は usage-chart.tsx から CSS 変数で参照する。 */
+
+:root {
+	--usage-input: #4653bc;
+	--usage-output: #21836c;
+	--usage-cache-read: #b77619;
+	--usage-cache-write: #ad5488;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--usage-input: #8f99ff;
+		--usage-output: #5cc9a7;
+		--usage-cache-read: #e6a84f;
+		--usage-cache-write: #e08ab8;
+	}
+}
+
+.usage-note,
+.usage-status {
+	margin: 0 0 8px;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.usage-status.status-error {
+	color: var(--bad);
+}
+
+.usage-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	margin-bottom: 10px;
+	font-size: 12px;
+}
+
+.usage-totals {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 20px;
+	margin: 0 0 10px;
+}
+
+.usage-totals dt {
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.usage-totals dd {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.usage-chart {
+	color: var(--text);
+}
+
+.usage-table {
+	margin-top: 10px;
+}
+
+.usage-table summary {
+	color: var(--accent);
+	font-size: 12px;
+}
+
+.usage-table table {
+	width: 100%;
+	margin-top: 6px;
+	border-collapse: collapse;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.usage-table th,
+.usage-table td {
+	padding: 3px 8px;
+	border-bottom: 1px solid var(--border);
+	text-align: right;
+}
+
+.usage-table th:first-child,
+.usage-table td:first-child {
+	text-align: left;
+}

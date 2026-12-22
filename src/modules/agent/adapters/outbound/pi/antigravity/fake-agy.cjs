@@ -199,6 +199,7 @@ lines.on("line", async (line) => {
 			send({ jsonrpc: "2.0", id, error: { code: -32000, message: "Authentication required" } });
 			return;
 		}
+		if (active.has("quota")) await post("retrieveUserQuotaSummary", { project: "fake-project" });
 		sessionCount += 1;
 		const sessionId = "fake-session-" + sessionCount;
 		sessions.set(sessionId, { model: "gemini-4-hydrogen", thought: "high" });

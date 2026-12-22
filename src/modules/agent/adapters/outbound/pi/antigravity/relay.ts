@@ -20,12 +20,14 @@ const PASSTHROUGH_METHODS = new Set([
 	"retrieveUserQuotaSummary",
 	"listExperiments",
 ]);
+const QUOTA_METHOD = "retrieveUserQuotaSummary";
 const GENERATION_METHOD = "streamGenerateContent";
 
 // 上流へ渡す agy のヘッダー。値は転送するだけで、記録しない。
 const FORWARDED_HEADERS = ["authorization", "content-type", "user-agent"] as const;
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_STREAM_BYTES = 64 * 1024 * 1024;
+const MAX_QUOTA_BYTES = 1024 * 1024;
 const MAX_ERROR_BYTES = 65_536;
 const STRIPPED_RESPONSE_HEADERS = new Set([
 	"connection",
@@ -95,6 +97,7 @@ export class AntigravityRelay {
 	readonly #server: http.Server;
 	readonly #sockets = new Set<Destroyable>();
 	readonly #active = new Set<Promise<void>>();
+	readonly #quota = Promise.withResolvers<unknown>();
 	#turn: RelayTurn | undefined;
 	#closed = false;
 	#failure: Error | undefined;
@@ -113,6 +116,8 @@ export class AntigravityRelay {
 		) {
 			throw new Error("Antigravity upstream must be HTTPS or a loopback HTTP fixture");
 		}
+		// 使用枠を読まない使い方（生成とログインの確認）で、未処理の拒否にしない。
+		this.#quota.promise.catch(() => {});
 		this.#server = http.createServer((request, response) => {
 			const operation = this.#handle(request, response).finally(() =>
 				this.#active.delete(operation),
@@ -124,6 +129,11 @@ export class AntigravityRelay {
 	// 失敗は一度だけ記録し、待っている側へ知らせる。
 	onFailure(listener: (error: Error) => void): void {
 		this.#onFailure = listener;
+	}
+
+	// agy が起動時に自分のログインで問い合わせる使用枠の、上流の最初の応答。
+	get quotaSummary(): Promise<unknown> {
+		return this.#quota.promise;
 	}
 
 	beginTurn(options: RelayTurnOptions): RelayTurn {
@@ -259,9 +269,10 @@ export class AntigravityRelay {
 		method: string,
 	): Promise<void> {
 		const body = await readBody(request);
+		const readsQuota = method === QUOTA_METHOD;
 		const upstreamResponse = await this.#send(
 			`/v1internal:${method}`,
-			forwardedHeaders(request, true),
+			forwardedHeaders(request, !readsQuota),
 			body,
 			this.#turn?.timeoutMs,
 		);
@@ -270,11 +281,27 @@ export class AntigravityRelay {
 			if (!STRIPPED_RESPONSE_HEADERS.has(name) && value !== undefined) headers[name] = value;
 		}
 		headers["connection"] = "close";
-		response.writeHead(upstreamResponse.statusCode ?? 502, headers);
+		const status = upstreamResponse.statusCode ?? 502;
+		response.writeHead(status, headers);
+		if (readsQuota) {
+			const text = await readLimited(upstreamResponse, MAX_QUOTA_BYTES);
+			response.end(text);
+			this.#settleQuota(status, text);
+			return;
+		}
 		for await (const chunk of upstreamResponse) {
 			if (!response.write(toBuffer(chunk))) await waitForDrain(response);
 		}
 		response.end();
+	}
+
+	// 使用枠の問い合わせの失敗は、生成の失敗にしない。
+	#settleQuota(status: number, text: string): void {
+		if (status !== 200) {
+			this.#quota.reject(new RelayFailure(upstreamErrorText(status, text)));
+			return;
+		}
+		this.#quota.resolve(parseJson(Buffer.from(text)));
 	}
 
 	async #generate(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
@@ -463,7 +490,7 @@ function forwardedHeaders(
 		const value = request.headers[name];
 		if (value !== undefined) headers[name] = value;
 	}
-	// 起動時の応答は agy がそのまま読むので、agy が受け付ける圧縮を保つ。生成の応答は中継が読むので圧縮させない。
+	// 起動時の応答は agy がそのまま読むので、agy が受け付ける圧縮を保つ。生成と使用枠の応答は中継が読むので圧縮させない。
 	const acceptEncoding = request.headers["accept-encoding"];
 	if (passthrough && acceptEncoding !== undefined) headers["accept-encoding"] = acceptEncoding;
 	else headers["accept-encoding"] = "identity";

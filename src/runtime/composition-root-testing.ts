@@ -12,6 +12,8 @@ import { startLunaApplication } from "./composition-root";
 import type { RuntimeAdapters } from "./runtime-adapters";
 
 const templatesDir = resolve(import.meta.dirname, "../../templates");
+// ダッシュボードのサーバーは差し替えるため、ページを読みに行かない。
+const dashboardAssetsDir = resolve(import.meta.dirname, "../../dist/dashboard");
 
 // 一時ディレクトリの LUNA_HOME と、プロセスの外へ出ない接点で、アプリケーション全体を組み立てる。
 export async function createApplicationHarness(
@@ -56,8 +58,11 @@ export async function createApplicationHarness(
 				return { nextRunAt: () => null, stop: () => undefined };
 			},
 		}),
-		fetchUsage: () =>
-			Promise.resolve({ fetchedAt: "2026-07-23T00:00:00.000Z", limits: [], planType: null }),
+		createUsageFetchers: () => {
+			const loggedOut = () =>
+				Promise.resolve({ status: "unavailable", reason: "logged_out" } as const);
+			return { "openai-codex": loggedOut, "claude-code": loggedOut, antigravity: loggedOut };
+		},
 		startDashboardServer: () => Promise.resolve({ close: () => Promise.resolve(), port: 3001 }),
 		startHttpEventServer: () => Promise.resolve({ close: () => Promise.resolve(), port: 3000 }),
 		...overrides,
@@ -78,6 +83,7 @@ export async function createApplicationHarness(
 			await startLunaApplication({
 				adapters,
 				templatesDir,
+				dashboardAssetsDir,
 				...(startupSignal === undefined ? {} : { startupSignal }),
 			}),
 	};

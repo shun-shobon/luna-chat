@@ -113,19 +113,35 @@ export type UsageWindow = Readonly<{
 	resetsAt: string | null;
 }>;
 
-export type UsageSnapshot = Readonly<{
-	fetchedAt: string;
-	planType: string | null;
-	limits: readonly Readonly<{
-		limitId: string;
-		primary: UsageWindow | null;
-		secondary: UsageWindow | null;
-	}>[];
+export type UsageProvider = "openai-codex" | "claude-code" | "antigravity";
+
+export type ProviderUsage =
+	| Readonly<{
+			status: "available";
+			fetchedAt: string;
+			planType: string | null;
+			limits: readonly Readonly<{
+				// null はプラン全体の枠。特定のモデルや機能だけの枠は、その名前を持つ。
+				name: string | null;
+				windows: readonly UsageWindow[];
+			}>[];
+	  }>
+	| Readonly<{
+			status: "unavailable";
+			reason: "not_installed" | "logged_out" | "no_plan_limits";
+	  }>;
+
+export type ProviderUsageStatus = Readonly<{
+	provider: UsageProvider;
+	// 最後に取得できた結果。まだ一度も取得できていなければ null。
+	usage: ProviderUsage | null;
+	// 直近の取得が失敗していれば、その内容。
+	lastError: Readonly<{ at: string; message: string }> | null;
 }>;
 
 export type AgentRuntimeStatus = Readonly<{
 	auth: AgentAuthState;
-	usage: UsageSnapshot | null;
+	usage: readonly ProviderUsageStatus[];
 	lastFailure: Readonly<{ at: string; message: string }> | null;
 	sessions: readonly AgentSessionStatus[];
 }>;

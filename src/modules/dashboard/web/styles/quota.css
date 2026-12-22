@@ -1,0 +1,61 @@
+/* 使用枠のメーター。色だけに頼らないよう、使用率は必ず数字でも出す。 */
+
+.quota-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+	gap: 14px;
+}
+
+.quota {
+	margin-top: 8px;
+}
+
+.quota-text {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+}
+
+.quota-track {
+	height: 8px;
+	margin: 3px 0;
+	border-radius: 999px;
+	overflow: hidden;
+}
+
+.quota-fill {
+	height: 100%;
+	border-radius: 999px;
+}
+
+.quota-normal {
+	background: var(--accent-soft);
+}
+
+.quota-normal .quota-fill {
+	background: var(--accent);
+}
+
+.quota-warning {
+	background: var(--wait-soft);
+}
+
+.quota-warning .quota-fill {
+	background: var(--wait);
+}
+
+.quota-critical {
+	background: var(--bad-soft);
+}
+
+.quota-critical .quota-fill {
+	background: var(--bad);
+}
+
+.quota-error {
+	margin: 8px 0 0;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
