@@ -3,15 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 
 import type { UsageDay } from "../domain/token-usage";
+import type { OpenTranscript } from "./session-file-usage";
 import { SessionTokenUsage } from "./session-token-usage";
-
-// 追記分だけを読んでいることを確かめるため、開いたファイルハンドルの read を観察できるようにする。
-vi.mock(import("node:fs/promises"), async (importOriginal) => {
-	const fs = await importOriginal();
-	return { ...fs, open: vi.fn(fs.open) };
-});
 
 const COUNTS = { input: 2, output: 3, cacheRead: 5, cacheWrite: 7 };
 
@@ -24,16 +20,17 @@ describe("SessionTokenUsage", () => {
 	let sessionsDir: string;
 	let now: Date;
 	let usage: SessionTokenUsage;
+	let openTranscript: Mock<OpenTranscript>;
 
 	beforeEach(async () => {
 		sessionsDir = await mkdtemp(join(tmpdir(), "session-token-usage-"));
 		await mkdir(join(sessionsDir, "2026-11-30"));
 		now = new Date(2026, 11, 1, 10);
-		usage = new SessionTokenUsage({ sessionsDir, now: () => now });
+		openTranscript = vi.fn(async (path) => await open(path, "r"));
+		usage = new SessionTokenUsage({ sessionsDir, now: () => now, openTranscript });
 	});
 
 	afterEach(async () => {
-		vi.mocked(open).mockClear();
 		await rm(sessionsDir, { recursive: true, force: true });
 	});
 
@@ -80,7 +77,7 @@ describe("SessionTokenUsage", () => {
 
 		expect(second).toBe(first);
 		expect(cached).toBe(first);
-		expect(open).toHaveBeenCalledTimes(1);
+		expect(openTranscript).toHaveBeenCalledTimes(1);
 	});
 
 	it("日付が変われば60秒以内でも集計し直す", async () => {
@@ -100,7 +97,7 @@ describe("SessionTokenUsage", () => {
 
 		await appendFile(transcriptPath(), unfinished.subarray(-5));
 		expireCache();
-		const readPositions = await watchReadPositions(transcriptPath());
+		const readPositions = await watchReadPositions(openTranscript, transcriptPath());
 		const days = await usage.dailyUsage();
 
 		expect(dayOf(days, "2026-11-30")[0]?.input).toBe(4);
@@ -112,7 +109,7 @@ describe("SessionTokenUsage", () => {
 		await usage.dailyUsage();
 
 		expireCache();
-		const readPositions = await watchReadPositions(transcriptPath());
+		const readPositions = await watchReadPositions(openTranscript, transcriptPath());
 		const days = await usage.dailyUsage();
 
 		expect(dayOf(days, "2026-11-30")[0]?.input).toBe(2);
@@ -153,7 +150,7 @@ describe("SessionTokenUsage", () => {
 		await appendFile(transcriptPath(), ASSISTANT_LINE);
 		expireCache();
 		const failure = new Error("read failed");
-		vi.mocked(open).mockRejectedValueOnce(failure);
+		openTranscript.mockRejectedValueOnce(failure);
 
 		await expect(usage.dailyUsage()).rejects.toBe(failure);
 
@@ -196,10 +193,13 @@ function dayOf(days: readonly UsageDay[], date: string): UsageDay["groups"] {
 }
 
 // 次に open されるハンドルを差し替え、read に渡された読み取り位置を記録する。
-async function watchReadPositions(path: string): Promise<() => number[]> {
+async function watchReadPositions(
+	openTranscript: Mock<OpenTranscript>,
+	path: string,
+): Promise<() => number[]> {
 	const handle = await open(path, "r");
 	const read = vi.spyOn(handle, "read");
-	vi.mocked(open).mockResolvedValueOnce(handle);
+	openTranscript.mockResolvedValueOnce(handle);
 
 	return () => read.mock.calls.map((call) => Number(call.at(3)));
 }

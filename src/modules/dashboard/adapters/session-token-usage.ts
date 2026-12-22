@@ -7,7 +7,7 @@ import { UsageGroupTally } from "../domain/token-usage";
 import type { UsageDay } from "../domain/token-usage";
 import type { TokenUsagePort } from "../ports/token-usage-port";
 import { readSessionFileUsage } from "./session-file-usage";
-import type { SessionFileUsage } from "./session-file-usage";
+import type { OpenTranscript, SessionFileUsage } from "./session-file-usage";
 
 const USAGE_DAYS = 30;
 
@@ -59,13 +59,17 @@ async function listTranscriptPaths(directory: string): Promise<string[]> {
 export class SessionTokenUsage implements TokenUsagePort {
 	readonly #sessionsDir: string;
 	readonly #now: () => Date;
+	readonly #openTranscript: OpenTranscript;
 	#files = new Map<string, SessionFileUsage>();
 	#cached: CachedUsage | undefined;
 	#inFlight: Promise<readonly UsageDay[]> | undefined;
 
-	constructor(input: Readonly<{ sessionsDir: string; now: () => Date }>) {
+	constructor(
+		input: Readonly<{ sessionsDir: string; now: () => Date; openTranscript: OpenTranscript }>,
+	) {
 		this.#sessionsDir = input.sessionsDir;
 		this.#now = input.now;
+		this.#openTranscript = input.openTranscript;
 	}
 
 	async dailyUsage(): Promise<readonly UsageDay[]> {
@@ -128,7 +132,7 @@ export class SessionTokenUsage implements TokenUsagePort {
 
 	async #readFile(path: string): Promise<SessionFileUsage | undefined> {
 		try {
-			return await readSessionFileUsage(path, this.#files.get(path));
+			return await readSessionFileUsage(this.#openTranscript, path, this.#files.get(path));
 		} catch (error: unknown) {
 			// 一覧を取ってから開くまでの間に消えたファイルは、記録がないものとして扱う。
 			if (hasErrorCode(error, "ENOENT")) {

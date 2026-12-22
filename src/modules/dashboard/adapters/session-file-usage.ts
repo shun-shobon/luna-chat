@@ -1,5 +1,5 @@
 import type { Stats } from "node:fs";
-import { open } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 
 import { readCompleteLines } from "./complete-lines";
 import { TranscriptUsage } from "./transcript-usage";
@@ -19,6 +19,8 @@ export type SessionFileUsage = Readonly<{
 	readOffset: number;
 	usage: TranscriptUsage;
 }>;
+
+export type OpenTranscript = (path: string) => Promise<FileHandle>;
 
 type ReadStart = Readonly<{ readOffset: number; usage: TranscriptUsage }>;
 
@@ -62,10 +64,11 @@ function decideReadStart(previous: SessionFileUsage | undefined, current: FileSt
 }
 
 export async function readSessionFileUsage(
+	openTranscript: OpenTranscript,
 	path: string,
 	previous: SessionFileUsage | undefined,
 ): Promise<SessionFileUsage> {
-	await using handle = await open(path, "r");
+	await using handle = await openTranscript(path);
 
 	const stamp = toStamp(await handle.stat());
 

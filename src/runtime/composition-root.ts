@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { Models } from "@earendil-works/pi-ai";
@@ -565,6 +566,7 @@ export async function startLunaApplication(
 			assetsDir: options.dashboardAssetsDir,
 			usage: new SessionTokenUsage({
 				sessionsDir: resolve(workspace.lunaHomeDir, "sessions"),
+				openTranscript: async (path) => await open(path, "r"),
 				now: () => new Date(),
 			}),
 			hostname: environment.dashboardHost,
