@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import type { ActivityRecord } from "../../api/snapshot-types";
 import { EmptyState } from "../../components/empty-state";
@@ -22,14 +22,6 @@ type ActivityPanelProps = Readonly<{
 export function ActivityPanel({ records, sessionKey, onSessionKeyChange }: ActivityPanelProps) {
 	const [level, setLevel] = useState<LevelFilter>("all");
 	const [text, setText] = useState("");
-	const listRef = useRef<HTMLDivElement>(null);
-
-	// 会話セッションのカードから絞り込んだときは、この一覧までスクロールする。
-	useEffect(() => {
-		if (sessionKey != null) {
-			listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-		}
-	}, [sessionKey]);
 
 	const filter = { level, text, sessionKey };
 	const matched = filterActivity(records, filter);
@@ -55,12 +47,10 @@ export function ActivityPanel({ records, sessionKey, onSessionKeyChange }: Activ
 			toolbar={toolbar}
 			wide
 		>
-			<div ref={listRef}>
-				{visible.length === 0 ? <EmptyState message="該当する出来事はありません" /> : null}
-				{visible.map((record) => (
-					<ActivityEntry key={record.seq} record={record} />
-				))}
-			</div>
+			{visible.length === 0 ? <EmptyState message="該当する出来事はありません" /> : null}
+			{visible.map((record) => (
+				<ActivityEntry key={record.seq} record={record} />
+			))}
 		</Panel>
 	);
 }

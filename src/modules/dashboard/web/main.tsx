@@ -1,5 +1,6 @@
 import "./styles/base.css";
 import "./styles/layout.css";
+import "./styles/tabs.css";
 import "./styles/card.css";
 import "./styles/badge.css";
 import "./styles/activity.css";

@@ -1,0 +1,39 @@
+/* 表示の切り替え。狭い画面では折り返さず横に送る。 */
+
+.tabs {
+	display: flex;
+	gap: 4px;
+	margin-bottom: 14px;
+	border-bottom: 1px solid var(--border);
+	overflow-x: auto;
+}
+
+.tab {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 12px;
+	border-bottom: 2px solid transparent;
+	color: var(--muted);
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.tab:hover {
+	color: var(--text);
+}
+
+.tab[aria-current="page"] {
+	border-bottom-color: var(--accent);
+	color: var(--text);
+	font-weight: 600;
+}
+
+.tab-count {
+	padding: 0 7px;
+	border-radius: 999px;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-size: 12px;
+	font-weight: 500;
+}
