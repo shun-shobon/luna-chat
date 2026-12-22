@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 
+import { settleMicrotasks } from "../../../shared/testing/settle-microtasks";
 import type {
 	AgentInputMessage,
 	AgentRunResult,
@@ -89,7 +90,8 @@ describe("TaskService", () => {
 		await harness.report(task.id, "result", "まとめた", ["/workspace/report.md"]);
 		harness.finishRun(0);
 
-		await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 		expect(harness.calls).toEqual(["release:owner-1", "close:session-1"]);
 		expect(harness.latest(task.id)).toMatchObject({ status: "completed", attempts: 1 });
 		expect(harness.delivered).toHaveLength(1);
@@ -104,7 +106,8 @@ describe("TaskService", () => {
 				report: { kind: "result", summary: "まとめた", artifacts: ["/workspace/report.md"] },
 			},
 		});
-		await vi.waitFor(() => expect(harness.latest(task.id).reports[0]?.deliveredAt).not.toBeNull());
+		await settleMicrotasks();
+		expect(harness.latest(task.id).reports[0]?.deliveredAt).not.toBeNull();
 	});
 
 	it("作成したtaskは先行taskを待たずに実行し、ボードに実行中の数を出す", async () => {
@@ -121,7 +124,8 @@ describe("TaskService", () => {
 		await harness.report(tasks[0]?.id ?? "", "result", "done");
 		harness.finishRun(0);
 
-		await vi.waitFor(() => expect(harness.service.snapshot()).toMatchObject({ running: 2 }));
+		await settleMicrotasks();
+		expect(harness.service.snapshot()).toMatchObject({ running: 2 });
 	});
 
 	it("progressは配送せず、milestoneは配送して作業を続ける", async () => {
@@ -135,7 +139,8 @@ describe("TaskService", () => {
 		});
 		await harness.report(task.id, "milestone", "重要な発見");
 
-		await vi.waitFor(() => expect(harness.delivered).toHaveLength(1));
+		await settleMicrotasks();
+		expect(harness.delivered).toHaveLength(1);
 		expect(harness.delivered[0]?.event.data).toMatchObject({ report: { kind: "milestone" } });
 		expect(harness.service.listFor({ kind: "event" })[0]).toMatchObject({
 			id: task.id,
@@ -158,7 +163,8 @@ describe("TaskService", () => {
 		});
 		harness.finishRun(1);
 
-		await vi.waitFor(() => expect(harness.latest(task.id).status).toBe("failed"));
+		await settleMicrotasks();
+		expect(harness.latest(task.id).status).toBe("failed");
 		expect(harness.latest(task.id).outcome).toBe(
 			"Worker ended without a result, question, or failure report.",
 		);
@@ -169,7 +175,8 @@ describe("TaskService", () => {
 			},
 		});
 		expect(harness.runs).toHaveLength(2);
-		await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 	});
 
 	describe("バックグラウンド実行", () => {
@@ -178,7 +185,8 @@ describe("TaskService", () => {
 			await harness.waitForRuns(1);
 			harness.sessions[0]?.background.start();
 			harness.finishRun(0);
-			await vi.waitFor(() => expect(harness.sessions[0]?.waitForBackground).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.sessions[0]?.waitForBackground).toHaveBeenCalledOnce();
 			return task;
 		}
 
@@ -195,7 +203,8 @@ describe("TaskService", () => {
 			await harness.report(task.id, "result", "built");
 			harness.finishRun(1);
 
-			await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 			expect(harness.latest(task.id).status).toBe("completed");
 			expect(harness.runs).toHaveLength(2);
 		});
@@ -231,7 +240,8 @@ describe("TaskService", () => {
 
 			await harness.service.cancel(channelOrigin, task.id, null);
 
-			await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 			expect(harness.sessions[0]?.stopBackground).toHaveBeenCalledOnce();
 			expect(harness.runs).toHaveLength(1);
 			expect(harness.latest(task.id).status).toBe("cancelled");
@@ -248,7 +258,8 @@ describe("TaskService", () => {
 		await harness.report(task.id, "result", "done");
 		harness.finishRun(1);
 
-		await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 		expect(harness.latest(task.id).status).toBe("completed");
 		expect(harness.runs).toHaveLength(2);
 	});
@@ -262,13 +273,15 @@ describe("TaskService", () => {
 			status: "waiting_input",
 		});
 		harness.finishRun(0);
-		await vi.waitFor(() => expect(harness.service.snapshot().running).toBe(0));
+		await settleMicrotasks();
+		expect(harness.service.snapshot().running).toBe(0);
 		const other = await harness.service.create(channelOrigin, input("other"));
 		await harness.waitForRuns(2);
 		expect(taskIdOf(harness.runs[1]?.messages)).toBe(other.id);
 		await harness.report(other.id, "result", "done");
 		harness.finishRun(1);
-		await vi.waitFor(() => expect(harness.service.snapshot().running).toBe(0));
+		await settleMicrotasks();
+		expect(harness.service.snapshot().running).toBe(0);
 
 		expect(harness.sessions[0]?.close).not.toHaveBeenCalled();
 		expect(harness.latest(task.id)).toMatchObject({ status: "waiting_input" });
@@ -309,7 +322,8 @@ describe("TaskService", () => {
 		await harness.report(task.id, "result", "反映した");
 		harness.finishRun(0);
 
-		await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 		expect(harness.runs).toHaveLength(1);
 		expect(harness.latest(task.id).messages.map((message) => message.deliveredAt)).toEqual([
 			"2026-10-19T00:00:00.000Z",
@@ -370,12 +384,14 @@ describe("TaskService", () => {
 		if (outcome instanceof Error) harness.failRun(0, outcome);
 		else harness.finishRun(0, outcome);
 
-		await vi.waitFor(() => expect(harness.latest(task.id).status).toBe("failed"));
+		await settleMicrotasks();
+		expect(harness.latest(task.id).status).toBe("failed");
 		expect(harness.latest(task.id).outcome).toBe(reason);
 		expect(harness.delivered[0]?.event.data).toMatchObject({
 			report: { kind: "failure", summary: reason },
 		});
-		await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 	});
 
 	it("セッションを開けなければtaskを失敗させ、ほかのtaskの実行は続ける", async () => {
@@ -403,13 +419,14 @@ describe("TaskService", () => {
 		const harness = await createHarness();
 		const task = await harness.service.create(channelOrigin, input("cancel"));
 		const next = await harness.service.create(channelOrigin, input("next"));
-		await harness.waitForRuns(1);
+		await harness.waitForRuns(2);
 
 		await expect(harness.service.cancel(channelOrigin, task.id, "不要")).resolves.toBe("cancelled");
 
 		expect(harness.releaseTools).toHaveBeenCalledWith("owner-1");
 		expect(harness.sessions[0]?.abort).toHaveBeenCalledOnce();
-		await harness.waitForRuns(2);
+		await settleMicrotasks();
+		expect(harness.runs).toHaveLength(2);
 		expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 		expect(taskIdOf(harness.runs[1]?.messages)).toBe(next.id);
 		expect(harness.latest(task.id)).toMatchObject({ status: "cancelled", outcome: "不要" });
@@ -427,12 +444,14 @@ describe("TaskService", () => {
 			return harness.createSession(origin);
 		});
 		const task = await harness.service.create(channelOrigin, input("cancel early"));
-		await vi.waitFor(() => expect(harness.openSession).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(harness.openSession).toHaveBeenCalledOnce();
 
 		await harness.service.cancel(channelOrigin, task.id, null);
 		opening.resolve();
 
-		await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 		expect(harness.runs).toEqual([]);
 		expect(harness.latest(task.id)).toMatchObject({ status: "cancelled", outcome: null });
 	});
@@ -443,11 +462,13 @@ describe("TaskService", () => {
 		await harness.waitForRuns(1);
 		await harness.report(task.id, "question", "どちら？");
 		harness.finishRun(0);
-		await vi.waitFor(() => expect(harness.service.snapshot().running).toBe(0));
+		await settleMicrotasks();
+		expect(harness.service.snapshot().running).toBe(0);
 
 		await harness.service.cancel(channelOrigin, task.id, null);
 
-		await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 		expect(harness.calls).toEqual(["release:owner-1", "close:session-1"]);
 		expect(harness.runs).toHaveLength(1);
 	});
@@ -459,7 +480,8 @@ describe("TaskService", () => {
 		await harness.waitForRuns(2);
 		await harness.report(asking.id, "question", "どちら？");
 		harness.finishRun(1);
-		await vi.waitFor(() => expect(harness.service.snapshot().running).toBe(1));
+		await settleMicrotasks();
+		expect(harness.service.snapshot().running).toBe(1);
 
 		await harness.service.drain();
 
@@ -506,7 +528,8 @@ describe("TaskService", () => {
 			tasks: [storedTask({ id: "flaky", status: "running", attempts: 5 })],
 		});
 
-		await vi.waitFor(() => expect(harness.latest("flaky").status).toBe("failed"));
+		await settleMicrotasks();
+		expect(harness.latest("flaky").status).toBe("failed");
 
 		expect(harness.latest("flaky")).toMatchObject({
 			attempts: 6,
@@ -532,9 +555,8 @@ describe("TaskService", () => {
 			],
 		});
 
-		await vi.waitFor(() =>
-			expect(harness.latest("answered").reports[2]?.deliveredAt).not.toBeNull(),
-		);
+		await settleMicrotasks();
+		expect(harness.latest("answered").reports[2]?.deliveredAt).not.toBeNull();
 
 		expect(harness.delivered.map((delivery) => delivery.event.data)).toEqual([
 			expect.objectContaining({ report: expect.objectContaining({ seq: 3 }) }),
@@ -553,14 +575,13 @@ describe("TaskService", () => {
 		await harness.report(task.id, "milestone", "first");
 		await harness.report(task.id, "milestone", "second");
 
-		await vi.waitFor(() =>
-			expect(harness.logs).toContainEqual({
-				level: "error",
-				event: "task.delivery_failed",
-				context: { taskId: task.id },
-				details: { error: expect.any(Error), reportSeq: 2 },
-			}),
-		);
+		await settleMicrotasks();
+		expect(harness.logs).toContainEqual({
+			level: "error",
+			event: "task.delivery_failed",
+			context: { taskId: task.id },
+			details: { error: expect.any(Error), reportSeq: 2 },
+		});
 		expect(harness.logs).toContainEqual({
 			level: "warn",
 			event: "task.delivery_rejected",
@@ -642,7 +663,8 @@ describe("TaskService", () => {
 			await harness.waitForRuns(1);
 			await harness.report(task.id, "result", "前半");
 			harness.finishRun(0);
-			await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 
 			// 前回のセッションを閉じ終えていれば、その場で実行を始める。
 			await expect(harness.service.message(dmOrigin, task.id, "続きを歩いて")).resolves.toBe(
@@ -678,7 +700,8 @@ describe("TaskService", () => {
 			await harness.report(task.id, "result", "後半");
 			harness.finishRun(1);
 
-			await vi.waitFor(() => expect(harness.delivered).toHaveLength(2));
+			await settleMicrotasks();
+			expect(harness.delivered).toHaveLength(2);
 			expect(harness.delivered.map(({ origin }) => origin)).toEqual([channelOrigin, dmOrigin]);
 			expect(harness.delivered[1]?.event.data).toMatchObject({
 				task: { reply_to: dmOrigin.session.key, status: "completed" },
@@ -697,7 +720,8 @@ describe("TaskService", () => {
 			await expect(harness.service.message(channelOrigin, task.id, "続けて")).resolves.toBe(
 				"queued",
 			);
-			await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 			expect(harness.restoreSession).not.toHaveBeenCalled();
 			closing.resolve(undefined);
 			await harness.waitForRuns(2);
@@ -756,7 +780,8 @@ describe("TaskService", () => {
 			await harness.waitForRuns(1);
 			await harness.report(task.id, "question", "どっち？");
 			harness.finishRun(0);
-			await vi.waitFor(() => expect(harness.service.snapshot().running).toBe(0));
+			await settleMicrotasks();
+			expect(harness.service.snapshot().running).toBe(0);
 			harness.sessions[0]?.close.mockImplementationOnce(async () => await closing.promise);
 
 			await harness.service.cancel(channelOrigin, task.id, null);
@@ -783,7 +808,8 @@ describe("TaskService", () => {
 					return harness.createSession(origin, sessionId);
 				},
 			});
-			await vi.waitFor(() => expect(harness.restoreSession).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.restoreSession).toHaveBeenCalledOnce();
 			await harness.service.message(channelOrigin, "stored", "ついでにこれも");
 			restoring.resolve(undefined);
 			await harness.waitForRuns(1);
@@ -819,13 +845,16 @@ describe("TaskService", () => {
 			await harness.waitForRuns(1);
 			await harness.report(task.id, "result", "前半");
 			harness.finishRun(0);
-			await vi.waitFor(() => expect(harness.sessions[0]?.close).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 			await harness.service.message(channelOrigin, task.id, "続き");
-			await vi.waitFor(() => expect(harness.restoreSession).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.restoreSession).toHaveBeenCalledOnce();
 
 			await harness.service.cancel(channelOrigin, task.id, null);
 			restoring.resolve(undefined);
-			await vi.waitFor(() => expect(harness.sessions[1]?.close).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.sessions[1]?.close).toHaveBeenCalledOnce();
 
 			expect(harness.runs).toHaveLength(1);
 			expect(harness.latest(task.id).messages.at(-1)?.deliveredAt).toBeNull();
@@ -1140,7 +1169,8 @@ async function createHarness(
 		service,
 		sessions,
 		waitForRuns: async (count: number) => {
-			await vi.waitFor(() => expect(runs).toHaveLength(count));
+			await settleMicrotasks();
+			expect(runs).toHaveLength(count);
 		},
 	};
 }

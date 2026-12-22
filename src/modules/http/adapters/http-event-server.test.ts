@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { HonoServerHandle } from "../../../shared/hono-server";
+import { waitFor } from "../../../shared/testing/wait-for";
 import type { AcceptedConversationEvent } from "../../conversation/domain/conversation-session";
 import type { LunaEvent } from "../../event/domain/luna-event";
 import type { EventExecutionPort } from "../../event/ports/event-execution-port";
@@ -64,7 +65,7 @@ describe("HTTP event server", () => {
 			response_mode: "wait",
 			event: { type: "question.received.v1", data: { question: "hello" } },
 		});
-		await vi.waitFor(() => expect(event).toBeDefined());
+		await waitFor(() => expect(event).toBeDefined());
 		const tool = createHttpResponseToolProvider(registry).definitions[0];
 		if (event === undefined || tool === undefined) throw new Error("Missing event or tool");
 		const requestId = event.id;
@@ -129,7 +130,7 @@ describe("HTTP event server", () => {
 			session_id: "sensor-room",
 			event: { type: "sensor.changed.v1", data: { value: 2 } },
 		});
-		await vi.waitFor(() => expect(accepted).toHaveLength(2));
+		await waitFor(() => expect(accepted).toHaveLength(2));
 		expect(accepted[0]?.session).toEqual({
 			key: "http:sensor-room",
 			source: "http",

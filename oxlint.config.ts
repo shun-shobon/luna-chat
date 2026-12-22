@@ -5,6 +5,16 @@ export default shun_shobon(
 	{
 		overrides: [
 			{
+				// test.extend で作った it も、vitest の it と同じくテストのブロックとして扱う
+				files: ["**/*.test.ts"],
+				rules: {
+					"vitest/no-standalone-expect": [
+						"error",
+						{ additionalTestBlockFunctions: ["it", "it.for"] },
+					],
+				},
+			},
+			{
 				// tsconfig の対象外で型情報がなく、すべての値が error 型として扱われるため
 				files: ["scripts/**/*.mjs", "src/**/fake-*.{cjs,mjs}"],
 				rules: {

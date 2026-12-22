@@ -43,11 +43,12 @@ const WRITING_TOOLS: ReadonlySet<HarnessToolName> = new Set([
 	"write",
 ]);
 
-export const TURN_RETRY_DELAYS_MS: readonly number[] = [15_000, 60_000, 180_000];
+const TURN_RETRY_DELAYS_MS: readonly number[] = [15_000, 60_000, 180_000];
 const COMPACTION_RESERVE_TOKENS = 16_384;
 const COMPACTION_KEEP_RECENT_TOKENS = 20_000;
 const BACKEND_TIMEOUT_MS = 120_000;
 const WEB_RUN_MAX_OUTPUT_TOKENS = 10_000;
+const SHELL_TERMINATE_GRACE_MS = 2_000;
 
 export function credentialsPath(lunaHomeDir: string): string {
 	return resolve(lunaHomeDir, "auth", "credentials.json");
@@ -188,6 +189,7 @@ function createHarnessTools(
 					env: { ...environment, TMPDIR: context.scratchDir },
 					scratchDir: context.scratchDir,
 					background: context.background,
+					terminateGraceMs: SHELL_TERMINATE_GRACE_MS,
 				})
 			: undefined;
 	const read = createReadTool(spec.cwd);

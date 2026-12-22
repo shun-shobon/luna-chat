@@ -5,11 +5,9 @@ import type { Models } from "@earendil-works/pi-ai";
 import type { Client } from "discord.js";
 
 import { PiModelStreams } from "../modules/agent/adapters/outbound/pi/pi-model-stream";
-import { fetchUsage } from "../modules/agent/adapters/outbound/pi/usage";
 import { UsagePoller } from "../modules/agent/adapters/outbound/pi/usage-poller";
 import type { ModelSelection } from "../modules/agent/ports/outbound/agent-session-port";
 import { ChildProcessCheckRunner } from "../modules/automation/adapters/child-process-check-runner";
-import { CronScheduleTimer } from "../modules/automation/adapters/cron-schedule-timer";
 import {
 	randomIntegerInclusive,
 	SystemAutomationClock,
@@ -23,7 +21,6 @@ import type { AutomationWorkspacePort } from "../modules/automation/ports/automa
 import { MemoryFileViews } from "../modules/conversation/adapters/memory-file-views";
 import { ConversationCoordinator } from "../modules/conversation/application/conversation-coordinator";
 import type { AcceptedConversationEvent } from "../modules/conversation/domain/conversation-session";
-import { startDashboardServer } from "../modules/dashboard/adapters/dashboard-server";
 import { DashboardService } from "../modules/dashboard/application/dashboard-service";
 import { DiscordActionAdapter } from "../modules/discord/adapters/discord-action-adapter";
 import {
@@ -33,10 +30,7 @@ import {
 import { DiscordConversationController } from "../modules/discord/adapters/discord-conversation-controller";
 import { DiscordConversationDelegation } from "../modules/discord/adapters/discord-conversation-delegation";
 import { DiscordConversationHistory } from "../modules/discord/adapters/discord-conversation-history";
-import {
-	createDiscordGatewayClient,
-	DiscordGatewayAdapter,
-} from "../modules/discord/adapters/discord-gateway-adapter";
+import { DiscordGatewayAdapter } from "../modules/discord/adapters/discord-gateway-adapter";
 import {
 	createDiscordReadClient,
 	DiscordReadAdapter,
@@ -71,7 +65,6 @@ import {
 	HOME_ASSISTANT_EVENT_SOURCE,
 	ASSIST_REQUESTED_EVENT_TYPE,
 } from "../modules/home-assistant/domain/home-assistant-event";
-import { startHttpEventServer } from "../modules/http/adapters/http-event-server";
 import { createHttpResponseToolProvider } from "../modules/http/adapters/http-response-tool-provider";
 import { HttpEventService } from "../modules/http/application/http-event-service";
 import { HttpResponseRegistry } from "../modules/http/application/http-response-registry";
@@ -122,15 +115,14 @@ import {
 	readWorkspaceBaseInstructions,
 } from "../modules/workspace/application/workspace-instructions";
 import type { VoiceSetting, WorkspaceConfig } from "../modules/workspace/domain/workspace-config";
-import { ChokidarFileWatcher } from "../shared/chokidar-file-watcher";
 import {
 	createChatGptBackend,
-	createAgentModels,
 	modelSelectionsOf,
 	createPiAgentRuntime,
 	validateModelSelections,
 	workerCatalogOf,
 } from "./agent-runtime";
+import type { RuntimeAdapters } from "./runtime-adapters";
 import { readRuntimeEnvironment } from "./runtime-environment";
 import { buildSystemPrompt, createSessionFactory } from "./session-factory";
 import { createSessionProfiles } from "./session-profiles";
@@ -158,8 +150,13 @@ interface LunaApplication {
 }
 
 export async function startLunaApplication(
-	options: Readonly<{ startupSignal?: AbortSignal; templatesDir: string }>,
+	options: Readonly<{
+		adapters: RuntimeAdapters;
+		startupSignal?: AbortSignal;
+		templatesDir: string;
+	}>,
 ): Promise<LunaApplication> {
+	const { adapters } = options;
 	options.startupSignal?.throwIfAborted();
 	const startedAt = new Date();
 	const environment = readRuntimeEnvironment(process.env);
@@ -182,10 +179,10 @@ export async function startLunaApplication(
 		logger,
 		path: workspace.configPath,
 		reloadDebounceMs: CONFIG_RELOAD_DEBOUNCE_MS,
-		watcher: new ChokidarFileWatcher(workspace.configPath),
+		watcher: adapters.createFileWatcher(workspace.configPath),
 	});
 	const allowedChannels = new AllowedChannelSettings(config);
-	const client = createDiscordGatewayClient({ voice: workspace.config.voice !== undefined });
+	const client = adapters.createDiscordClient({ voice: workspace.config.voice !== undefined });
 	const actionAdapter = new DiscordActionAdapter(client, resolveSendFile);
 	let conversation: ConversationCoordinator | undefined;
 	const delegation = new DiscordConversationDelegation(client, {
@@ -220,7 +217,7 @@ export async function startLunaApplication(
 		show: (...input: Parameters<TaskService["show"]>) =>
 			Promise.resolve(requireTasks(tasks).show(...input)),
 	};
-	const models = createAgentModels(workspace.lunaHomeDir);
+	const models = adapters.createAgentModels(workspace.lunaHomeDir);
 	const voice =
 		workspace.config.voice === undefined
 			? undefined
@@ -270,7 +267,7 @@ export async function startLunaApplication(
 	});
 	validateModelSelections(agent, modelSelectionsOf(workspace.config.models));
 	const usage = new UsagePoller({
-		fetch: async (signal) => await fetchUsage(backend, signal),
+		fetch: async (signal) => await adapters.fetchUsage(backend, signal),
 		filePath: resolve(workspace.lunaHomeDir, "state", "usage.json"),
 		intervalMs: USAGE_POLL_INTERVAL_MS,
 		logger,
@@ -418,7 +415,7 @@ export async function startLunaApplication(
 		if (homeAssistant !== undefined) {
 			startupCleanups.push(() => homeAssistant.watcher.stopIntake());
 		}
-		const scheduleTimer = new CronScheduleTimer();
+		const scheduleTimer = adapters.createScheduleTimer();
 		const heartbeat = new HeartbeatController({
 			clock,
 			enabled: config.current.heartbeat.enabled,
@@ -475,7 +472,7 @@ export async function startLunaApplication(
 				logger,
 				reloadDebounceMs: SCHEDULE_RELOAD_DEBOUNCE_MS,
 				scheduleTimer,
-				watcher: new ChokidarFileWatcher(workspace.cronPath),
+				watcher: adapters.createFileWatcher(workspace.cronPath),
 				workspace: automationWorkspace,
 			}),
 		});
@@ -536,7 +533,7 @@ export async function startLunaApplication(
 		const gateway = new DiscordGatewayAdapter(client, gatewayController);
 		startupCleanups.push(() => gateway.stop());
 		gateway.start();
-		const httpServer = await startHttpEventServer({
+		const httpServer = await adapters.startHttpEventServer({
 			hostname: environment.httpHost,
 			port: environment.httpPort,
 			service: httpService,
@@ -544,7 +541,7 @@ export async function startLunaApplication(
 			configure: (app) => registerAssistRoute(app, assistService),
 		});
 		startupCleanups.push(async () => await httpServer.close());
-		const dashboardServer = await startDashboardServer({
+		const dashboardServer = await adapters.startDashboardServer({
 			dashboard: new DashboardService({
 				now: () => new Date(),
 				sources: {

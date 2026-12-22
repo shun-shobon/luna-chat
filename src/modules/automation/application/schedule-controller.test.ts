@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 
+import { settleMicrotasks } from "../../../shared/testing/settle-microtasks";
 import type { EventExecutionPort } from "../../event/ports/event-execution-port";
 import type { LoggerPort } from "../../observability/ports/logger-port";
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
@@ -112,9 +113,8 @@ describe("ScheduleController", () => {
 
 		const firstTick = scheduleTimer.recurring[0]?.onTick();
 		const secondTick = scheduleTimer.recurring[0]?.onTick();
-		await vi.waitFor(() => {
-			expect(executor.execute).toHaveBeenCalledTimes(2);
-		});
+		await settleMicrotasks();
+		expect(executor.execute).toHaveBeenCalledTimes(2);
 
 		firstCompletion.resolve();
 		await Promise.all([firstTick, secondTick]);
@@ -494,9 +494,8 @@ describe("ScheduleController", () => {
 		watcher.change();
 		expect(clock.delays).toEqual([25]);
 		await clock.fireNext();
-		await vi.waitFor(() => {
-			expect(workspace.readSchedule).toHaveBeenCalledTimes(1);
-		});
+		await settleMicrotasks();
+		expect(workspace.readSchedule).toHaveBeenCalledTimes(1);
 
 		const tick = scheduleTimer.recurring[0]?.onTick();
 		const stopping = controller.stopIntake();

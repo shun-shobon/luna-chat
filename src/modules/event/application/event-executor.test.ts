@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 
+import { settleMicrotasks } from "../../../shared/testing/settle-microtasks";
 import type {
 	AgentInputMessage,
 	AgentRunResult,
@@ -28,7 +29,8 @@ describe("EventExecutor", () => {
 		const harness = createHarness();
 
 		const execution = harness.executor.execute(event);
-		await vi.waitFor(() => expect(harness.session.runs).toHaveLength(1));
+		await settleMicrotasks();
+		expect(harness.session.runs).toHaveLength(1);
 		harness.session.finish({ status: "completed", finalText: "done" });
 
 		await expect(execution).resolves.toEqual({ status: "completed" });
@@ -58,7 +60,8 @@ describe("EventExecutor", () => {
 		});
 
 		const execution = harness.executor.execute(event, { afterRunStarted });
-		await vi.waitFor(() => expect(afterRunStarted).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(afterRunStarted).toHaveBeenCalledOnce();
 		expect(harness.calls).toEqual(["afterRunStarted"]);
 		harness.session.finish({ status: "completed", finalText: null });
 
@@ -76,7 +79,8 @@ describe("EventExecutor", () => {
 		const harness = createHarness();
 
 		const execution = harness.executor.execute(event);
-		await vi.waitFor(() => expect(harness.session.runs).toHaveLength(1));
+		await settleMicrotasks();
+		expect(harness.session.runs).toHaveLength(1);
 		harness.session.finish(result);
 
 		const outcome = await execution;
@@ -137,7 +141,8 @@ describe("EventExecutor", () => {
 		harness.session.close.mockRejectedValueOnce(closeFailure);
 
 		const execution = harness.executor.execute(event);
-		await vi.waitFor(() => expect(harness.session.runs).toHaveLength(1));
+		await settleMicrotasks();
+		expect(harness.session.runs).toHaveLength(1);
 		harness.session.finish({ status: "completed", finalText: null });
 
 		await expect(execution).resolves.toEqual({ status: "completed" });
@@ -185,10 +190,12 @@ describe("EventExecutor", () => {
 			subject: "sensor.temperature",
 		};
 
-		await vi.waitFor(() => expect(harness.openSession).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(harness.openSession).toHaveBeenCalledOnce();
 		expect(harness.executor.snapshot()).toEqual([{ ...base, phase: "opening", sessionId: null }]);
 		opened.resolve();
-		await vi.waitFor(() => expect(harness.session.runs).toHaveLength(1));
+		await settleMicrotasks();
+		expect(harness.session.runs).toHaveLength(1);
 		expect(harness.executor.snapshot()).toEqual([
 			{ ...base, phase: "running", sessionId: "session-1" },
 		]);
@@ -217,19 +224,20 @@ describe("EventExecutor", () => {
 				resolved = true;
 				return outcome;
 			});
-			await vi.waitFor(() => expect(harness.session.runs).toHaveLength(1));
+			await settleMicrotasks();
+			expect(harness.session.runs).toHaveLength(1);
 			harness.session.background.start();
 			harness.session.finish({ status: "completed", finalText: null });
 
-			await vi.waitFor(() =>
-				expect(afterFirstRun).toHaveBeenCalledExactlyOnceWith({ status: "completed" }),
-			);
+			await settleMicrotasks();
+			expect(afterFirstRun).toHaveBeenCalledExactlyOnceWith({ status: "completed" });
 			expect(harness.session.waitForBackground).toHaveBeenCalledOnce();
 			expect(resolved).toBe(false);
 			expect(harness.calls).toEqual([]);
 
 			harness.session.background.settle(true);
-			await vi.waitFor(() => expect(harness.session.runs).toHaveLength(2));
+			await settleMicrotasks();
+			expect(harness.session.runs).toHaveLength(2);
 			expect(harness.session.runs[1]).toEqual([taskBoard]);
 			harness.session.finish({ status: "completed", finalText: null });
 
@@ -242,12 +250,15 @@ describe("EventExecutor", () => {
 			const harness = createHarness();
 			const afterFirstRun = vi.fn();
 			const execution = harness.executor.execute(event, { afterFirstRun });
-			await vi.waitFor(() => expect(harness.session.runs).toHaveLength(1));
+			await settleMicrotasks();
+			expect(harness.session.runs).toHaveLength(1);
 			harness.session.background.start();
 			harness.session.finish({ status: "completed", finalText: null });
-			await vi.waitFor(() => expect(harness.session.waitForBackground).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.session.waitForBackground).toHaveBeenCalledOnce();
 			harness.session.background.settle(true);
-			await vi.waitFor(() => expect(harness.session.runs).toHaveLength(2));
+			await settleMicrotasks();
+			expect(harness.session.runs).toHaveLength(2);
 			harness.session.finish({ status: "aborted" });
 
 			const outcome = await execution;
@@ -272,10 +283,12 @@ describe("EventExecutor", () => {
 		it("stopBackground後は待ちをやめ、以後の続きの実行もせずに閉じる", async () => {
 			const harness = createHarness();
 			const execution = harness.executor.execute(event);
-			await vi.waitFor(() => expect(harness.session.runs).toHaveLength(1));
+			await settleMicrotasks();
+			expect(harness.session.runs).toHaveLength(1);
 			harness.session.background.start();
 			harness.session.finish({ status: "completed", finalText: null });
-			await vi.waitFor(() => expect(harness.session.waitForBackground).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(harness.session.waitForBackground).toHaveBeenCalledOnce();
 
 			await harness.executor.stopBackground();
 
@@ -284,7 +297,8 @@ describe("EventExecutor", () => {
 			expect(harness.session.runs).toHaveLength(1);
 
 			const next = harness.executor.execute(event);
-			await vi.waitFor(() => expect(harness.session.runs).toHaveLength(2));
+			await settleMicrotasks();
+			expect(harness.session.runs).toHaveLength(2);
 			harness.session.background.start();
 			harness.session.finish({ status: "completed", finalText: null });
 			await expect(next).resolves.toEqual({ status: "completed" });

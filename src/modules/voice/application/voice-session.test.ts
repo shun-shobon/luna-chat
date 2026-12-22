@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { settleMicrotasks } from "../../../shared/testing/settle-microtasks";
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import type { VoiceRecordEntry } from "../domain/voice-record";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
 import {
 	createFakeFront,
 	createFakePlayback,
-	flush,
 	speechSegment,
 	textSynthesizer,
 } from "../testing/fake-voice";
@@ -85,15 +85,15 @@ function setup() {
 	const speak = async (userId: string, text: string): Promise<void> => {
 		session.speechStarted(userId);
 		session.segment(userId, speechSegment(text));
-		await flush();
+		await settleMicrotasks();
 	};
 	const commitTurn = async (): Promise<void> => {
 		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
-		await flush();
+		await settleMicrotasks();
 	};
 	const finishPlaying = async (): Promise<void> => {
 		playback.finishPlaying();
-		await flush();
+		await settleMicrotasks();
 	};
 	const events = () => logger.entries.map((entry) => entry.event);
 	return {
@@ -153,12 +153,12 @@ describe("VoiceSession", () => {
 			first.say("こんにちは。元気");
 			first.say("？");
 			first.end();
-			await flush();
+			await settleMicrotasks();
 			await vi.advanceTimersByTimeAsync(TURN_WAIT_MS - 1);
 			expect(playback.plays).toEqual([]);
 
 			await vi.advanceTimersByTimeAsync(1);
-			await flush();
+			await settleMicrotasks();
 			expect(playback.plays.map((play) => play.text)).toEqual(["こんにちは。"]);
 			await finishPlaying();
 			expect(playback.plays.map((play) => play.text)).toEqual(["こんにちは。", "元気？"]);
@@ -188,11 +188,11 @@ describe("VoiceSession", () => {
 			const discarded = call(front, 0);
 			discarded.say("なに？");
 			discarded.delegate("捨てた返事の依頼");
-			await flush();
+			await settleMicrotasks();
 
 			session.speechStarted("42");
 			session.segment("42", speechSegment("明日の天気は"));
-			await flush();
+			await settleMicrotasks();
 
 			expect(discarded.signal.aborted).toBe(true);
 			const remade = call(front, 1);
@@ -234,7 +234,7 @@ describe("VoiceSession", () => {
 			expect(playback.plays).toEqual([]);
 
 			session.report("昨日の件は調べた");
-			await flush();
+			await settleMicrotasks();
 			expect(call(front, 1).prompt).toContain("A new backstage report arrived");
 		});
 
@@ -276,7 +276,7 @@ describe("VoiceSession", () => {
 			call(front, 0).say("調べるね。");
 			call(front, 0).delegate("明日の東京の天気");
 			call(front, 0).end();
-			await flush();
+			await settleMicrotasks();
 			expect(delegated).toEqual([]);
 
 			await commitTurn();
@@ -304,7 +304,7 @@ describe("VoiceSession", () => {
 			await commitTurn();
 
 			call(front, 0).delegate("リビングの電気を消す");
-			await flush();
+			await settleMicrotasks();
 
 			expect(delegated.map((entry) => entry.request)).toEqual(["リビングの電気を消す"]);
 		});
@@ -329,7 +329,7 @@ describe("VoiceSession", () => {
 			call(front, 0).toolCall("delegate", { request: "  " });
 			call(front, 0).toolCall("delegate", "明日の天気");
 			call(front, 0).end();
-			await flush();
+			await settleMicrotasks();
 
 			expect(delegated).toEqual([]);
 			expect(
@@ -362,12 +362,12 @@ describe("VoiceSession", () => {
 			const { session, front, playback, classifier, commitTurn, logger } = context;
 			await speakingSecondSentence(context);
 			call(front, 0).say("四文目");
-			await flush();
+			await settleMicrotasks();
 
 			session.speechStarted("7");
 			expect(playback.volumes).toEqual([0.3]);
 			session.segment("7", speechSegment("ちょっと待った"));
-			await flush();
+			await settleMicrotasks();
 
 			expect(classifier.classify).toHaveBeenCalledWith(
 				{ heard: "ちょっと待った", lunaSaying: "二文目。" },
@@ -406,14 +406,14 @@ describe("VoiceSession", () => {
 
 			session.speechStarted("7");
 			session.segment("7", speechSegment("うんうん"));
-			await flush();
+			await settleMicrotasks();
 
 			expect(playback.stops()).toBe(0);
 			expect(playback.volumes).toEqual([0.3, 1]);
 			expect(front.calls).toHaveLength(1);
 			await finishPlaying();
 			call(front, 0).end();
-			await flush();
+			await settleMicrotasks();
 			await finishPlaying();
 
 			await speak("42", "続きは？");
@@ -432,7 +432,7 @@ describe("VoiceSession", () => {
 
 			session.speechStarted("7");
 			session.segment("7", speechSegment(""));
-			await flush();
+			await settleMicrotasks();
 
 			expect(classifier.classify).not.toHaveBeenCalled();
 			expect(playback.stops()).toBe(0);
@@ -448,7 +448,7 @@ describe("VoiceSession", () => {
 
 			session.speechStarted("7");
 			session.segment("7", speechSegment("あのさ"));
-			await flush();
+			await settleMicrotasks();
 
 			expect(playback.stops()).toBe(1);
 			expect(events()).toEqual(
@@ -467,11 +467,11 @@ describe("VoiceSession", () => {
 
 			session.speechStarted("7");
 			await vi.advanceTimersByTimeAsync(1000);
-			await flush();
+			await settleMicrotasks();
 			expect(playback.stops()).toBe(1);
 
 			session.segment("7", speechSegment("ストップストップ、話を聞いて"));
-			await flush();
+			await settleMicrotasks();
 			expect(classifier.classify).toHaveBeenCalledTimes(1);
 			expect(call(front, 1).recordLines().at(-1)).toBe(
 				"[12:00:00] ユウ: ストップストップ、話を聞いて",
@@ -484,14 +484,14 @@ describe("VoiceSession", () => {
 			const { session, front, playback } = setup();
 
 			session.report("明日の東京は晴れ");
-			await flush();
+			await settleMicrotasks();
 
 			const told = call(front, 0);
 			expect(told.recordLines()).toEqual(["[12:00:00] Backstage report: 明日の東京は晴れ"]);
 			expect(told.prompt).toMatch(/A new backstage report arrived and nobody is talking\./u);
 			told.say("明日は晴れだって。");
 			told.end();
-			await flush();
+			await settleMicrotasks();
 			expect(playback.plays.map((play) => play.text)).toEqual(["明日は晴れだって。"]);
 		});
 
@@ -500,11 +500,11 @@ describe("VoiceSession", () => {
 			session.speechStarted("42");
 
 			session.report("明日の東京は晴れ");
-			await flush();
+			await settleMicrotasks();
 			expect(front.calls).toEqual([]);
 
 			session.segment("42", speechSegment(""));
-			await flush();
+			await settleMicrotasks();
 			expect(call(front, 0).prompt).toContain("A new backstage report arrived");
 		});
 
@@ -516,7 +516,7 @@ describe("VoiceSession", () => {
 			await commitTurn();
 
 			session.report("頼まれた件が終わった");
-			await flush();
+			await settleMicrotasks();
 			expect(front.calls).toHaveLength(1);
 
 			await finishPlaying();
@@ -549,9 +549,9 @@ describe("VoiceSession", () => {
 		it("人の声もエージェントの声もなければ、会話記録を返さない", async () => {
 			const { session, front } = setup();
 			session.report("明日の東京は晴れ");
-			await flush();
+			await settleMicrotasks();
 			call(front, 0).end();
-			await flush();
+			await settleMicrotasks();
 
 			await expect(session.close()).resolves.toEqual([]);
 		});

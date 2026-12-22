@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import type { AssistantMessage, Message, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import { onTestFinished } from "vitest";
+import { test } from "vitest";
 import { z } from "zod";
 
 import { AgyProcessPool } from "./agy-pool";
@@ -58,21 +58,31 @@ const upstreamBodySchema = z.object({
 
 type Setup = Readonly<{ agy: FakeAgy; upstream: FakeUpstream; pool: AgyProcessPool<AgyProcess> }>;
 
-export async function setup(
-	generate: (request: UpstreamRequest, response: http.ServerResponse) => void,
-	scenario: string[] = [],
-	idleTimeoutMs = 60_000,
-): Promise<Setup> {
-	const agy = await createFakeAgy(scenario);
-	const upstream = await createFakeUpstream(generate);
-	const pool = new AgyProcessPool<AgyProcess>({ idleTimeoutMs });
-	onTestFinished(async () => {
-		await pool.close();
-		await upstream.close();
-		await agy.cleanup();
+// 同時に走るテストが互いの偽物を片付けないよう、後始末をテストごとに持つ。
+// oxlint-disable-next-line eslint/no-empty-pattern -- vitest は fixture の第1引数に分割代入を求める。
+export const it = test.extend("setup", ({}, { onCleanup }) => {
+	const environments: Setup[] = [];
+	onCleanup(async () => {
+		for (const { agy, upstream, pool } of environments) {
+			await pool.close();
+			await upstream.close();
+			await agy.cleanup();
+		}
 	});
-	return { agy, upstream, pool };
-}
+	return async (
+		generate: (request: UpstreamRequest, response: http.ServerResponse) => void,
+		scenario: string[] = [],
+		idleTimeoutMs = 60_000,
+	): Promise<Setup> => {
+		const environment = {
+			agy: await createFakeAgy(scenario),
+			upstream: await createFakeUpstream(generate),
+			pool: new AgyProcessPool<AgyProcess>({ idleTimeoutMs }),
+		};
+		environments.push(environment);
+		return environment;
+	};
+});
 
 export async function run(
 	{ agy, upstream, pool }: Setup,

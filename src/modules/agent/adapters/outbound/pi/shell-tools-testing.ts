@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { afterEach, beforeEach, expect, vi } from "vitest";
+import { expect, test } from "vitest";
 import { z } from "zod";
 
+import { waitFor } from "../../../../../shared/testing/wait-for";
 import type {
 	AgentInputMessage,
 	AgentTool,
@@ -28,97 +29,58 @@ const exitSchema = z.object({
 	output_tail: z.string(),
 });
 
-type Recorder = {
-	workspace: string;
-	exits: AgentInputMessage[];
-	stops: number;
-};
-type State = Recorder & { tools: ShellTools };
+type ExecuteTool = (
+	argumentsValue: unknown,
+	signal?: AbortSignal,
+	tools?: ShellTools,
+) => Promise<AgentToolResult>;
 
-export type ShellToolsHarness = Readonly<{
-	// テストごとの作業ディレクトリと既定のツール。beforeEach で作り直す。
-	workspace: string;
-	tools: ShellTools;
-	exits: AgentInputMessage[];
-	stops: number;
-	createTools(options?: Partial<ShellToolsOptions>): ShellTools;
-	execCommand(
-		argumentsValue: unknown,
-		signal?: AbortSignal,
-		tools?: ShellTools,
-	): Promise<AgentToolResult>;
-	writeStdin(
-		argumentsValue: unknown,
-		signal?: AbortSignal,
-		tools?: ShellTools,
-	): Promise<AgentToolResult>;
-	startBackground(
-		argumentsValue: Record<string, unknown>,
-		tools?: ShellTools,
-	): Promise<z.infer<typeof startedSchema>>;
-	nextExit(index?: number): Promise<z.infer<typeof exitSchema>>;
-	// コマンドが作業ディレクトリの file へ書いた PID を待って読む。負荷が高いと、bash の出力が yield_time_ms に間に合わない。
-	readPids(file: string): Promise<number[]>;
-	stopBackground(id: string): Promise<AgentToolResult>;
-}>;
+// SIGTERM を無視するプロセスを片付けるテストは、この猶予を実際に待つ。
+export const TERMINATE_GRACE_MS = 1_000;
 
-// テストごとに作業ディレクトリとシェルツールを用意し、終わったら止めて消す。
-export function useShellTools(): ShellToolsHarness {
-	let state: State | undefined;
-	const current = (): State => {
-		if (state === undefined) throw new Error("shell tools are used outside a test");
-		return state;
-	};
-	const build = (active: Recorder, options: Partial<ShellToolsOptions> = {}): ShellTools =>
+async function createShellToolsHarness() {
+	const workspace = await realpath(await mkdtemp(path.join(tmpdir(), "shell-tools-")));
+	const exits: AgentInputMessage[] = [];
+	// vi.fn の記録は、同時に走る別のテストの開始時に clearMocks で消える。
+	let stops = 0;
+	const createTools = (options: Partial<ShellToolsOptions> = {}): ShellTools =>
 		createShellTools({
-			cwd: active.workspace,
+			cwd: workspace,
 			env: process.env,
-			scratchDir: path.join(active.workspace, "scratch"),
+			scratchDir: path.join(workspace, "scratch"),
 			background: {
-				exited: (message) => active.exits.push(message),
+				exited: (message) => exits.push(message),
 				stopped: () => {
-					active.stops += 1;
+					stops += 1;
 				},
 			},
+			terminateGraceMs: TERMINATE_GRACE_MS,
 			...options,
 		});
-	const execCommand = (
-		argumentsValue: unknown,
-		signal = new AbortController().signal,
-		tools = current().tools,
-	): Promise<AgentToolResult> => tool(tools, "exec_command").execute(argumentsValue, signal);
+	const defaultTools = createTools();
+	const dispose = async () => {
+		await defaultTools.dispose();
+		await rm(workspace, { recursive: true, force: true });
+	};
+	const executeWith =
+		(name: string): ExecuteTool =>
+		(argumentsValue, signal = new AbortController().signal, tools = defaultTools) =>
+			tool(tools, name).execute(argumentsValue, signal);
+	const execCommand = executeWith("exec_command");
+	const stopBackground = executeWith("stop_background");
 
-	beforeEach(async () => {
-		const workspace = await realpath(await mkdtemp(path.join(tmpdir(), "shell-tools-")));
-		const recorder: Recorder = { workspace, exits: [], stops: 0 };
-		state = Object.assign(recorder, { tools: build(recorder) });
-	});
-
-	afterEach(async () => {
-		const active = current();
-		state = undefined;
-		await active.tools.dispose();
-		await rm(active.workspace, { recursive: true, force: true });
-	});
-
-	return {
-		get workspace() {
-			return current().workspace;
-		},
-		get tools() {
-			return current().tools;
-		},
-		get exits() {
-			return current().exits;
-		},
+	const harness = {
+		workspace,
+		tools: defaultTools,
+		exits,
 		get stops() {
-			return current().stops;
+			return stops;
 		},
-		createTools: (options) => build(current(), options),
+		createTools,
 		execCommand,
-		writeStdin: (argumentsValue, signal = new AbortController().signal, tools = current().tools) =>
-			tool(tools, "write_stdin").execute(argumentsValue, signal),
-		startBackground: async (argumentsValue, tools) => {
+		writeStdin: executeWith("write_stdin"),
+		stopBackground: (id: string) => stopBackground({ id }),
+		startBackground: async (argumentsValue: Record<string, unknown>, tools?: ShellTools) => {
 			const result = await execCommand(
 				{ login: false, ...argumentsValue, run_in_background: true },
 				undefined,
@@ -127,28 +89,32 @@ export function useShellTools(): ShellToolsHarness {
 			expect(result.isError).toBe(false);
 			return startedSchema.parse(JSON.parse(result.text));
 		},
-		nextExit: async (index = 0) => {
-			await vi.waitFor(() => expect(current().exits).toHaveLength(index + 1), { timeout: 5_000 });
-			const message = current().exits[index];
+		nextExit: async () => {
+			await waitFor(() => expect(exits).toHaveLength(1));
+			const [message] = exits;
 			expect(message?.kind).toBe("background_exit");
 			return exitSchema.parse(JSON.parse(message?.text ?? ""));
 		},
-		readPids: async (file) => {
-			const pidPath = path.join(current().workspace, file);
-			const text = await vi.waitFor(
-				async () => {
-					const content = await readFile(pidPath, "utf8").catch(() => "");
-					expect(content).toMatch(/^\d+( \d+)*\n$/u);
-					return content;
-				},
-				{ timeout: 5_000 },
-			);
+		// コマンドが作業ディレクトリの file へ書いた PID を待って読む。負荷が高いと、bash の出力が yield_time_ms に間に合わない。
+		readPids: async (file: string): Promise<number[]> => {
+			const text = await waitFor(async () => {
+				const content = await readFile(path.join(workspace, file), "utf8").catch(() => "");
+				expect(content).toMatch(/^\d+( \d+)*\n$/u);
+				return content;
+			});
 			return text.trim().split(" ").map(Number);
 		},
-		stopBackground: (id) =>
-			tool(current().tools, "stop_background").execute({ id }, new AbortController().signal),
 	};
+	return { harness, dispose };
 }
+
+// 同時に走るテストが互いのプロセスや通知を見ないよう、作業ディレクトリとシェルツールをテストごとに持つ。
+// oxlint-disable-next-line eslint/no-empty-pattern -- vitest は fixture の第1引数に分割代入を求める。
+export const it = test.extend("shell", async ({}, { onCleanup }) => {
+	const { harness, dispose } = await createShellToolsHarness();
+	onCleanup(dispose);
+	return harness;
+});
 
 function tool(tools: ShellTools, name: string): AgentTool {
 	const found = tools.tools.find((candidate) => candidate.name === name);
