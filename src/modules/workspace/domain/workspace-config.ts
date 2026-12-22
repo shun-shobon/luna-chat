@@ -48,7 +48,6 @@ export type WorkspaceConfig = {
 export type VoiceSetting = {
 	// speech.cpp の OpenAI 互換 API。
 	sttUrl: URL;
-	vadModel: string;
 	silenceMs: number;
 	turnWaitMs: number;
 	unfinishedTurnWaitMs: number;

@@ -113,7 +113,6 @@ const WorkspaceConfigTomlSchema = z
 		voice: z
 			.strictObject({
 				stt_url: z.url({ protocol: /^https?$/u }),
-				vad_model: z.string().min(1),
 				silence_ms: positiveTimerMs.default(DEFAULT_VOICE_SILENCE_MS),
 				turn_wait_ms: positiveTimerMs.default(DEFAULT_VOICE_TURN_WAIT_MS),
 				unfinished_turn_wait_ms: positiveTimerMs.default(DEFAULT_VOICE_UNFINISHED_TURN_WAIT_MS),
@@ -256,7 +255,6 @@ type VoiceSettingToml = NonNullable<WorkspaceConfigToml["voice"]>;
 function toVoiceSetting(setting: VoiceSettingToml): VoiceSetting {
 	return {
 		sttUrl: new URL(setting.stt_url),
-		vadModel: setting.vad_model,
 		silenceMs: setting.silence_ms,
 		turnWaitMs: setting.turn_wait_ms,
 		unfinishedTurnWaitMs: setting.unfinished_turn_wait_ms,
@@ -273,7 +271,6 @@ function toVoiceSetting(setting: VoiceSettingToml): VoiceSetting {
 function toVoiceSettingToml(setting: VoiceSetting): VoiceSettingToml {
 	return {
 		stt_url: setting.sttUrl.href,
-		vad_model: setting.vadModel,
 		silence_ms: setting.silenceMs,
 		turn_wait_ms: setting.turnWaitMs,
 		unfinished_turn_wait_ms: setting.unfinishedTurnWaitMs,

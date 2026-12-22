@@ -7,7 +7,6 @@
 ```toml
 [voice]
 stt_url = "http://127.0.0.1:8093/"
-vad_model = "/var/lib/luna/models/silero_vad.onnx"
 silence_ms = 300
 turn_wait_ms = 500
 unfinished_turn_wait_ms = 3000
@@ -19,8 +18,7 @@ tts_emoji = false
 ```
 
 - `silence_ms`・`turn_wait_ms`・`unfinished_turn_wait_ms`（いずれも1以上の整数）・`interrupt_model`・`tts_speed`（0.5〜2）・`tts_emoji` は省略すると上の値になる。それ以外は必須とする。
-- 音声認識と読み上げは、別に動かした speech.cpp の `speech serve`（OpenAI 互換API）で行う。`stt_url` に認識、`tts_url` に読み上げのサーバーのURL（`http` か `https`）を書く。モデルはサーバーの側で選ぶ。
-- `vad_model` は Silero VAD の `.onnx` のファイルとする。声の検知はLunaのプロセス内で行い、起動時に読めなければ起動を中止する。
+- 音声認識と読み上げは、別に動かした speech.cpp の `speech serve`（OpenAI 互換API）で行う。`stt_url` に認識、`tts_url` に読み上げのサーバーのURL（`http` か `https`）を書く。モデルはサーバーの側で選ぶ。認識のサーバーは、認識のモデルと一緒に声の検知のモデル（`silero-vad`）を指定して起動する。
 - `tts_voice` は `speech serve --add-voice` で登録した声の名前とする。読み方の指示として絵文字を読むモデル（Irodori-TTS）では `tts_emoji` を `true` にする。
 - `interrupt_model` は割り込みの判定と、言い終えたかの判定に使う決定モデル（`provider/model`）で、`openai/gpt-6-luna`（OpenAIのDecisions API）か、TypeSafe の Jev（`typesafe/jev` など）を選べる。提供元のカタログにない、または提供元の鍵（`OPENAI_API_KEY`・`TYPESAFE_API_KEY`）がなければ起動を中止する。
 - 音声モードの返事に使うモデルは `[models.voice]`（[SPEC.md](./SPEC.md) の設定）で選ぶ。
@@ -50,13 +48,13 @@ tts_emoji = false
 
 ## 聞き取りとターンの確定
 
-- 話者ごとに、Discordの音声が `silence_ms` 途切れた時点で区切り、すぐに認識する。区切りはまだターンの終わりではない。受信中にVADが声を一度も検知しなかった区切りは捨て、ターンにつなげず確定の待ちもやり直さない。Discordは話し終わりに短い音を間を置いて送ってくるため。
-- 区切った音声は、Silero VAD（`vad_model`）で声の区間を探し、前後0.2秒を残して区間だけをつなげて認識する。声の区間がなければ認識しない。無音や雑音からの誤認識を防ぐため。
-- 認識は、16kHz・16bitモノラルのWAVと `language: "ja"` を `POST /v1/audio/transcriptions` に送って行う。1回を5秒で打ち切り、再試行しない。
-- 認識に失敗した区切りはログに残し、そのターンに何も足さない。
-- 認識が済むと、言い終えたかを `interrupt_model` に尋ねる。聞き取った発話（末尾の句点は外す）と、その直前にエージェントが声に出していたことを渡す。テキストモードと、間に人の発話を挟んだ時は、後者を空にする。
-- 認識が済んでから `turn_wait_ms` の間に同じ話者の声がなければ、ターンを確定する。その間に「まだ途中」と判定されたときだけ、`unfinished_turn_wait_ms` まで待つ。判定が間に合わない時と失敗した時は、待ちを延ばさない。
-- 待っている間に同じ話者が話し始めたら確定を待たず、次の区切りで音声をつなげて最初から認識し直す。断片ごとの文字列をつなぐと境目で認識が崩れるため。
+- 話者ごとに認識のサーバーの `/v1/realtime`（WebSocket）へ1本つなぎ、受信した音声を流し続ける。声の検知・区切り・文字起こしはサーバーが行い、エージェントは「声が始まった」「途中の文字起こし」「区切れた発話の文字起こし」を受け取る。
+- サーバーは、声が `silence_ms` 途切れるか10秒続くと区切る。声がなければ何も返さない。区切りはまだターンの終わりではない。
+- Discordは黙っている間の音声を送ってこないので、途切れて100ms経ったら、経った時間の分だけ無音を補って流す。
+- 声が途切れてから5秒の間に文字起こしが返らない、つながらない、エラーや知らないイベントが届いた、のいずれかなら接続を閉じ、errorログ `voice.listener.failed` を残す。区切れていなかった発話は空の結果として扱い、その人が次に話し始めた時につなぎ直す。
+- 文字起こしが届くと、言い終えたかを `interrupt_model` に尋ねる。聞き取った発話（末尾の句点は外す）と、その直前にエージェントが声に出していたことを渡す。テキストモードと、間に人の発話を挟んだ時は、後者を空にする。
+- 文字起こしが届いてから `turn_wait_ms` の間に同じ話者の声がなければ、ターンを確定する。その間に「まだ途中」と判定されたときだけ、`unfinished_turn_wait_ms` まで待つ。判定が間に合わない時と失敗した時は、待ちを延ばさない。
+- 待っている間に同じ話者が話し始めたら確定を待たず、次の区切りの文字起こしを後ろにつなぐ。
 - 認識結果が空だった区切りは、そのターンに何も足さない。空の区切りしかない話者のターンは確定しない。
 - 人がいるVCに後から入ると音声の復号に失敗し続けることがある（`@discordjs/voice` の既知の不具合）。復号の失敗が続き、最初の失敗から5秒間どの話者の音声も復号できなければ、同じVCに同じ紐づけとモードで入り直す。
 
@@ -67,12 +65,12 @@ tts_emoji = false
 - 表は区切りの時点で返事を作り始め、最初の区切りから合成も始める（先行生成）。再生はターンの確定後に始める。確定前に同じ話者の続きや別の話者の発話が来たら、作りかけを捨てて作り直す。確定前に表が出した `delegate` は確定してから裏に渡し、捨てた返事の `delegate` は渡さない。
 - 返事は文末の記号（`。！？♪` と改行など）で区切り、最初の区切りだけは読点（`、`）でも切る。声に出す文字（かな・漢字・英数字）が3文字に満たない区切りは、短すぎて合成を断られることがあるので次の区切りとつなげる。
 - 返事は区切りずつ、`tts_url` のサーバーで話速 `tts_speed` の48kHzに合成し、言った順に再生する。`POST /v1/audio/speech` に声 `tts_voice` と `response_format: "wav"` を送り、48kHz・16bitのモノラルなら左右に複製してステレオにする。別のホストで動かす前提で、1区切りの合成を15秒で打ち切る。前の区切りの再生中に次の区切りを合成しておく。合成に失敗した区切りはログに残して飛ばす。表が失敗したら、それまでに出た区切りだけを再生する。
-- 再生中に人の声をVADが検知しても、すぐには止めない。音量を下げて話し続け、その声が割り込みかを `interrupt_model` で判定する。
-  1. 声が区切れた時点、または区切れる前に1秒続いた時点で、その声を認識する。
-  2. 認識結果が空なら雑音とみなす。
-  3. それ以外は、認識結果と、そのときエージェントが読み上げていた文を渡し、「割り込み」「相づち」「エージェントに向けていない発話」の3択で判定する。判定のタイムアウトは3秒で、再試行しない。認識と判定の失敗は割り込みとみなす。
+- 再生中に人の声を検知しても、すぐには止めない。音量を下げて話し続け、その声が割り込みかを `interrupt_model` で判定する。
+  1. 声が区切れた時点の文字起こしと、区切れる前に1秒続いた時点の途中の文字起こしで判定する。
+  2. 区切れた声の文字起こしが空なら雑音とみなす。1秒の時点で空なら、区切れるまで待つ。
+  3. それ以外は、文字起こしと、そのときエージェントが読み上げていた文を渡し、「割り込み」「相づち」「エージェントに向けていない発話」の3択で判定する。判定のタイムアウトは3秒で、再試行しない。判定の失敗は割り込みとみなす。
   4. 割り込みなら、その時点で再生と表の要求を止めて返事を捨て、どこまで再生できたかを会話記録に残し、その声を通常の発話としてターンの確定に回す。相づちとエージェントに向けていない発話は会話記録にだけ残す。声が区切れて割り込みでないと決まったら音量を戻す。
-- 待ち時間を区間ごとにinfoログに出す。`voice.segment.transcribed`（認識時間）、`voice.turn.judged`（言い終えたかの判定と時間。間に合わなければwarnの `voice.turn.judgement_late`）、`voice.front.responded`（表の最初の文字までと全体の時間）、`voice.turn.latency`（話し終えてからターン確定まで、最初の文字まで、最初の合成まで、話し終えてから声が出るまで、先行生成の有無）、`voice.interrupt.judged`（判定の結果と認識・判定の時間）。
+- 待ち時間を区間ごとにinfoログに出す。`voice.segment.transcribed`（声が区切れてから文字起こしが届くまでの時間）、`voice.turn.judged`（言い終えたかの判定と時間。間に合わなければwarnの `voice.turn.judgement_late`）、`voice.front.responded`（表の最初の文字までと全体の時間）、`voice.turn.latency`（話し終えてからターン確定まで、最初の文字まで、最初の合成まで、話し終えてから声が出るまで、先行生成の有無）、`voice.interrupt.judged`（判定の結果と時間）。
 
 ## 裏への依頼と報告
 
@@ -85,10 +83,10 @@ tts_emoji = false
 
 ```text
 voice_join / voice_leave / voice_report ──► VoiceChannelService ──connect──► DiscordVoiceGateway ──► @discordjs/voice
-                                               │  ▲                               │ 話者ごとの受信（Opus→16kHz）・区切り
-                          onSegment / onSpeechStarted / onHumanCount / onClosed ◄─┘ 声の検知（Silero VAD）
+                                               │  ▲                               │ 話者ごとの受信（Opus→24kHz）
+                          onSegment / onSpeechStarted / onHumanCount / onClosed ◄─┴─ SpeechCppListener ──► speech.cpp（/v1/realtime）
                                                ▼
-                                          TurnTracker ── 区切りをつなげて認識し直し、TurnEndClassifierPort の判定でターンを確定
+                                          TurnTracker ── 区切りの文字をつなぎ、TurnEndClassifierPort の判定でターンを確定
                                                │ テキストモード: 確定 → voice_utterance
                                                │ 音声モード:
                                                ▼
@@ -100,14 +98,14 @@ voice_join / voice_leave / voice_report ──► VoiceChannelService ──conn
 ```
 
 - `VoiceChannelService` は入っているVC、紐づけ先の会話セッション、モードを持つ。参加・退出・切り替えは `SerialQueue` で順に行い、紐づけ先は `voice_join` を呼んだ実行の `ToolOrigin` から取る。
-- `TurnTracker` は版番号で、古い認識結果が新しい区切りを上書きしないようにする。
+- `TurnTracker` は版番号で、先行生成した返事がどの時点の発話に対するものかを見分ける。
 - `VoiceSession` は返事（`Reply`）を同時に1つだけ持ち、`commit` が `draft` と同じ話者・同じ版なら再生を許し、違えば作り直す。人に聞こえ得た返事（`release` 済み）だけを、止めた時点の再生位置とともに会話記録に残す。
 - `InterruptJudge` は、区切れて扱いが決まった後に遅れて返った途中の判定で結果を覆さない。
 - 依頼の実行中かどうかは、`ConversationCoordinator` の `onBatchSettled` に依頼のイベントIDが来るまでとする。
 - `DiscordVoiceLink` の再生は、Readable から1フレーム（20ms）ずつ音量を掛けて Opus 化し、先に作るフレームを2つに抑える。音量の変更をすぐ効かせるため。ミュートの切り替えは接続を張り直さず、Ready の接続への `rejoin` で音声の状態だけを送り直す。Opusの復号器がレートとチャンネル数を変換するので、自前のリサンプルは持たない。
-- 声の合図には話者ごとの Silero VAD を使い、Discordの「話し始め」の通知は使わない。雑音でも届くため。
+- 声の合図には認識のサーバーの検知を使い、Discordの「話し始め」の通知は使わない。雑音でも届くため。
 - `@discordjs/voice` は復号の失敗を `debug` のメッセージでしか知らせないため、接続を `debug: true` で作り、失敗のメッセージと受信できた音声から「失敗が続いている時間」を測って入り直す。入り直しは `DiscordVoiceLink` の中で行い、サービスの状態（紐づけとモード）は変えない。
-- `sherpa-onnx-node` は声の検知（VAD）だけに使う。型定義を持たないので、使う範囲だけを `sherpa-onnx-node.d.ts` で宣言し、VAD の区間はZodで検証する。
+- `SpeechCppListener` は話者1人分の接続を持つ。前の発話の文字起こしより先に次の声が始まったら、始まりの合図を遅らせ、必ず「始まり → 文字起こし」の順に渡す。受け手が、話している途中の人のターンを確定しないようにするため。サーバーのイベントはZodで検証する。
 - `PiVoiceClassifier` は、OpenAI と TypeSafe のプロバイダだけを入れた専用の pi-ai `Models` で `classify` を呼ぶ。会話用の `Models` に入れると、それらのチャットモデルが `/luna model` の候補に混ざるため。
 - VCの入力の集約の待機をなくすため、`ConversationCoordinator` の `isImmediate(event)` はVCの3種類の入力に真を返す。
 - 高速モードは `AgentSessionSpec.fastMode` をリクエストのたびに呼んで決め、真なら pi-ai の `onPayload` でリクエスト本文に `service_tier: "priority"` を足す（pi-ai の `streamSimple` は `serviceTier` を通さないため）。リクエストのたびに決めるので、セッションを開き直さずに参加・退出へ追従する。

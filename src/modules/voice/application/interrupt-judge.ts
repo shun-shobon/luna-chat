@@ -1,7 +1,7 @@
 import type { LoggerPort } from "../../observability/ports/logger-port";
 import type { AsideKind } from "../domain/voice-record";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
-import type { TranscriberPort } from "../ports/transcriber-port";
+import type { SpeechSegment } from "../ports/voice-gateway-port";
 
 // 読み上げ中に聞こえた1回分の声をどう扱うか。
 export type Hearing =
@@ -10,9 +10,8 @@ export type Hearing =
 	| Readonly<{ kind: "interruption" }>;
 
 type InterruptJudgeDependencies = Readonly<{
-	transcriber: TranscriberPort;
 	classifier: InterruptClassifierPort;
-	ongoingSpeech(userId: string): Float32Array | undefined;
+	ongoingSpeech(userId: string): string;
 	logger: LoggerPort;
 	now(): number;
 	// 声が区切れる前に一度判定するまでの時間。長く話し続ける割り込みを待たずに止めるため。
@@ -56,8 +55,8 @@ export class InterruptJudge {
 			startedAt: this.dependencies.now(),
 			controller: new AbortController(),
 			timer: setTimeout(() => {
-				const samples = this.dependencies.ongoingSpeech(userId);
-				if (samples !== undefined) void this.#check(userId, open, samples, "early");
+				const text = this.dependencies.ongoingSpeech(userId);
+				if (text !== "") void this.#check(userId, open, text, "early");
 			}, this.dependencies.earlyCheckMs),
 			interrupted: false,
 		};
@@ -65,13 +64,13 @@ export class InterruptJudge {
 	}
 
 	// 声が区切れた。この声の扱いを決めて返す。
-	async end(userId: string, samples: Float32Array): Promise<Hearing> {
+	async end(userId: string, segment: SpeechSegment): Promise<Hearing> {
 		const open = this.#open.get(userId);
 		if (open === undefined) return { kind: "noise" };
 		clearTimeout(open.timer);
 		try {
 			if (open.interrupted) return { kind: "interruption" };
-			const hearing = await this.#check(userId, open, samples, "final");
+			const hearing = await this.#check(userId, open, segment.text, "final");
 			return isSettled(open) ? { kind: "interruption" } : hearing;
 		} finally {
 			// 区切れる前の判定がまだ返っていなければ、決まった扱いを後から覆させない。
@@ -91,19 +90,11 @@ export class InterruptJudge {
 	async #check(
 		userId: string,
 		open: Open,
-		samples: Float32Array,
+		text: string,
 		stage: "early" | "final",
 	): Promise<Hearing> {
 		const logger = this.dependencies.logger;
-		let transcription;
-		try {
-			transcription = await this.dependencies.transcriber.transcribe(samples);
-		} catch (error: unknown) {
-			logger.error("voice.interrupt.transcription_failed", { userId, stage, error });
-			return this.#interrupt(userId, open);
-		}
-		if (open.interrupted || open.controller.signal.aborted) return { kind: "interruption" };
-		if (transcription.text === "") {
+		if (text === "") {
 			logger.info("voice.interrupt.judged", { userId, stage, verdict: "noise" });
 			return { kind: "noise" };
 		}
@@ -111,7 +102,7 @@ export class InterruptJudge {
 		let verdict: "interruption" | AsideKind;
 		try {
 			verdict = await this.dependencies.classifier.classify(
-				{ heard: transcription.text, lunaSaying: open.lunaSaying },
+				{ heard: text, lunaSaying: open.lunaSaying },
 				open.controller.signal,
 			);
 		} catch (error: unknown) {
@@ -123,12 +114,10 @@ export class InterruptJudge {
 			userId,
 			stage,
 			verdict,
-			sttMs: transcription.elapsedMs,
 			classifyMs: Math.round(this.dependencies.now() - classifiedAt),
 			sinceOverlapMs: Math.round(this.dependencies.now() - open.startedAt),
 		});
-		if (verdict !== "interruption")
-			return { kind: "aside", aside: verdict, text: transcription.text };
+		if (verdict !== "interruption") return { kind: "aside", aside: verdict, text };
 		return this.#interrupt(userId, open);
 	}
 

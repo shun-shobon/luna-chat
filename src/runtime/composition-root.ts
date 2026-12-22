@@ -90,10 +90,11 @@ import { TaskService } from "../modules/task/application/task-service";
 import { createWaitToolProvider } from "../modules/tool/adapters/wait-tool-provider";
 import { DiscordVoiceGateway } from "../modules/voice/adapters/discord-voice-gateway";
 import { PiVoiceClassifier } from "../modules/voice/adapters/pi-voice-classifier";
-import { createSpeechDetector } from "../modules/voice/adapters/silero-vad";
-import { SpeechClippingTranscriber } from "../modules/voice/adapters/speech-clipping-transcriber";
+import {
+	SpeechCppListener,
+	createNodeSpeechSocket,
+} from "../modules/voice/adapters/speech-cpp-listener";
 import { SpeechCppSynthesizer } from "../modules/voice/adapters/speech-cpp-synthesizer";
-import { SpeechCppTranscriber } from "../modules/voice/adapters/speech-cpp-transcriber";
 import { createVoiceToolProvider } from "../modules/voice/adapters/voice-tool-provider";
 import { VoiceChannelService } from "../modules/voice/application/voice-channel-service";
 import { DELEGATE_TOOL, VoiceResponder } from "../modules/voice/application/voice-responder";
@@ -151,8 +152,6 @@ const VOICE_FRONT_TIMEOUT_MS = 30_000;
 const VOICE_CLASSIFIER_TIMEOUT_MS = 3_000;
 // 1文の合成。別のホストのTTSが落ちている時に、返事を長く止めないため。
 const VOICE_TTS_TIMEOUT_MS = 15_000;
-// 1区切りの認識。別のホストのSTTが落ちている時に、ターンの確定と割り込みの判定を長く止めないため。
-const VOICE_STT_TIMEOUT_MS = 5_000;
 
 interface LunaApplication {
 	shutdown(): Promise<void>;
@@ -740,18 +739,22 @@ async function createVoice(
 		models: input.models,
 		requestTimeoutMs: VOICE_FRONT_TIMEOUT_MS,
 	});
-	const transcriber = SpeechClippingTranscriber.create(
-		setting.vadModel,
-		new SpeechCppTranscriber({ baseUrl: setting.sttUrl, timeoutMs: VOICE_STT_TIMEOUT_MS }),
-	);
 	return new VoiceChannelService({
 		gateway: new DiscordVoiceGateway(input.client, {
 			silenceMs: setting.silenceMs,
-			createDetector: () => createSpeechDetector(setting.vadModel),
+			openListener: (handlers) =>
+				new SpeechCppListener(
+					{
+						baseUrl: setting.sttUrl,
+						silenceMs: setting.silenceMs,
+						createSocket: createNodeSpeechSocket,
+						now: () => performance.now(),
+					},
+					handlers,
+				),
 			logger,
 			now: () => performance.now(),
 		}),
-		transcriber,
 		synthesizer: new SpeechCppSynthesizer({
 			baseUrl: setting.tts.url,
 			voice: setting.tts.voice,
