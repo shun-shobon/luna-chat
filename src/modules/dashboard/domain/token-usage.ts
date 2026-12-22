@@ -18,7 +18,7 @@ export const tokenCountsSchema = z.object({
 export type TokenCounts = z.infer<typeof tokenCountsSchema>;
 
 // モデルとセッション種類の組ごとの使用量。どちらも記録から特定できなければ null にする。
-const usageGroupSchema = tokenCountsSchema.extend({
+export const usageGroupSchema = tokenCountsSchema.extend({
 	model: z.string().nullable(),
 	kind: z.string().nullable(),
 });
@@ -78,11 +78,5 @@ export class UsageGroupTally {
 
 	groups(): UsageGroup[] {
 		return [...this.#groups.values()];
-	}
-
-	clone(): UsageGroupTally {
-		const copy = new UsageGroupTally();
-		copy.addAll(this.#groups.values());
-		return copy;
 	}
 }

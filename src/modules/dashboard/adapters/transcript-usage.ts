@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { tokenCountsSchema, UsageGroupTally } from "../domain/token-usage";
+import { tokenCountsSchema, usageGroupSchema, UsageGroupTally } from "../domain/token-usage";
 import type { UsageGroup } from "../domain/token-usage";
 
 const modelSelectionSchema = z.object({
@@ -32,6 +32,15 @@ const transcriptEntrySchema = z.discriminatedUnion("type", [
 	}),
 ]);
 
+// 途中まで読んだ集計を保存し、続きから読むための状態。
+export const transcriptUsageStateSchema = z.strictObject({
+	kind: z.string().nullable(),
+	currentModel: z.string().nullable(),
+	groups: z.array(usageGroupSchema),
+});
+
+type TranscriptUsageState = z.infer<typeof transcriptUsageStateSchema>;
+
 type ModelName = Readonly<{ provider?: string | undefined; model?: string | undefined }>;
 
 function formatModelName(selection: ModelName): string | null {
@@ -59,10 +68,18 @@ function parseJsonLine(line: string): unknown {
 export class TranscriptUsage {
 	#kind: string | null = null;
 	#currentModel: string | null = null;
-	readonly #tally: UsageGroupTally;
+	readonly #tally = new UsageGroupTally();
 
-	constructor(tally = new UsageGroupTally()) {
-		this.#tally = tally;
+	static fromState(state: TranscriptUsageState): TranscriptUsage {
+		const usage = new TranscriptUsage();
+		usage.#kind = state.kind;
+		usage.#currentModel = state.currentModel;
+		usage.#tally.addAll(state.groups);
+		return usage;
+	}
+
+	toState(): TranscriptUsageState {
+		return { kind: this.#kind, currentModel: this.#currentModel, groups: this.groups() };
 	}
 
 	readLine(line: string): void {
@@ -101,9 +118,6 @@ export class TranscriptUsage {
 	}
 
 	clone(): TranscriptUsage {
-		const copy = new TranscriptUsage(this.#tally.clone());
-		copy.#kind = this.#kind;
-		copy.#currentModel = this.#currentModel;
-		return copy;
+		return TranscriptUsage.fromState(this.toState());
 	}
 }

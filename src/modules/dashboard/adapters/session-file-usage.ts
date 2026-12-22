@@ -1,17 +1,21 @@
 import type { Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 
+import { z } from "zod";
+
 import { readCompleteLines } from "./complete-lines";
 import { TranscriptUsage } from "./transcript-usage";
 
 // ファイルの実体と内容が変わったかを判断するための属性。
-type FileStamp = Readonly<{
-	dev: number;
-	ino: number;
-	size: number;
-	mtimeMs: number;
-	ctimeMs: number;
-}>;
+// デバイス番号はホストの再起動で変わり得るため使わない。保存した集計値がすべて無効になる。
+export const fileStampSchema = z.strictObject({
+	ino: z.number(),
+	size: z.number(),
+	mtimeMs: z.number(),
+	ctimeMs: z.number(),
+});
+
+type FileStamp = Readonly<z.infer<typeof fileStampSchema>>;
 
 export type SessionFileUsage = Readonly<{
 	stamp: FileStamp;
@@ -26,7 +30,6 @@ type ReadStart = Readonly<{ readOffset: number; usage: TranscriptUsage }>;
 
 function toStamp(stats: Stats): FileStamp {
 	return {
-		dev: stats.dev,
 		ino: stats.ino,
 		size: stats.size,
 		mtimeMs: stats.mtimeMs,
@@ -34,13 +37,9 @@ function toStamp(stats: Stats): FileStamp {
 	};
 }
 
-function isSameFile(previous: FileStamp, current: FileStamp): boolean {
-	return previous.dev === current.dev && previous.ino === current.ino;
-}
-
 function isUnchanged(previous: FileStamp, current: FileStamp): boolean {
 	return (
-		isSameFile(previous, current) &&
+		previous.ino === current.ino &&
 		previous.size === current.size &&
 		previous.mtimeMs === current.mtimeMs &&
 		previous.ctimeMs === current.ctimeMs
@@ -52,7 +51,7 @@ function isUnchanged(previous: FileStamp, current: FileStamp): boolean {
 function decideReadStart(previous: SessionFileUsage | undefined, current: FileStamp): ReadStart {
 	const isAppended =
 		previous !== undefined &&
-		isSameFile(previous.stamp, current) &&
+		previous.stamp.ino === current.ino &&
 		current.size > previous.stamp.size;
 
 	if (isAppended) {
