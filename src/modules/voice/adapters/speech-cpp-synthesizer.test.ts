@@ -35,7 +35,7 @@ function samples(values: number[]): Buffer {
 
 function synthesizer(timeoutMs = 5000): SpeechCppSynthesizer {
 	return new SpeechCppSynthesizer({
-		baseUrl: new URL("http://192.168.0.150:8090/"),
+		baseUrl: new URL("http://tts.example:8090/"),
 		voice: "luna",
 		speed: 1.1,
 		timeoutMs,
@@ -61,7 +61,7 @@ describe("SpeechCppSynthesizer", () => {
 		});
 
 		const [url, init] = fetchMock.mock.calls[0] ?? [];
-		expect(url).toEqual(new URL("http://192.168.0.150:8090/v1/audio/speech"));
+		expect(url).toEqual(new URL("http://tts.example:8090/v1/audio/speech"));
 		expect(init?.method).toBe("POST");
 		if (typeof init?.body !== "string") throw new TypeError("expected a JSON body");
 		expect(JSON.parse(init.body)).toEqual({
