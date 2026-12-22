@@ -45,6 +45,8 @@ export type WorkspaceConfig = {
 	voice?: VoiceSetting;
 };
 
+export type TtsStyle = "none" | "emoji" | "tags";
+
 export type VoiceSetting = {
 	// speech.cpp の OpenAI 互換 API。
 	sttUrl: URL;
@@ -52,8 +54,8 @@ export type VoiceSetting = {
 	turnWaitMs: number;
 	unfinishedTurnWaitMs: number;
 	interruptModel: Readonly<{ provider: string; model: string }>;
-	// speech.cpp の OpenAI 互換 API。emoji は、読み方の指示に絵文字を読むモデル（Irodori-TTS）かどうか。
-	tts: Readonly<{ url: URL; voice: string; speed: number; emoji: boolean }>;
+	// speech.cpp の OpenAI 互換 API。style は、読み方の指示の付け方（Irodori-TTS の絵文字式か、v5 のタグ式か、付けないか）。
+	tts: Readonly<{ url: URL; voice: string; speed: number; style: TtsStyle }>;
 };
 
 const DEFAULT_MODEL: ModelSetting = {

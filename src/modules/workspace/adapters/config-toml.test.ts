@@ -145,7 +145,7 @@ tts_voice = "luna"
 					url: new URL("http://127.0.0.1:8090/"),
 					voice: "luna",
 					speed: 1,
-					emoji: false,
+					style: "none",
 				},
 			},
 		});
@@ -262,7 +262,7 @@ tts_voice = "luna"
 					url: new URL("http://tts.example:8090/"),
 					voice: "luna",
 					speed: 1.25,
-					emoji: true,
+					style: "tags",
 				},
 			},
 		} as const;

@@ -120,7 +120,7 @@ const WorkspaceConfigTomlSchema = z
 				tts_url: z.url({ protocol: /^https?$/u }),
 				tts_voice: z.string().min(1),
 				tts_speed: z.number().min(0.5).max(2).default(DEFAULT_VOICE_TTS_SPEED),
-				tts_emoji: z.boolean().default(false),
+				tts_style: z.enum(["none", "emoji", "tags"]).default("none"),
 			})
 			.optional(),
 	})
@@ -263,7 +263,7 @@ function toVoiceSetting(setting: VoiceSettingToml): VoiceSetting {
 			url: new URL(setting.tts_url),
 			voice: setting.tts_voice,
 			speed: setting.tts_speed,
-			emoji: setting.tts_emoji,
+			style: setting.tts_style,
 		},
 	};
 }
@@ -278,7 +278,7 @@ function toVoiceSettingToml(setting: VoiceSetting): VoiceSettingToml {
 		tts_url: setting.tts.url.href,
 		tts_voice: setting.tts.voice,
 		tts_speed: setting.tts.speed,
-		tts_emoji: setting.tts.emoji,
+		tts_style: setting.tts.style,
 	};
 }
 

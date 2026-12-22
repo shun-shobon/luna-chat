@@ -14,12 +14,12 @@ interrupt_model = "openai/gpt-6-luna"
 tts_url = "http://127.0.0.1:8090/"
 tts_voice = "luna"
 tts_speed = 1.0
-tts_emoji = false
+tts_style = "none"
 ```
 
-- `silence_ms`・`turn_wait_ms`・`unfinished_turn_wait_ms`（いずれも1以上の整数）・`interrupt_model`・`tts_speed`（0.5〜2）・`tts_emoji` は省略すると上の値になる。それ以外は必須とする。
+- `silence_ms`・`turn_wait_ms`・`unfinished_turn_wait_ms`（いずれも1以上の整数）・`interrupt_model`・`tts_speed`（0.5〜2）・`tts_style` は省略すると上の値になる。それ以外は必須とする。
 - 音声認識と読み上げは、別に動かした speech.cpp の `speech serve`（OpenAI 互換API）で行う。`stt_url` に認識、`tts_url` に読み上げのサーバーのURL（`http` か `https`）を書く。モデルはサーバーの側で選ぶ。認識のサーバーは、認識のモデルと一緒に声の検知のモデル（`silero-vad`）を指定して起動する。
-- `tts_voice` は `speech serve --add-voice` で登録した声の名前とする。読み方の指示として絵文字を読むモデル（Irodori-TTS）では `tts_emoji` を `true` にする。
+- `tts_voice` は `speech serve --add-voice` で登録した声の名前とする。読み方の指示の付け方は `tts_style` で選ぶ。絵文字で感情を読むモデル（Irodori-TTS）では `"emoji"`、文中のタグ（`[cheerful]` や `<whisper>…</whisper>`）で読むモデル（Irodori-TTS v5）では `"tags"`、どちらも読まないモデルでは `"none"` にする。
 - `interrupt_model` は割り込みの判定と、言い終えたかの判定に使う決定モデル（`provider/model`）で、`openai/gpt-6-luna`（OpenAIのDecisions API）か、TypeSafe の Jev（`typesafe/jev` など）を選べる。提供元のカタログにない、または提供元の鍵（`OPENAI_API_KEY`・`TYPESAFE_API_KEY`）がなければ起動を中止する。
 - 音声モードの返事に使うモデルは `[models.voice]`（[SPEC.md](./SPEC.md) の設定）で選ぶ。
 
@@ -60,7 +60,7 @@ tts_emoji = false
 
 ## 音声モードの返事と割り込み
 
-- 表には、`[models.voice]` のモデルに、表の指示・`LUNA.md`・`MEMORY.md` をシステムプロンプトとし、会話記録の直近40件と、何をきっかけに話すか（ターンの確定、または裏の報告）を1つのuser文として渡す。システムプロンプトは音声モードに入る時に組み立てる。表のツールは裏に頼む `delegate`（`{ request: string }`）だけとし、返事は普通のテキスト出力で返させる。出力が空なら黙る。要求のタイムアウトは30秒で、再試行しない。`tts_emoji` が `true` なら絵文字で声の感情や笑い・ため息を指示させ、`false` なら絵文字を書かせない。
+- 表には、`[models.voice]` のモデルに、表の指示・`LUNA.md`・`MEMORY.md` をシステムプロンプトとし、会話記録の直近40件と、何をきっかけに話すか（ターンの確定、または裏の報告）を1つのuser文として渡す。システムプロンプトは音声モードに入る時に組み立てる。表のツールは裏に頼む `delegate`（`{ request: string }`）だけとし、返事は普通のテキスト出力で返させる。出力が空なら黙る。要求のタイムアウトは30秒で、再試行しない。`tts_style` が `"emoji"` なら絵文字で、`"tags"` ならタグで声の感情や笑い・ため息を指示させ、`"none"` ならどちらも書かせない。タグ式のささやき（`<whisper>…</whisper>`）は1文の中で閉じさせる。
 - 会話記録は、聞き取った発話、エージェントが実際に再生できた部分（再生し終えた文・途中で止めた文・再生しなかった文）、裏への依頼、裏の報告を時刻付きで持つ。音声モードの間だけメモリに持ち、古いものから300件を超えた分を捨てる。
 - 表は区切りの時点で返事を作り始め、最初の区切りから合成も始める（先行生成）。再生はターンの確定後に始める。確定前に同じ話者の続きや別の話者の発話が来たら、作りかけを捨てて作り直す。確定前に表が出した `delegate` は確定してから裏に渡し、捨てた返事の `delegate` は渡さない。
 - 返事は文末の記号（`。！？♪` と改行など）で区切り、最初の区切りだけは読点（`、`）でも切る。声に出す文字（かな・漢字・英数字）が3文字に満たない区切りは、短すぎて合成を断られることがあるので次の区切りとつなげる。

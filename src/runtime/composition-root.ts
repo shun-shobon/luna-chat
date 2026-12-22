@@ -784,7 +784,7 @@ async function createVoice(
 				systemPrompt: buildSystemPrompt({
 					developerInstructions: [
 						voiceFrontInstructions({
-							emoji: setting.tts.emoji,
+							style: setting.tts.style,
 						}),
 					],
 					skills: "",
