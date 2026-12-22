@@ -58,7 +58,7 @@ type SnapshotInput = Readonly<{
 function snapshot(input: SnapshotInput): Snapshot {
 	return {
 		startedAt: "2026-12-01T00:00:00.000Z",
-		agent: { auth: input.auth ?? "ready", usage: null, lastFailure: null },
+		agent: { auth: input.auth ?? "ready", usage: [], lastFailure: null },
 		conversations: input.conversations ?? [],
 		events: input.events ?? [],
 		tasks: { running: 0, tasks: input.tasks ?? [] },

@@ -1019,13 +1019,22 @@ describe("モデルと状態", () => {
 	it("status は使用枠と開いているセッションを返す", async () => {
 		const { runtime } = await setup();
 		const session = runtime.open(spec());
-		const usage = { fetchedAt: NOW.toISOString(), planType: "plus", limits: [] };
+		const usage = {
+			status: "available",
+			fetchedAt: NOW.toISOString(),
+			planType: "plus",
+			limits: [],
+		} as const;
 
-		runtime.setUsage(usage);
+		runtime.setUsage("openai-codex", usage);
 
 		expect(runtime.status()).toEqual({
 			auth: "ready",
-			usage,
+			usage: [
+				{ provider: "claude-code", usage: null, lastError: null },
+				{ provider: "openai-codex", usage, lastError: null },
+				{ provider: "antigravity", usage: null, lastError: null },
+			],
 			lastFailure: null,
 			sessions: [
 				{
@@ -1039,6 +1048,25 @@ describe("モデルと状態", () => {
 				},
 			],
 		});
+	});
+
+	it("使用枠の取得に失敗したら前の結果を残して失敗を添え、次に取得できたら消す", async () => {
+		const { runtime } = await setup();
+		const usage = { status: "unavailable", reason: "logged_out" } as const;
+		const claude = () => runtime.status().usage.find((status) => status.provider === "claude-code");
+
+		runtime.setUsage("claude-code", usage);
+		runtime.setUsageError("claude-code", "timed out");
+
+		expect(claude()).toEqual({
+			provider: "claude-code",
+			usage,
+			lastError: { at: NOW.toISOString(), message: "timed out" },
+		});
+
+		runtime.setUsage("claude-code", usage);
+
+		expect(claude()).toEqual({ provider: "claude-code", usage, lastError: null });
 	});
 
 	it("close 後は操作を拒否し、汎用ツールを片付けてセッション一覧から外す", async () => {

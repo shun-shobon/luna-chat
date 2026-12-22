@@ -58,8 +58,11 @@ export async function createApplicationHarness(
 				return { nextRunAt: () => null, stop: () => undefined };
 			},
 		}),
-		fetchUsage: () =>
-			Promise.resolve({ fetchedAt: "2026-07-23T00:00:00.000Z", limits: [], planType: null }),
+		createUsageFetchers: () => {
+			const loggedOut = () =>
+				Promise.resolve({ status: "unavailable", reason: "logged_out" } as const);
+			return { "openai-codex": loggedOut, "claude-code": loggedOut, antigravity: loggedOut };
+		},
 		startDashboardServer: () => Promise.resolve({ close: () => Promise.resolve(), port: 3001 }),
 		startHttpEventServer: () => Promise.resolve({ close: () => Promise.resolve(), port: 3000 }),
 		...overrides,

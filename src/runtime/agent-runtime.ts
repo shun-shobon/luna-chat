@@ -9,8 +9,10 @@ import { createEditTool, createReadTool, createWriteTool } from "@earendil-works
 
 import { CLOUD_CODE_UPSTREAM } from "../modules/agent/adapters/outbound/pi/antigravity/agy-cli";
 import { antigravityProvider } from "../modules/agent/adapters/outbound/pi/antigravity/provider";
+import { fetchAntigravityUsage } from "../modules/agent/adapters/outbound/pi/antigravity/usage";
 import { ChatGptBackend } from "../modules/agent/adapters/outbound/pi/chatgpt-backend";
 import { claudeCodeProvider } from "../modules/agent/adapters/outbound/pi/claude-code/provider";
+import { fetchClaudeCodeUsage } from "../modules/agent/adapters/outbound/pi/claude-code/usage";
 import { FileCredentialStore } from "../modules/agent/adapters/outbound/pi/file-credential-store";
 import { createImageGenTool } from "../modules/agent/adapters/outbound/pi/image-gen-tool";
 import { PiAgentRuntime } from "../modules/agent/adapters/outbound/pi/pi-agent-runtime";
@@ -23,11 +25,16 @@ import type {
 import { toPiAgentTool } from "../modules/agent/adapters/outbound/pi/pi-tool-adapter";
 import { createShellTools } from "../modules/agent/adapters/outbound/pi/shell-tools";
 import { observeToolInput } from "../modules/agent/adapters/outbound/pi/tool-input-observer";
+import { fetchUsage, toProviderUsage } from "../modules/agent/adapters/outbound/pi/usage";
+import { writeUsageFile } from "../modules/agent/adapters/outbound/pi/usage-file";
+import { UsagePoller } from "../modules/agent/adapters/outbound/pi/usage-poller";
 import { createWebRunTool } from "../modules/agent/adapters/outbound/pi/web-run-tool";
 import type {
 	AgentSessionSpec,
 	HarnessToolName,
 	ModelSelection,
+	ProviderUsage,
+	UsageProvider,
 } from "../modules/agent/ports/outbound/agent-session-port";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
 import type { WorkerCatalog, WorkerChoice } from "../modules/task/domain/task";
@@ -47,6 +54,7 @@ const TURN_RETRY_DELAYS_MS: readonly number[] = [15_000, 60_000, 180_000];
 const COMPACTION_RESERVE_TOKENS = 16_384;
 const COMPACTION_KEEP_RECENT_TOKENS = 20_000;
 const BACKEND_TIMEOUT_MS = 120_000;
+const USAGE_POLL_INTERVAL_MS = 10 * 60_000;
 const WEB_RUN_MAX_OUTPUT_TOKENS = 10_000;
 const SHELL_TERMINATE_GRACE_MS = 2_000;
 
@@ -169,6 +177,49 @@ export function createPiAgentRuntime(input: {
 
 export function createChatGptBackend(models: Models): ChatGptBackend {
 	return new ChatGptBackend({ models, timeoutMs: BACKEND_TIMEOUT_MS });
+}
+
+export type UsageFetchers = Readonly<
+	Record<UsageProvider, (signal: AbortSignal) => Promise<ProviderUsage>>
+>;
+
+export function createUsageFetchers(input: {
+	backend: ChatGptBackend;
+	lunaHomeDir: string;
+	logger: LoggerPort;
+}): UsageFetchers {
+	return {
+		"openai-codex": async (signal) => {
+			const usage = await fetchUsage(input.backend, signal);
+			await writeUsageFile(resolve(input.lunaHomeDir, "state", "usage.json"), usage, input.logger);
+			return toProviderUsage(usage);
+		},
+		"claude-code": async (signal) =>
+			await fetchClaudeCodeUsage({ configDir: claudeCodeConfigDir(input.lunaHomeDir), signal }),
+		antigravity: async (signal) =>
+			await fetchAntigravityUsage({
+				dataDir: antigravityDataDir(input.lunaHomeDir),
+				upstream: CLOUD_CODE_UPSTREAM,
+				signal,
+			}),
+	};
+}
+
+export function createUsagePollers(input: {
+	agent: Pick<PiAgentRuntime, "setUsage" | "setUsageError">;
+	fetchers: UsageFetchers;
+	logger: LoggerPort;
+}): readonly UsagePoller[] {
+	const createPoller = (provider: UsageProvider): UsagePoller =>
+		new UsagePoller({
+			provider,
+			fetch: input.fetchers[provider],
+			intervalMs: USAGE_POLL_INTERVAL_MS,
+			logger: input.logger,
+			onUsage: (usage) => input.agent.setUsage(provider, usage),
+			onError: (message) => input.agent.setUsageError(provider, message),
+		});
+	return [createPoller("openai-codex"), createPoller("claude-code"), createPoller("antigravity")];
 }
 
 function createHarnessTools(

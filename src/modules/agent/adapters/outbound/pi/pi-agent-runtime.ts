@@ -14,7 +14,9 @@ import type {
 	AgentSession,
 	AgentSessionSpec,
 	ThinkingLevel,
-	UsageSnapshot,
+	ProviderUsage,
+	ProviderUsageStatus,
+	UsageProvider,
 } from "../../../ports/outbound/agent-session-port";
 import { saveLongResults } from "./long-result-file";
 import { PiAgentSession, resolveModel } from "./pi-agent-session";
@@ -32,6 +34,8 @@ import {
 } from "./pi-transcript";
 import { readRestoredConversation } from "./pi-transcript-restore";
 import type { RestoredConversation } from "./pi-transcript-restore";
+
+const USAGE_PROVIDERS: readonly UsageProvider[] = ["claude-code", "openai-codex", "antigravity"];
 
 export type PiAgentRuntimeOptions = Readonly<{
 	models: Models;
@@ -61,7 +65,9 @@ export class PiAgentRuntime implements AgentRuntimePort {
 
 	#authFailed = false;
 	#lastFailure: { at: string; message: string } | null = null;
-	#usage: UsageSnapshot | null = null;
+	readonly #usage = new Map<UsageProvider, ProviderUsageStatus>(
+		USAGE_PROVIDERS.map((provider) => [provider, { provider, usage: null, lastError: null }]),
+	);
 
 	constructor(options: PiAgentRuntimeOptions) {
 		this.#options = options;
@@ -178,14 +184,23 @@ export class PiAgentRuntime implements AgentRuntimePort {
 				: this.#authFailed
 					? "auth_required"
 					: "ready",
-			usage: this.#usage,
+			usage: [...this.#usage.values()],
 			lastFailure: this.#lastFailure,
 			sessions: [...this.#sessions.values()].map((session) => session.status()),
 		};
 	}
 
-	setUsage(usage: UsageSnapshot): void {
-		this.#usage = usage;
+	setUsage(provider: UsageProvider, usage: ProviderUsage): void {
+		this.#usage.set(provider, { provider, usage, lastError: null });
+	}
+
+	// 前に取得できた結果は残し、古い値であることを示せるようにする。
+	setUsageError(provider: UsageProvider, message: string): void {
+		this.#usage.set(provider, {
+			provider,
+			usage: this.#usage.get(provider)?.usage ?? null,
+			lastError: { at: this.#options.now().toISOString(), message },
+		});
 	}
 
 	// 再ログインの直後に、次の run を待たずに認証済みの表示へ戻すため。

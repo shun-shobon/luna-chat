@@ -4,6 +4,7 @@ import "./styles/tabs.css";
 import "./styles/card.css";
 import "./styles/badge.css";
 import "./styles/activity.css";
+import "./styles/quota.css";
 import "./styles/usage.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

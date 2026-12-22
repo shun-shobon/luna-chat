@@ -8,25 +8,41 @@ const errorRecordSchema = z.object({
 	message: z.string(),
 });
 
+const usageWindowSchema = z.object({
+	usedPercent: z.number(),
+	windowMinutes: z.number(),
+	resetsAt: z.string().nullable(),
+});
+
+const providerUsageSchema = z.object({
+	provider: z.enum(["openai-codex", "claude-code", "antigravity"]),
+	usage: z
+		.discriminatedUnion("status", [
+			z.object({
+				status: z.literal("available"),
+				fetchedAt: z.string(),
+				planType: z.string().nullable(),
+				limits: z
+					.array(
+						z.object({
+							name: z.string().nullable(),
+							windows: z.array(usageWindowSchema).readonly(),
+						}),
+					)
+					.readonly(),
+			}),
+			z.object({
+				status: z.literal("unavailable"),
+				reason: z.enum(["not_installed", "logged_out", "no_plan_limits"]),
+			}),
+		])
+		.nullable(),
+	lastError: errorRecordSchema.nullable(),
+});
+
 const agentSchema = z.object({
 	auth: z.enum(["ready", "auth_required", "missing"]),
-	usage: z
-		.object({
-			fetchedAt: z.string(),
-			limits: z
-				.array(
-					z.object({
-						primary: z
-							.object({
-								usedPercent: z.number(),
-								resetsAt: z.string().nullable(),
-							})
-							.nullable(),
-					}),
-				)
-				.readonly(),
-		})
-		.nullable(),
+	usage: z.array(providerUsageSchema).readonly(),
 	lastFailure: errorRecordSchema.nullable(),
 });
 

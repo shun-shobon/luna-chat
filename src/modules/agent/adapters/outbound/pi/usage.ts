@@ -1,10 +1,21 @@
 import { z } from "zod";
 
-import type { UsageSnapshot, UsageWindow } from "../../../ports/outbound/agent-session-port";
+import type { ProviderUsage, UsageWindow } from "../../../ports/outbound/agent-session-port";
 import type { ChatGptBackend } from "./chatgpt-backend";
 
 // Codex の backend-client（rate_limit_snapshots_from_payload）と同じく、本体の枠を "codex" と呼ぶ。
 const PRIMARY_LIMIT_ID = "codex";
+
+// ワークスペースのスクリプトが読む usage.json の形。
+export type UsageSnapshot = Readonly<{
+	fetchedAt: string;
+	planType: string | null;
+	limits: readonly Readonly<{
+		limitId: string;
+		primary: UsageWindow | null;
+		secondary: UsageWindow | null;
+	}>[];
+}>;
 
 const windowSchema = z.looseObject({
 	used_percent: z.number(),
@@ -48,6 +59,18 @@ export async function fetchUsage(
 				toLimit(limit.metered_feature, limit.rate_limit),
 			),
 		],
+	};
+}
+
+export function toProviderUsage(snapshot: UsageSnapshot): ProviderUsage {
+	return {
+		status: "available",
+		fetchedAt: snapshot.fetchedAt,
+		planType: snapshot.planType,
+		limits: snapshot.limits.map((limit) => ({
+			name: limit.limitId === PRIMARY_LIMIT_ID ? null : limit.limitId,
+			windows: [limit.primary, limit.secondary].filter((window) => window != null),
+		})),
 	};
 }
 

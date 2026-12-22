@@ -7,7 +7,7 @@ describe("DashboardService", () => {
 	it("各モジュールの現在の状態を取得時刻と起動時刻付きでまとめる", () => {
 		const sources: DashboardSourcePort = {
 			activity: () => [],
-			agent: () => ({ auth: "ready", lastFailure: null, sessions: [], usage: null }),
+			agent: () => ({ auth: "ready", lastFailure: null, sessions: [], usage: [] }),
 			automation: () => ({
 				heartbeat: { enabled: true, nextFireAt: null },
 				memoryMaintenance: { cron: "0 4 * * *", enabled: true, nextFireAt: null },
@@ -30,7 +30,7 @@ describe("DashboardService", () => {
 
 		expect(service.snapshot()).toEqual({
 			activity: [],
-			agent: { auth: "ready", lastFailure: null, sessions: [], usage: null },
+			agent: { auth: "ready", lastFailure: null, sessions: [], usage: [] },
 			automation: {
 				heartbeat: { enabled: true, nextFireAt: null },
 				memoryMaintenance: { cron: "0 4 * * *", enabled: true, nextFireAt: null },

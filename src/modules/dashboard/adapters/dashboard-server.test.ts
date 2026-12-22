@@ -144,7 +144,7 @@ type Sources = Readonly<{
 
 const SNAPSHOT: DashboardSnapshot = {
 	activity: [],
-	agent: { auth: "ready", lastFailure: null, sessions: [], usage: null },
+	agent: { auth: "ready", lastFailure: null, sessions: [], usage: [] },
 	automation: {
 		heartbeat: { enabled: true, nextFireAt: "2026-10-20T00:10:00.000Z" },
 		memoryMaintenance: { cron: "0 4 * * *", enabled: true, nextFireAt: null },

@@ -3,6 +3,8 @@ import type {
 	Conversation,
 	EventExecution,
 	HomeAssistant,
+	ProviderUsage,
+	ProviderUsageStatus,
 	Task,
 	TaskReport,
 } from "../api/snapshot-types";
@@ -67,3 +69,15 @@ export const WATCH_CONFIG_LABELS = {
 	valid: { label: "有効", tone: "ok" },
 	invalid: { label: "不正", tone: "bad" },
 } as const satisfies Record<HomeAssistant["watchConfig"]["status"], StatusLabel>;
+
+export const USAGE_PROVIDER_LABELS = {
+	"claude-code": "Claude Code",
+	"openai-codex": "Codex（ChatGPT）",
+	antigravity: "Antigravity",
+} as const satisfies Record<ProviderUsageStatus["provider"], string>;
+
+export const USAGE_UNAVAILABLE_LABELS = {
+	not_installed: "CLIが入っていません",
+	logged_out: "ログインしていません",
+	no_plan_limits: "使用枠のないアカウントです",
+} as const satisfies Record<Extract<ProviderUsage, { status: "unavailable" }>["reason"], string>;

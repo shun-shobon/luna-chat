@@ -5,7 +5,6 @@ import type { Models } from "@earendil-works/pi-ai";
 import type { Client } from "discord.js";
 
 import { PiModelStreams } from "../modules/agent/adapters/outbound/pi/pi-model-stream";
-import { UsagePoller } from "../modules/agent/adapters/outbound/pi/usage-poller";
 import type { ModelSelection } from "../modules/agent/ports/outbound/agent-session-port";
 import { ChildProcessCheckRunner } from "../modules/automation/adapters/child-process-check-runner";
 import {
@@ -120,6 +119,7 @@ import {
 	createChatGptBackend,
 	modelSelectionsOf,
 	createPiAgentRuntime,
+	createUsagePollers,
 	validateModelSelections,
 	workerCatalogOf,
 } from "./agent-runtime";
@@ -137,7 +137,6 @@ const SCHEDULE_CHECK_KILL_GRACE_MS = 5_000;
 const RECENT_LOG_CAPACITY = 500;
 const TRASH_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const RECENT_LOG_MAX_FIELD_LENGTH = 4_000;
-const USAGE_POLL_INTERVAL_MS = 600_000;
 const VOICE_EMPTY_JOIN_WAIT_MS = 60_000;
 // 声の返事は待てないので、会話のリクエストより短く打ち切る。
 const VOICE_FRONT_TIMEOUT_MS = 30_000;
@@ -268,13 +267,18 @@ export async function startLunaApplication(
 		skillUsage: new SkillUsageStore(resolve(workspace.lunaHomeDir, "state", "skill-usage.json")),
 	});
 	validateModelSelections(agent, modelSelectionsOf(workspace.config.models));
-	const usage = new UsagePoller({
-		fetch: async (signal) => await adapters.fetchUsage(backend, signal),
-		filePath: resolve(workspace.lunaHomeDir, "state", "usage.json"),
-		intervalMs: USAGE_POLL_INTERVAL_MS,
+	const usagePollers = createUsagePollers({
+		agent,
+		fetchers: adapters.createUsageFetchers({
+			backend,
+			lunaHomeDir: workspace.lunaHomeDir,
+			logger,
+		}),
 		logger,
-		onUsage: (snapshot) => agent.setUsage(snapshot),
 	});
+	const stopUsagePollers = async (): Promise<void> => {
+		await Promise.all(usagePollers.map(async (poller) => await poller.stop()));
+	};
 	const sessions = createSessionFactory({
 		agent,
 		fastMode: (origin) =>
@@ -291,7 +295,7 @@ export async function startLunaApplication(
 		() => homeAssistant?.connection.stop(),
 		async () => await voice?.stop(),
 		async () => await client.destroy(),
-		async () => await usage.stop(),
+		stopUsagePollers,
 	];
 	// abort時は待機中の起動処理を解くだけにする。ここで全て閉じるとabort後に生成されたリソースが漏れ、
 	// catchで再実行するとHTTPサーバーを二重closeするため、後始末はcatchで1回だけ行う。
@@ -303,7 +307,7 @@ export async function startLunaApplication(
 	options.startupSignal?.addEventListener("abort", abortStartup, { once: true });
 	try {
 		options.startupSignal?.throwIfAborted();
-		usage.start();
+		for (const poller of usagePollers) poller.start();
 		await client.login(environment.discordBotToken);
 		options.startupSignal?.throwIfAborted();
 		const lunaUserId = discordIdSchema.parse(client.user?.id);
@@ -601,7 +605,7 @@ export async function startLunaApplication(
 					httpFailPending: () => httpResponses.failAll(),
 					logger,
 					tasks: taskService,
-					usageStop: () => usage.stop(),
+					usageStop: stopUsagePollers,
 					voiceStop: async () => await voice?.stop(),
 				});
 				await shutdownPromise;

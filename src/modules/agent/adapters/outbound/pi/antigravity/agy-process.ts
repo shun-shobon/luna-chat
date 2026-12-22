@@ -243,6 +243,16 @@ export class AgyProcess {
 		});
 	}
 
+	// 使用枠。セッションを作る時に agy が問い合わせる応答を中継から受け取る。生成は送らない。
+	async readQuotaSummary(guard: RequestGuard): Promise<unknown> {
+		return await this.#use(guard, async () => {
+			const sessionId = await this.#newSession(guard);
+			const summary = await guard.wait(this.#relay.quotaSummary);
+			await this.#closeSession(guard, sessionId);
+			return summary;
+		});
+	}
+
 	async generate(guard: RequestGuard, request: GenerationRequest): Promise<GenerationReport> {
 		return await this.#use(guard, async (turn) => {
 			const sessionId = await this.#newSession(guard);

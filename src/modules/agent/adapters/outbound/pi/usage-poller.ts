@@ -1,19 +1,16 @@
-import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
-
-import { writeFileAtomic } from "../../../../../shared/atomic-file";
 import type { LoggerPort } from "../../../../observability/ports/logger-port";
-import type { UsageSnapshot } from "../../../ports/outbound/agent-session-port";
+import type { ProviderUsage, UsageProvider } from "../../../ports/outbound/agent-session-port";
 
 type UsagePollerInput = Readonly<{
-	fetch: (signal: AbortSignal) => Promise<UsageSnapshot>;
-	filePath: string;
+	provider: UsageProvider;
+	fetch: (signal: AbortSignal) => Promise<ProviderUsage>;
 	intervalMs: number;
 	logger: LoggerPort;
-	onUsage: (usage: UsageSnapshot) => void;
+	onUsage: (usage: ProviderUsage) => void;
+	onError: (message: string) => void;
 }>;
 
-// 使用枠を定期的に取得し、ダッシュボードとワークスペースのスクリプトから読める場所へ書き出す。
+// 1つの提供元の使用枠を定期的に取得する。提供元ごとに分け、遅い取得や失敗をほかの提供元へ広げない。
 export class UsagePoller {
 	readonly #controller = new AbortController();
 	#timer: NodeJS.Timeout | undefined;
@@ -43,12 +40,12 @@ export class UsagePoller {
 	async #poll(): Promise<void> {
 		try {
 			const usage = await this.input.fetch(this.#controller.signal);
+			if (this.#controller.signal.aborted) return;
 			this.input.onUsage(usage);
-			await mkdir(dirname(this.input.filePath), { recursive: true });
-			await writeFileAtomic(this.input.filePath, `${JSON.stringify(usage, null, 2)}\n`);
 		} catch (error: unknown) {
 			if (this.#controller.signal.aborted) return;
-			this.input.logger.warn("agent.usage_fetch_failed", { error });
+			this.input.logger.warn("agent.usage_fetch_failed", { error, provider: this.input.provider });
+			this.input.onError(error instanceof Error ? error.message : String(error));
 		}
 	}
 }

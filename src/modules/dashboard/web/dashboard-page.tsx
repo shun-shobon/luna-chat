@@ -10,6 +10,8 @@ import { DashboardHeader } from "./sections/header/dashboard-header";
 import { Headline, PendingHeadline } from "./sections/header/headline";
 import { KpiTiles } from "./sections/header/kpi-tiles";
 import { HomeAssistantPanel } from "./sections/home-assistant/home-assistant-panel";
+import { QuotaPanel } from "./sections/quota/quota-panel";
+import { QuotaTiles } from "./sections/quota/quota-tiles";
 import { isOpenTask } from "./sections/tasks/task-order";
 import { TasksPanel } from "./sections/tasks/tasks-panel";
 import { UsagePanel } from "./sections/usage/usage-panel";
@@ -34,6 +36,7 @@ function TabContent(props: TabContentProps) {
 			return (
 				<>
 					<KpiTiles snapshot={snapshot} />
+					<QuotaTiles statuses={snapshot.agent.usage} />
 					<div className="grid">
 						<ConversationsPanel
 							conversations={snapshot.conversations}
@@ -51,7 +54,12 @@ function TabContent(props: TabContentProps) {
 		case "automation":
 			return <AutomationPanel automation={snapshot.automation} events={snapshot.events} />;
 		case "usage":
-			return <UsagePanel />;
+			return (
+				<div className="grid">
+					<QuotaPanel statuses={snapshot.agent.usage} />
+					<UsagePanel />
+				</div>
+			);
 		case "activity":
 			return (
 				<ActivityPanel

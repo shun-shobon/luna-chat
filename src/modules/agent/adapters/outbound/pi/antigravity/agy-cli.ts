@@ -203,28 +203,44 @@ export async function runAntigravityGeneration(input: GenerationInput): Promise<
 
 export type LoginState = "ready" | "not_installed" | "logged_out";
 
-// ログイン状態は ACP の session/new で確かめる。資格情報のファイルは読まない。生成は通さない。
-// 確認は常駐プロセスを使わず、確認のたびに起動して止める。
-export async function checkAntigravityLogin(input: AgyRunInput): Promise<LoginState> {
+export type AgyProbe<T> =
+	| Readonly<{ state: "ready"; value: T }>
+	| Readonly<{ state: Exclude<LoginState, "ready"> }>;
+
+// 生成を送らない確認。常駐プロセスを使わず、確認のたびに起動して止める。
+export async function probeAntigravity<T>(
+	input: AgyRunInput,
+	probe: (agy: AgyProcess, guard: RequestGuard) => Promise<T>,
+): Promise<AgyProbe<T>> {
 	let launch: AgyLaunch;
 	try {
 		launch = await prepareLaunch(input);
 	} catch (error) {
-		if (error instanceof AntigravityNotInstalledError) return "not_installed";
+		if (error instanceof AntigravityNotInstalledError) return { state: "not_installed" };
 		throw error;
 	}
 	await assertRoutingConfig(input.dataDir);
-	const guard = new RequestGuard({ signal: input.signal, timeoutMs: CHECK_TIMEOUT_MS });
+	const guard = new RequestGuard({
+		signal: input.signal,
+		timeoutMs: input.timeoutMs ?? CHECK_TIMEOUT_MS,
+	});
 	let agy: AgyProcess | undefined;
 	try {
 		agy = await AgyProcess.start(launch, guard);
-		await agy.checkLogin(guard);
-		return "ready";
+		return { state: "ready", value: await probe(agy, guard) };
 	} catch (error) {
-		if (error instanceof AntigravityLoginRequiredError) return "logged_out";
+		if (error instanceof AntigravityLoginRequiredError) return { state: "logged_out" };
 		throw error;
 	} finally {
 		guard.dispose();
 		await agy?.close();
 	}
+}
+
+// ログイン状態は ACP の session/new で確かめる。資格情報のファイルは読まない。
+export async function checkAntigravityLogin(input: AgyRunInput): Promise<LoginState> {
+	const result = await probeAntigravity(input, async (agy, guard) => {
+		await agy.checkLogin(guard);
+	});
+	return result.state;
 }
