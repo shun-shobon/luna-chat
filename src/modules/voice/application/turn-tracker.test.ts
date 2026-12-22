@@ -9,9 +9,8 @@ const TURN_WAIT_MS = 500;
 const UNFINISHED_TURN_WAIT_MS = 3000;
 const SILENCE_MS = 800;
 
-const heard = (text: string, nonVerbal = false): Transcription => ({
+const heard = (text: string): Transcription => ({
 	text,
-	nonVerbal,
 	elapsedMs: 120,
 });
 const samples = (...values: number[]): Float32Array => Float32Array.from(values);
@@ -76,7 +75,7 @@ describe("TurnTracker", () => {
 		expect(logger.entries).toContainEqual(
 			expect.objectContaining({
 				event: "voice.segment.transcribed",
-				details: { userId: "1", durationSec: 0.5, sttMs: 120, chars: 6, nonVerbal: false },
+				details: { userId: "1", durationSec: 0.5, sttMs: 120, chars: 6 },
 			}),
 		);
 	});
@@ -151,12 +150,9 @@ describe("TurnTracker", () => {
 		expect(tracker.idle).toBe(true);
 	});
 
-	it.each([
-		["空の文字起こし", heard("")],
-		["声以外の音", heard("(笑)", true)],
-	])("%sだけの話者はターンを確定せず onDiscard を呼ぶ", async (_, result) => {
+	it("空の文字起こしだけの話者はターンを確定せず onDiscard を呼ぶ", async () => {
 		const { tracker, transcribe, drafts, commits, discards } = setup();
-		transcribe.mockResolvedValueOnce(result);
+		transcribe.mockResolvedValueOnce(heard(""));
 
 		await tracker.segment("1", samples(0.1));
 		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS);
@@ -167,12 +163,9 @@ describe("TurnTracker", () => {
 		expect(tracker.idle).toBe(true);
 	});
 
-	it.each([
-		["空の文字起こし", heard("")],
-		["声以外の音", heard("(笑)", true)],
-	])("下書きの後の%sはターンに何も足さず、前の内容を確定する", async (_, result) => {
+	it("下書きの後の空の文字起こしはターンに何も足さず、前の内容を確定する", async () => {
 		const { tracker, transcribe, drafts, commits, discards } = setup();
-		transcribe.mockResolvedValueOnce(heard("はい。")).mockResolvedValueOnce(result);
+		transcribe.mockResolvedValueOnce(heard("はい。")).mockResolvedValueOnce(heard(""));
 
 		await tracker.segment("1", samples(0.1));
 		await tracker.segment("1", samples(0.2));

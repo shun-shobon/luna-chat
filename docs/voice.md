@@ -6,23 +6,22 @@
 
 ```toml
 [voice]
-stt_model_kind = "nemo-ctc"
-stt_model_dir = "/var/lib/luna/models/sherpa-onnx-nemo-parakeet-tdt_ctc-0.6b-ja-35000-int8"
+stt_url = "http://127.0.0.1:8093/"
 vad_model = "/var/lib/luna/models/silero_vad.onnx"
-stt_threads = 2
 silence_ms = 300
 turn_wait_ms = 500
 unfinished_turn_wait_ms = 3000
 interrupt_model = "openai/gpt-6-luna"
-tts_engine = "voicevox"
-tts_url = "http://127.0.0.1:10101/"
-tts_speaker = 684965824
+tts_url = "http://127.0.0.1:8090/"
+tts_voice = "luna"
 tts_speed = 1.0
+tts_emoji = false
 ```
 
-- `stt_threads`・`silence_ms`・`turn_wait_ms`・`unfinished_turn_wait_ms`（いずれも1以上の整数）・`interrupt_model`・`tts_engine`・`tts_speed`（0.5〜2）は省略すると上の値になる。それ以外は必須で、TTSの項目は `tts_engine` に応じて変わる。
-- `stt_model_kind` は `nemo-ctc`（Parakeet ja など）・`nemo-transducer`（Haas-ja など）・`transducer`（Zipformer など）・`sense-voice`（SenseVoice）のいずれかで、`stt_model_dir` は sherpa-onnx の配布形式のディレクトリとする（`tokens.txt` と各部品の `.onnx` を名前から探し、`int8`・`quantized` の版を優先する）。`sense-voice` には言語の手がかりとして日本語を渡す。モデルのファイルとディレクトリは起動時に読み込み、読めなければ起動を中止する。
-- `tts_engine` は `voicevox`（VOICEVOX互換のHTTP API。AivisSpeech Engine など）か `speech-cpp`（speech.cpp の `speech serve` の OpenAI 互換API）とする。`tts_url` は `http` か `https` のURL とする。`voicevox` では `tts_speaker`（エンジンのスタイルID）を、`speech-cpp` では `tts_voice`（`speech serve --add-voice` で登録した声の名前）を必須とし、もう一方は書けない。`tts_emoji`（真偽値）は `speech-cpp` だけに書け、読み方の指示として絵文字を読むモデル（Irodori-TTS）で `true` にする。省略すると `false` になる。
+- `silence_ms`・`turn_wait_ms`・`unfinished_turn_wait_ms`（いずれも1以上の整数）・`interrupt_model`・`tts_speed`（0.5〜2）・`tts_emoji` は省略すると上の値になる。それ以外は必須とする。
+- 音声認識と読み上げは、別に動かした speech.cpp の `speech serve`（OpenAI 互換API）で行う。`stt_url` に認識、`tts_url` に読み上げのサーバーのURL（`http` か `https`）を書く。モデルはサーバーの側で選ぶ。
+- `vad_model` は Silero VAD の `.onnx` のファイルとする。声の検知はLunaのプロセス内で行い、起動時に読めなければ起動を中止する。
+- `tts_voice` は `speech serve --add-voice` で登録した声の名前とする。読み方の指示として絵文字を読むモデル（Irodori-TTS）では `tts_emoji` を `true` にする。
 - `interrupt_model` は割り込み判定に使う決定モデル（`provider/model`）で、`openai/gpt-6-luna`（OpenAIのDecisions API）か、TypeSafe の Jev（`typesafe/jev` など）を選べる。提供元のカタログにない、または提供元の鍵（`OPENAI_API_KEY`・`TYPESAFE_API_KEY`）がなければ起動を中止する。
 - 音声モードの返事に使うモデルは `[models.voice]`（[SPEC.md](./SPEC.md) の設定）で選ぶ。
 
@@ -53,7 +52,8 @@ tts_speed = 1.0
 
 - 話者ごとに、Discordの音声が `silence_ms` 途切れた時点で区切り、すぐに認識する。区切りはまだターンの終わりではない。受信中にVADが声を一度も検知しなかった区切りは捨て、ターンにつなげず確定の待ちもやり直さない。Discordは話し終わりに短い音を間を置いて送ってくるため。
 - 区切った音声は、Silero VAD（`vad_model`）で声の区間を探し、前後0.2秒を残して区間だけをつなげて認識する。声の区間がなければ認識しない。無音や雑音からの誤認識を防ぐため。
-- 認識は sherpa-onnx のオフライン認識器でLunaのプロセス内で行い、話者をまたいで1つずつ行う。`sense-voice` が笑い声・咳など声以外の音と判定した結果は、空の結果と同じく扱う。
+- 認識は、16kHz・16bitモノラルのWAVと `language: "ja"` を `POST /v1/audio/transcriptions` に送って行う。1回を5秒で打ち切り、再試行しない。
+- 認識に失敗した区切りはログに残し、そのターンに何も足さない。
 - 区切りの後 `turn_wait_ms` の間に同じ話者の声がなければ、ターンを確定する。認識結果が接続助詞や言いよどみ（「〜けど」「〜から」「えっと」など）で終わり文が途中に見えるときは、`unfinished_turn_wait_ms` まで待つ。待っている間に同じ話者が話し始めたら確定を待たず、次の区切りで音声をつなげて最初から認識し直す。断片ごとの文字列をつなぐと境目で認識が崩れるため。
 - 認識結果が空だった区切りは、そのターンに何も足さない。空の区切りしかない話者のターンは確定しない。
 - 人がいるVCに後から入ると音声の復号に失敗し続けることがある（`@discordjs/voice` の既知の不具合）。復号の失敗が続き、最初の失敗から5秒間どの話者の音声も復号できなければ、同じVCに同じ紐づけとモードで入り直す。
@@ -64,10 +64,10 @@ tts_speed = 1.0
 - 会話記録は、聞き取った発話、エージェントが実際に再生できた部分（再生し終えた文・途中で止めた文・再生しなかった文）、裏への依頼、裏の報告を時刻付きで持つ。音声モードの間だけメモリに持ち、古いものから300件を超えた分を捨てる。
 - 表は区切りの時点で返事を作り始め、最初の区切りから合成も始める（先行生成）。再生はターンの確定後に始める。確定前に同じ話者の続きや別の話者の発話が来たら、作りかけを捨てて作り直す。確定前に表が出した `delegate` は確定してから裏に渡し、捨てた返事の `delegate` は渡さない。
 - 返事は文末の記号（`。！？♪` と改行など）で区切り、最初の区切りだけは読点（`、`）でも切る。声に出す文字（かな・漢字・英数字）が3文字に満たない区切りは、短すぎて合成を断られることがあるので次の区切りとつなげる。
-- 返事は区切りずつ、`tts_engine` のTTSエンジン（`tts_url`）で話速 `tts_speed` の48kHzに合成し、言った順に再生する。`voicevox` はスタイル `tts_speaker` の48kHzステレオで合成させる。`speech-cpp` は `POST /v1/audio/speech` に声 `tts_voice` と `response_format: "wav"` を送り、48kHz・16bitのモノラルなら左右に複製してステレオにする。`speech-cpp` は別のホストで動かす前提で、1区切りの合成を15秒で打ち切る。前の区切りの再生中に次の区切りを合成しておく。合成に失敗した区切りはログに残して飛ばす。表が失敗したら、それまでに出た区切りだけを再生する。
+- 返事は区切りずつ、`tts_url` のサーバーで話速 `tts_speed` の48kHzに合成し、言った順に再生する。`POST /v1/audio/speech` に声 `tts_voice` と `response_format: "wav"` を送り、48kHz・16bitのモノラルなら左右に複製してステレオにする。別のホストで動かす前提で、1区切りの合成を15秒で打ち切る。前の区切りの再生中に次の区切りを合成しておく。合成に失敗した区切りはログに残して飛ばす。表が失敗したら、それまでに出た区切りだけを再生する。
 - 再生中に人の声をVADが検知しても、すぐには止めない。音量を下げて話し続け、その声が割り込みかを `interrupt_model` で判定する。
   1. 声が区切れた時点、または区切れる前に1秒続いた時点で、その声を認識する。
-  2. 認識結果が空、または声以外の音なら雑音とみなす。
+  2. 認識結果が空なら雑音とみなす。
   3. それ以外は、認識結果と、そのときエージェントが読み上げていた文を渡し、「割り込み」「相づち」「エージェントに向けていない発話」の3択で判定する。判定のタイムアウトは3秒で、再試行しない。認識と判定の失敗は割り込みとみなす。
   4. 割り込みなら、その時点で再生と表の要求を止めて返事を捨て、どこまで再生できたかを会話記録に残し、その声を通常の発話としてターンの確定に回す。相づちとエージェントに向けていない発話は会話記録にだけ残す。声が区切れて割り込みでないと決まったら音量を戻す。
 - 待ち時間を区間ごとにinfoログに出す。`voice.segment.transcribed`（認識時間）、`voice.front.responded`（表の最初の文字までと全体の時間）、`voice.turn.latency`（話し終えてからターン確定まで、最初の文字まで、最初の合成まで、話し終えてから声が出るまで、先行生成の有無）、`voice.interrupt.judged`（判定の結果と認識・判定の時間）。
@@ -92,7 +92,7 @@ voice_join / voice_leave / voice_report ──► VoiceChannelService ──conn
                                                ▼
    VoiceSession ── draft で先行生成、commit で再生 ──► VoiceResponder ──► ModelStream（表、[models.voice]）
       │  │  └─ 再生中の声 ──► InterruptJudge ──► InterruptClassifierPort（PiInterruptClassifier → pi-ai classify）
-      │  └──► SpeechOutput ──► SpeechSynthesizerPort（AivisSpeech / speech.cpp） ──► VoiceLink.play（音量は VoiceLink.setVolume）
+      │  └──► SpeechOutput ──► SpeechSynthesizerPort（speech.cpp） ──► VoiceLink.play（音量は VoiceLink.setVolume）
       └──► 裏: voice_delegation / voice_utterance / voice_transcript ──► ConversationCoordinator.accept
                          ▲ voice_report（会話のエージェント）               onBatchSettled ──► 依頼の実行の終わり
 ```
@@ -105,9 +105,8 @@ voice_join / voice_leave / voice_report ──► VoiceChannelService ──conn
 - `DiscordVoiceLink` の再生は、Readable から1フレーム（20ms）ずつ音量を掛けて Opus 化し、先に作るフレームを2つに抑える。音量の変更をすぐ効かせるため。ミュートの切り替えは接続を張り直さず、Ready の接続への `rejoin` で音声の状態だけを送り直す。Opusの復号器がレートとチャンネル数を変換するので、自前のリサンプルは持たない。
 - 声の合図には話者ごとの Silero VAD を使い、Discordの「話し始め」の通知は使わない。雑音でも届くため。
 - `@discordjs/voice` は復号の失敗を `debug` のメッセージでしか知らせないため、接続を `debug: true` で作り、失敗のメッセージと受信できた音声から「失敗が続いている時間」を測って入り直す。入り直しは `DiscordVoiceLink` の中で行い、サービスの状態（紐づけとモード）は変えない。
-- `SherpaTranscriber` は `decodeAsync` でイベントループを止めずに認識し、全話者で1つの `SerialQueue` を通してCPUの取り合いを避ける。`sherpa-onnx-node` は型定義を持たないので、使う範囲だけを `sherpa-onnx-node.d.ts` で宣言し、認識結果と VAD の区間はZodで検証する。
+- `sherpa-onnx-node` は声の検知（VAD）だけに使う。型定義を持たないので、使う範囲だけを `sherpa-onnx-node.d.ts` で宣言し、VAD の区間はZodで検証する。
 - `PiInterruptClassifier` は、OpenAI と TypeSafe のプロバイダだけを入れた専用の pi-ai `Models` で `classify` を呼ぶ。会話用の `Models` に入れると、それらのチャットモデルが `/luna model` の候補に混ざるため。
-- `AivisSpeechSynthesizer` は AudioQuery の `speedScale` と出力形式だけを差し替え、ほかの項目はエンジンが返したまま送り返す。
 - VCの入力の集約の待機をなくすため、`ConversationCoordinator` の `isImmediate(event)` はVCの3種類の入力に真を返す。
 - 高速モードは `AgentSessionSpec.fastMode` をリクエストのたびに呼んで決め、真なら pi-ai の `onPayload` でリクエスト本文に `service_tier: "priority"` を足す（pi-ai の `streamSimple` は `serviceTier` を通さないため）。リクエストのたびに決めるので、セッションを開き直さずに参加・退出へ追従する。
 - 紐づいたスコープへの投稿を常設でなくても受け付けるため、`DiscordConversationController` は `isVoiceBound(sessionKey)` を一時セッションの有無と同じ扱いで受付判定に渡す。

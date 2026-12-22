@@ -88,13 +88,12 @@ import {
 } from "../modules/task/adapters/task-tool-provider";
 import { TaskService } from "../modules/task/application/task-service";
 import { createWaitToolProvider } from "../modules/tool/adapters/wait-tool-provider";
-import { AivisSpeechSynthesizer } from "../modules/voice/adapters/aivis-speech-synthesizer";
 import { DiscordVoiceGateway } from "../modules/voice/adapters/discord-voice-gateway";
 import { PiInterruptClassifier } from "../modules/voice/adapters/pi-interrupt-classifier";
-import { SherpaTranscriber } from "../modules/voice/adapters/sherpa-transcriber";
 import { createSpeechDetector } from "../modules/voice/adapters/silero-vad";
 import { SpeechClippingTranscriber } from "../modules/voice/adapters/speech-clipping-transcriber";
 import { SpeechCppSynthesizer } from "../modules/voice/adapters/speech-cpp-synthesizer";
+import { SpeechCppTranscriber } from "../modules/voice/adapters/speech-cpp-transcriber";
 import { createVoiceToolProvider } from "../modules/voice/adapters/voice-tool-provider";
 import { VoiceChannelService } from "../modules/voice/application/voice-channel-service";
 import { DELEGATE_TOOL, VoiceResponder } from "../modules/voice/application/voice-responder";
@@ -103,7 +102,6 @@ import {
 	VOICE_TRANSCRIPT_EVENT_TYPE,
 	VOICE_UTTERANCE_EVENT_TYPE,
 } from "../modules/voice/domain/voice-event";
-import type { SpeechSynthesizerPort } from "../modules/voice/ports/speech-port";
 import { voiceFrontInstructions } from "../modules/voice/voice-front-instructions";
 import { AllowedChannelSettings } from "../modules/workspace/adapters/allowed-channel-settings";
 import { initializeWorkspace } from "../modules/workspace/adapters/initialize-workspace";
@@ -122,11 +120,7 @@ import {
 	readHeartbeatContext,
 	readWorkspaceBaseInstructions,
 } from "../modules/workspace/application/workspace-instructions";
-import type {
-	TtsSetting,
-	VoiceSetting,
-	WorkspaceConfig,
-} from "../modules/workspace/domain/workspace-config";
+import type { VoiceSetting, WorkspaceConfig } from "../modules/workspace/domain/workspace-config";
 import { ChokidarFileWatcher } from "../shared/chokidar-file-watcher";
 import {
 	createChatGptBackend,
@@ -157,6 +151,8 @@ const VOICE_FRONT_TIMEOUT_MS = 30_000;
 const VOICE_INTERRUPT_TIMEOUT_MS = 3_000;
 // 1文の合成。別のホストのTTSが落ちている時に、返事を長く止めないため。
 const VOICE_TTS_TIMEOUT_MS = 15_000;
+// 1区切りの認識。別のホストのSTTが落ちている時に、ターンの確定と割り込みの判定を長く止めないため。
+const VOICE_STT_TIMEOUT_MS = 5_000;
 
 interface LunaApplication {
 	shutdown(): Promise<void>;
@@ -716,18 +712,6 @@ function requireTasks(tasks: TaskService | undefined): TaskService {
 	return tasks;
 }
 
-function createSynthesizer(setting: TtsSetting): SpeechSynthesizerPort {
-	if (setting.engine === "voicevox") {
-		return new AivisSpeechSynthesizer(setting.url, setting.speaker, setting.speed);
-	}
-	return new SpeechCppSynthesizer({
-		baseUrl: setting.url,
-		voice: setting.voice,
-		speed: setting.speed,
-		timeoutMs: VOICE_TTS_TIMEOUT_MS,
-	});
-}
-
 // 声の集約を待たずに渡す音声の入力。
 const VOICE_EVENT_TYPES: ReadonlySet<string> = new Set([
 	VOICE_UTTERANCE_EVENT_TYPE,
@@ -758,11 +742,7 @@ async function createVoice(
 	});
 	const transcriber = SpeechClippingTranscriber.create(
 		setting.vadModel,
-		await SherpaTranscriber.create({
-			kind: setting.sttModelKind,
-			modelDir: setting.sttModelDir,
-			numThreads: setting.sttThreads,
-		}),
+		new SpeechCppTranscriber({ baseUrl: setting.sttUrl, timeoutMs: VOICE_STT_TIMEOUT_MS }),
 	);
 	return new VoiceChannelService({
 		gateway: new DiscordVoiceGateway(input.client, {
@@ -772,7 +752,12 @@ async function createVoice(
 			now: () => performance.now(),
 		}),
 		transcriber,
-		synthesizer: createSynthesizer(setting.tts),
+		synthesizer: new SpeechCppSynthesizer({
+			baseUrl: setting.tts.url,
+			voice: setting.tts.voice,
+			speed: setting.tts.speed,
+			timeoutMs: VOICE_TTS_TIMEOUT_MS,
+		}),
 		classifier,
 		openResponder: async () => {
 			const instructions = await readWorkspaceBaseInstructions(input.workspaceDir);
@@ -781,7 +766,7 @@ async function createVoice(
 				systemPrompt: buildSystemPrompt({
 					developerInstructions: [
 						voiceFrontInstructions({
-							emoji: setting.tts.engine === "speech-cpp" && setting.tts.emoji,
+							emoji: setting.tts.emoji,
 						}),
 					],
 					skills: "",

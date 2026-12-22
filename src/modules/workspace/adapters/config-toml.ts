@@ -7,7 +7,6 @@ import { isValidFiveFieldCron } from "../domain/cron-expression";
 import { DEFAULT_WORKSPACE_CONFIG } from "../domain/workspace-config";
 import type {
 	ModelSetting,
-	TtsSetting,
 	VoiceSetting,
 	WorkerSetting,
 	WorkspaceConfig,
@@ -18,13 +17,11 @@ const nonNegativeSafeInteger = z.number().int().min(0);
 // Node.jsのsetTimeoutは2^31-1msを超えると1msに丸めるため、タイマーに渡す値はここで上限を課す。
 const MAXIMUM_TIMER_MS = 2_147_483_647;
 const positiveTimerMs = positiveSafeInteger.max(MAXIMUM_TIMER_MS);
-const DEFAULT_VOICE_STT_THREADS = 2;
 const DEFAULT_VOICE_SILENCE_MS = 300;
 const DEFAULT_VOICE_TURN_WAIT_MS = 500;
 const DEFAULT_VOICE_UNFINISHED_TURN_WAIT_MS = 3000;
 const DEFAULT_VOICE_INTERRUPT_MODEL = "openai/gpt-6-luna";
 const DEFAULT_VOICE_TTS_SPEED = 1;
-const DEFAULT_VOICE_TTS_ENGINE = "voicevox";
 const discordSnowflake = z.string().regex(/^\d+$/u);
 const thinkingSchema = z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]);
 const modelIdSchema = z.string().regex(/^[^/\s]+\/[^\s]+$/u, "model must be provider/model");
@@ -115,47 +112,16 @@ const WorkspaceConfigTomlSchema = z
 			.prefault({}),
 		voice: z
 			.strictObject({
-				stt_model_kind: z.enum(["nemo-ctc", "nemo-transducer", "transducer", "sense-voice"]),
-				stt_model_dir: z.string().min(1),
+				stt_url: z.url({ protocol: /^https?$/u }),
 				vad_model: z.string().min(1),
-				stt_threads: positiveSafeInteger.default(DEFAULT_VOICE_STT_THREADS),
 				silence_ms: positiveTimerMs.default(DEFAULT_VOICE_SILENCE_MS),
 				turn_wait_ms: positiveTimerMs.default(DEFAULT_VOICE_TURN_WAIT_MS),
 				unfinished_turn_wait_ms: positiveTimerMs.default(DEFAULT_VOICE_UNFINISHED_TURN_WAIT_MS),
 				interrupt_model: modelIdSchema.default(DEFAULT_VOICE_INTERRUPT_MODEL),
-				tts_engine: z.enum(["voicevox", "speech-cpp"]).default(DEFAULT_VOICE_TTS_ENGINE),
 				tts_url: z.url({ protocol: /^https?$/u }),
-				tts_speaker: nonNegativeSafeInteger.optional(),
-				tts_voice: z.string().min(1).optional(),
+				tts_voice: z.string().min(1),
 				tts_speed: z.number().min(0.5).max(2).default(DEFAULT_VOICE_TTS_SPEED),
-				tts_emoji: z.boolean().optional(),
-			})
-			.superRefine((voice, context) => {
-				const [required, unused] =
-					voice.tts_engine === "voicevox"
-						? (["tts_speaker", "tts_voice"] as const)
-						: (["tts_voice", "tts_speaker"] as const);
-				if (voice[required] === undefined) {
-					context.addIssue({
-						code: "custom",
-						message: `voice.${required} is required for tts_engine = "${voice.tts_engine}".`,
-						path: [required],
-					});
-				}
-				if (voice[unused] !== undefined) {
-					context.addIssue({
-						code: "custom",
-						message: `voice.${unused} is not used with tts_engine = "${voice.tts_engine}".`,
-						path: [unused],
-					});
-				}
-				if (voice.tts_engine === "voicevox" && voice.tts_emoji !== undefined) {
-					context.addIssue({
-						code: "custom",
-						message: 'voice.tts_emoji is not used with tts_engine = "voicevox".',
-						path: ["tts_emoji"],
-					});
-				}
+				tts_emoji: z.boolean().default(false),
 			})
 			.optional(),
 	})
@@ -289,52 +255,33 @@ type VoiceSettingToml = NonNullable<WorkspaceConfigToml["voice"]>;
 
 function toVoiceSetting(setting: VoiceSettingToml): VoiceSetting {
 	return {
-		sttModelKind: setting.stt_model_kind,
-		sttModelDir: setting.stt_model_dir,
+		sttUrl: new URL(setting.stt_url),
 		vadModel: setting.vad_model,
-		sttThreads: setting.stt_threads,
 		silenceMs: setting.silence_ms,
 		turnWaitMs: setting.turn_wait_ms,
 		unfinishedTurnWaitMs: setting.unfinished_turn_wait_ms,
 		interruptModel: splitModelId(setting.interrupt_model),
-		tts: toTtsSetting(setting),
+		tts: {
+			url: new URL(setting.tts_url),
+			voice: setting.tts_voice,
+			speed: setting.tts_speed,
+			emoji: setting.tts_emoji,
+		},
 	};
 }
 
 function toVoiceSettingToml(setting: VoiceSetting): VoiceSettingToml {
 	return {
-		stt_model_kind: setting.sttModelKind,
-		stt_model_dir: setting.sttModelDir,
+		stt_url: setting.sttUrl.href,
 		vad_model: setting.vadModel,
-		stt_threads: setting.sttThreads,
 		silence_ms: setting.silenceMs,
 		turn_wait_ms: setting.turnWaitMs,
 		unfinished_turn_wait_ms: setting.unfinishedTurnWaitMs,
 		interrupt_model: `${setting.interruptModel.provider}/${setting.interruptModel.model}`,
-		tts_engine: setting.tts.engine,
 		tts_url: setting.tts.url.href,
-		...(setting.tts.engine === "voicevox"
-			? { tts_speaker: setting.tts.speaker }
-			: { tts_voice: setting.tts.voice, tts_emoji: setting.tts.emoji }),
+		tts_voice: setting.tts.voice,
 		tts_speed: setting.tts.speed,
-	};
-}
-
-function toTtsSetting(setting: VoiceSettingToml): TtsSetting {
-	const url = new URL(setting.tts_url);
-	if (setting.tts_engine === "voicevox") {
-		if (setting.tts_speaker === undefined)
-			throw new WorkspaceConfigError("voice.tts_speaker is required.");
-		return { engine: "voicevox", url, speaker: setting.tts_speaker, speed: setting.tts_speed };
-	}
-	if (setting.tts_voice === undefined)
-		throw new WorkspaceConfigError("voice.tts_voice is required.");
-	return {
-		engine: "speech-cpp",
-		url,
-		voice: setting.tts_voice,
-		speed: setting.tts_speed,
-		emoji: setting.tts_emoji ?? false,
+		tts_emoji: setting.tts.emoji,
 	};
 }
 

@@ -7,9 +7,8 @@ import { InterruptJudge } from "./interrupt-judge";
 
 const EARLY_CHECK_MS = 1000;
 
-const heard = (text: string, nonVerbal = false): Transcription => ({
+const heard = (text: string): Transcription => ({
 	text,
-	nonVerbal,
 	elapsedMs: 80,
 });
 const ONGOING = Float32Array.from([0.1]);
@@ -45,12 +44,9 @@ afterEach(() => {
 });
 
 describe("InterruptJudge", () => {
-	it.each([
-		["空の文字起こし", heard("")],
-		["声以外の音", heard("(咳)", true)],
-	])("区切れた声が%sなら雑音として扱い、判定にかけない", async (_, result) => {
+	it("区切れた声の文字起こしが空なら雑音として扱い、判定にかけない", async () => {
 		const { judge, transcribe, classify, interruptions } = setup();
-		transcribe.mockResolvedValueOnce(result);
+		transcribe.mockResolvedValueOnce(heard(""));
 
 		judge.start("1", "今日は晴れです。");
 		const hearing = await judge.end("1", SEGMENT);

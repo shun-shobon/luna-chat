@@ -100,11 +100,10 @@ export class TurnTracker {
 			durationSec: pending.samples.length / SAMPLE_RATE,
 			sttMs: result.elapsedMs,
 			chars: result.text.length,
-			nonVerbal: result.nonVerbal,
 		});
 		if (this.#pending.get(userId) !== pending || pending.version !== version) return;
 
-		if (result.text === "" || result.nonVerbal) {
+		if (result.text === "") {
 			this.#skipSegment(userId, pending);
 			return;
 		}

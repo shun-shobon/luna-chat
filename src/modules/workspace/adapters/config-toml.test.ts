@@ -129,50 +129,27 @@ description = "難しい実装や長い推論"
 		expect(
 			parseWorkspaceConfig(`${MEMORY_CONFIG_SOURCE}
 [voice]
-stt_model_kind = "nemo-ctc"
-stt_model_dir = "/models/parakeet"
+stt_url = "http://127.0.0.1:8093/"
 vad_model = "/models/silero_vad.onnx"
-tts_url = "http://127.0.0.1:10101/"
-tts_speaker = 684965824
+tts_url = "http://127.0.0.1:8090/"
+tts_voice = "luna"
 `),
 		).toEqual({
 			...DEFAULT_WORKSPACE_CONFIG,
 			voice: {
-				sttModelKind: "nemo-ctc",
-				sttModelDir: "/models/parakeet",
+				sttUrl: new URL("http://127.0.0.1:8093/"),
 				vadModel: "/models/silero_vad.onnx",
-				sttThreads: 2,
 				silenceMs: 300,
 				turnWaitMs: 500,
 				unfinishedTurnWaitMs: 3000,
 				interruptModel: { provider: "openai", model: "gpt-6-luna" },
 				tts: {
-					engine: "voicevox",
-					url: new URL("http://127.0.0.1:10101/"),
-					speaker: 684_965_824,
+					url: new URL("http://127.0.0.1:8090/"),
+					voice: "luna",
 					speed: 1,
+					emoji: false,
 				},
 			},
-		});
-	});
-
-	it("speech-cpp では tts_emoji を省略すると絵文字を使わない", () => {
-		const config = parseWorkspaceConfig(`${MEMORY_CONFIG_SOURCE}
-[voice]
-stt_model_kind = "nemo-ctc"
-stt_model_dir = "/m"
-vad_model = "/v"
-tts_engine = "speech-cpp"
-tts_url = "http://127.0.0.1:8090/"
-tts_voice = "luna"
-`);
-
-		expect(config.voice?.tts).toEqual({
-			engine: "speech-cpp",
-			url: new URL("http://127.0.0.1:8090/"),
-			voice: "luna",
-			speed: 1,
-			emoji: false,
 		});
 	});
 
@@ -180,47 +157,39 @@ tts_voice = "luna"
 		["unknown top-level key", "unexpected = true"],
 		[
 			"voice without required key",
-			'[voice]\nstt_model_kind = "nemo-ctc"\nstt_model_dir = "/m"\ntts_url = "http://127.0.0.1:10101/"\ntts_speaker = 1',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"',
 		],
 		[
-			"unknown stt model kind",
-			'[voice]\nstt_model_kind = "whisper"\nstt_model_dir = "/m"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:10101/"\ntts_speaker = 1',
+			"voice without stt url",
+			'[voice]\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"',
+		],
+		[
+			"non-http stt url",
+			'[voice]\nstt_url = "ftp://127.0.0.1/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"',
 		],
 		[
 			"non-http tts url",
-			'[voice]\nstt_model_kind = "nemo-ctc"\nstt_model_dir = "/m"\nvad_model = "/v"\ntts_url = "ftp://127.0.0.1/"\ntts_speaker = 1',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "ftp://127.0.0.1/"\ntts_voice = "luna"',
+		],
+		[
+			"voice without a tts voice",
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"',
+		],
+		[
+			"removed tts engine key",
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ntts_engine = "speech-cpp"',
 		],
 		[
 			"interrupt model without provider",
-			'[voice]\nstt_model_kind = "nemo-ctc"\nstt_model_dir = "/m"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:10101/"\ntts_speaker = 1\ninterrupt_model = "gpt-6-luna"',
-		],
-		[
-			"speech-cpp without a voice",
-			'[voice]\nstt_model_kind = "nemo-ctc"\nstt_model_dir = "/m"\nvad_model = "/v"\ntts_engine = "speech-cpp"\ntts_url = "http://127.0.0.1:8090/"',
-		],
-		[
-			"speech-cpp with a speaker id",
-			'[voice]\nstt_model_kind = "nemo-ctc"\nstt_model_dir = "/m"\nvad_model = "/v"\ntts_engine = "speech-cpp"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ntts_speaker = 1',
-		],
-		[
-			"voicevox with a voice name",
-			'[voice]\nstt_model_kind = "nemo-ctc"\nstt_model_dir = "/m"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:10101/"\ntts_speaker = 1\ntts_voice = "luna"',
-		],
-		[
-			"voicevox with emoji",
-			'[voice]\nstt_model_kind = "nemo-ctc"\nstt_model_dir = "/m"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:10101/"\ntts_speaker = 1\ntts_emoji = false',
-		],
-		[
-			"unknown tts engine",
-			'[voice]\nstt_model_kind = "nemo-ctc"\nstt_model_dir = "/m"\nvad_model = "/v"\ntts_engine = "piper"\ntts_url = "http://127.0.0.1:10101/"\ntts_speaker = 1',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ninterrupt_model = "gpt-6-luna"',
 		],
 		[
 			"zero turn wait",
-			'[voice]\nstt_model_kind = "nemo-ctc"\nstt_model_dir = "/m"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:10101/"\ntts_speaker = 1\nturn_wait_ms = 0',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\nturn_wait_ms = 0',
 		],
 		[
 			"tts speed out of range",
-			'[voice]\nstt_model_kind = "nemo-ctc"\nstt_model_dir = "/m"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:10101/"\ntts_speaker = 1\ntts_speed = 3',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ntts_speed = 3',
 		],
 		["unknown nested key", "[discord]\nunexpected = true"],
 		["non-snowflake channel id", '[discord]\nallowed_channel_ids = ["channel"]'],
@@ -289,16 +258,13 @@ tts_voice = "luna"
 		const config = {
 			...DEFAULT_WORKSPACE_CONFIG,
 			voice: {
-				sttModelKind: "sense-voice",
-				sttModelDir: "/models/sense-voice",
+				sttUrl: new URL("http://stt.example:8093/"),
 				vadModel: "/models/silero_vad.onnx",
-				sttThreads: 3,
 				silenceMs: 250,
 				turnWaitMs: 700,
 				unfinishedTurnWaitMs: 2000,
 				interruptModel: { provider: "typesafe", model: "jev" },
 				tts: {
-					engine: "speech-cpp",
 					url: new URL("http://tts.example:8090/"),
 					voice: "luna",
 					speed: 1.25,

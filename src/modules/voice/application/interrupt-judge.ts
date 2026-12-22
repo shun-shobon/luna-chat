@@ -103,7 +103,7 @@ export class InterruptJudge {
 			return this.#interrupt(userId, open);
 		}
 		if (open.interrupted || open.controller.signal.aborted) return { kind: "interruption" };
-		if (transcription.text === "" || transcription.nonVerbal) {
+		if (transcription.text === "") {
 			logger.info("voice.interrupt.judged", { userId, stage, verdict: "noise" });
 			return { kind: "noise" };
 		}

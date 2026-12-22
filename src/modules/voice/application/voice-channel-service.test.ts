@@ -213,11 +213,11 @@ describe("VoiceChannelService", () => {
 			]);
 		});
 
-		it("声以外の音しか聞き取れなかった区切りは渡さない", async () => {
+		it("声を聞き取れなかった区切りは渡さない", async () => {
 			const { service, link, voices, commitTurn, accepted } = setup();
 			await service.join({ target: { channelId: "500" }, mode: "text" }, from(TEXT_SESSION));
 
-			link().handlers.onSegment("42", voices.voice("", { nonVerbal: true }));
+			link().handlers.onSegment("42", voices.voice(""));
 			await commitTurn();
 
 			expect(accepted).toEqual([]);
@@ -770,7 +770,7 @@ describe("VoiceChannelService", () => {
 			voices.transcriber.transcribe.mockImplementationOnce(
 				() =>
 					new Promise((resolve) => {
-						transcribed = () => resolve({ text: "ねえルナ", nonVerbal: false, elapsedMs: 80 });
+						transcribed = () => resolve({ text: "ねえルナ", elapsedMs: 80 });
 					}),
 			);
 			await service.join({ target: { channelId: "500" }, mode: "text" }, from(TEXT_SESSION));
