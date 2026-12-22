@@ -132,7 +132,3 @@ export function createFakePlayback(): FakePlayback {
 		},
 	};
 }
-
-export async function flush(): Promise<void> {
-	for (let i = 0; i < 50; i++) await Promise.resolve();
-}

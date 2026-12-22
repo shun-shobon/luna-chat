@@ -1,13 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { settleMicrotasks } from "../../../shared/testing/settle-microtasks";
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import type { VoicePcm } from "../ports/speech-port";
 import { SpeechOutput } from "./speech-output";
-
-const settle = (): Promise<void> =>
-	new Promise((resolve) => {
-		setImmediate(resolve);
-	});
 
 function setup() {
 	const logger = createRecordingLogger();
@@ -41,7 +37,7 @@ function setup() {
 	const endPlaying = async (completed = true): Promise<void> => {
 		current?.resolve(completed);
 		current = undefined;
-		await settle();
+		await settleMicrotasks();
 	};
 
 	const output = new SpeechOutput({
@@ -59,13 +55,13 @@ describe("SpeechOutput", () => {
 		const reply = output.begin();
 
 		reply.add("一。");
-		await settle();
+		await settleMicrotasks();
 
 		expect(synthesize).toHaveBeenCalledWith("一。");
 		expect(playback.play).not.toHaveBeenCalled();
 		expect(output.speaking).toBe(false);
 		reply.release();
-		await settle();
+		await settleMicrotasks();
 		expect(played()).toEqual(["一。"]);
 		expect(reply.released).toBe(true);
 	});
@@ -77,10 +73,10 @@ describe("SpeechOutput", () => {
 
 		reply.add("一。");
 		reply.add("二。");
-		await settle();
+		await settleMicrotasks();
 		expect(synthesize.mock.calls).toEqual([["一。"]]);
 		gate.resolve();
-		await settle();
+		await settleMicrotasks();
 
 		expect(synthesize.mock.calls).toEqual([["一。"], ["二。"]]);
 	});
@@ -92,7 +88,7 @@ describe("SpeechOutput", () => {
 		reply.add("二。");
 		reply.release();
 		reply.finish();
-		await settle();
+		await settleMicrotasks();
 
 		expect(played()).toEqual(["一。"]);
 		expect(output.speaking).toBe(true);
@@ -115,15 +111,15 @@ describe("SpeechOutput", () => {
 			done = true;
 		});
 		reply.release();
-		await settle();
+		await settleMicrotasks();
 
 		reply.add("一。");
-		await settle();
+		await settleMicrotasks();
 		expect(played()).toEqual(["一。"]);
 		await endPlaying();
 		expect(done).toBe(false);
 		reply.finish();
-		await settle();
+		await settleMicrotasks();
 
 		expect(done).toBe(true);
 		await expect(reply.done).resolves.toEqual({ played: ["一。"], cut: null, dropped: [] });
@@ -136,7 +132,7 @@ describe("SpeechOutput", () => {
 		reply.finish();
 		await expect(reply.done).resolves.toEqual({ played: [], cut: null, dropped: [] });
 		reply.release();
-		await settle();
+		await settleMicrotasks();
 
 		expect(playback.play).not.toHaveBeenCalled();
 	});
@@ -148,7 +144,7 @@ describe("SpeechOutput", () => {
 		reply.add("二。");
 		reply.add("三。");
 		reply.release();
-		await settle();
+		await settleMicrotasks();
 		await endPlaying();
 
 		const spoken = reply.cancel();
@@ -157,7 +153,7 @@ describe("SpeechOutput", () => {
 		expect(spoken).toEqual(expected);
 		expect(playback.stop).toHaveBeenCalledTimes(1);
 		await expect(reply.done).resolves.toEqual(expected);
-		await settle();
+		await settleMicrotasks();
 		expect(playback.play).toHaveBeenCalledTimes(2);
 		expect(reply.cancel()).toEqual(expected);
 	});
@@ -168,13 +164,13 @@ describe("SpeechOutput", () => {
 		const reply = output.begin();
 		reply.add("一。");
 		reply.add("二。");
-		await settle();
+		await settleMicrotasks();
 
 		expect(reply.cancel()).toEqual({ played: [], cut: null, dropped: ["一。", "二。"] });
 		reply.add("三。");
 		reply.release();
 		gate.resolve();
-		await settle();
+		await settleMicrotasks();
 
 		expect(playback.stop).not.toHaveBeenCalled();
 		expect(playback.play).not.toHaveBeenCalled();
@@ -191,7 +187,7 @@ describe("SpeechOutput", () => {
 		reply.add("三。");
 		reply.release();
 		reply.finish();
-		await settle();
+		await settleMicrotasks();
 		await endPlaying();
 		await endPlaying();
 
@@ -212,7 +208,7 @@ describe("SpeechOutput", () => {
 		reply.add("一。");
 		reply.add("二。");
 		reply.release();
-		await settle();
+		await settleMicrotasks();
 
 		await endPlaying(false);
 
@@ -229,7 +225,7 @@ describe("SpeechOutput", () => {
 		reply.add("一。");
 		reply.add("二。");
 		reply.release();
-		await settle();
+		await settleMicrotasks();
 
 		await expect(reply.done).resolves.toEqual({ played: [], cut: null, dropped: ["二。"] });
 		expect(reply.playing).toBe(false);
@@ -246,7 +242,7 @@ describe("SpeechOutput", () => {
 		first.add("前。");
 		first.add("前の続き。");
 		first.release();
-		await settle();
+		await settleMicrotasks();
 
 		const second = output.begin();
 
@@ -260,7 +256,7 @@ describe("SpeechOutput", () => {
 		second.add("次。");
 		second.release();
 		second.finish();
-		await settle();
+		await settleMicrotasks();
 		expect(output.speaking).toBe(true);
 		await endPlaying();
 		expect(played()).toEqual(["前。", "次。"]);
@@ -275,7 +271,7 @@ describe("SpeechOutput", () => {
 		const second = output.begin();
 		second.add("次。");
 		second.release();
-		await settle();
+		await settleMicrotasks();
 
 		expect(first.cancel()).toEqual({ played: [], cut: null, dropped: [] });
 		expect(playback.stop).not.toHaveBeenCalled();
@@ -288,15 +284,15 @@ describe("SpeechOutput", () => {
 		const reply = output.begin();
 		reply.add("一。");
 		reply.add("二。");
-		await settle();
+		await settleMicrotasks();
 		expect(reply.timings).toEqual({ firstSynthesizedAt: undefined, firstPlayedAt: undefined });
 
 		clock.now = 100;
 		gate.resolve();
-		await settle();
+		await settleMicrotasks();
 		clock.now = 250;
 		reply.release();
-		await settle();
+		await settleMicrotasks();
 		clock.now = 900;
 		await endPlaying();
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { settleMicrotasks } from "../../../shared/testing/settle-microtasks";
 import type {
 	AcceptedConversationEvent,
 	ConversationSession,
@@ -13,7 +14,6 @@ import type { VoiceLink, VoiceLinkHandlers } from "../ports/voice-gateway-port";
 import {
 	createFakeFront,
 	createFakePlayback,
-	flush,
 	speechSegment,
 	textSynthesizer,
 } from "../testing/fake-voice";
@@ -126,11 +126,11 @@ function setup(
 	const speak = async (text: string, userId = "42"): Promise<void> => {
 		link().handlers.onSpeechStarted(userId);
 		link().handlers.onSegment(userId, speechSegment(text));
-		await flush();
+		await settleMicrotasks();
 	};
 	const commitTurn = async (): Promise<void> => {
 		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
-		await flush();
+		await settleMicrotasks();
 	};
 	const frontCall = (index: number) => {
 		const found = front.calls[index];
@@ -402,7 +402,7 @@ describe("VoiceChannelService", () => {
 			expect(frontCall(0).recordLines()).toEqual([expect.stringMatching(/ ハル: ねえルナ$/u)]);
 			frontCall(0).say("やっほー。");
 			frontCall(0).end();
-			await flush();
+			await settleMicrotasks();
 			expect(link().plays).toEqual([]);
 			await commitTurn();
 
@@ -418,7 +418,7 @@ describe("VoiceChannelService", () => {
 			frontCall(0).end();
 			await commitTurn();
 			link().finishPlaying();
-			await flush();
+			await settleMicrotasks();
 
 			await speak("友達と。");
 
@@ -474,7 +474,7 @@ describe("VoiceChannelService", () => {
 			frontCall(0).end();
 			await commitTurn();
 			link().finishPlaying();
-			await flush();
+			await settleMicrotasks();
 
 			await speak("傘がいるかも知りたい");
 			await commitTurn();
@@ -548,10 +548,10 @@ describe("VoiceChannelService", () => {
 			await service.join({ target: { channelId: "500" }, mode: "voice" }, from(TEXT_SESSION));
 
 			service.report("明日の東京は晴れ", from(TEXT_SESSION));
-			await flush();
+			await settleMicrotasks();
 			frontCall(0).say("明日は晴れだって。");
 			frontCall(0).end();
-			await flush();
+			await settleMicrotasks();
 
 			expect(frontCall(0).recordLines()).toEqual([
 				expect.stringMatching(/ Backstage report: 明日の東京は晴れ$/u),
@@ -580,7 +580,7 @@ describe("VoiceChannelService", () => {
 					eventSource: "system/heartbeat",
 				}),
 			).toThrow("voice_report works only from the conversation the voice channel is bound to.");
-			await flush();
+			await settleMicrotasks();
 
 			expect(front.calls).toEqual([]);
 		});
@@ -595,7 +595,7 @@ describe("VoiceChannelService", () => {
 			frontCall(0).end();
 			await commitTurn();
 			link().finishPlaying();
-			await flush();
+			await settleMicrotasks();
 
 			await service.leave();
 
@@ -632,7 +632,7 @@ describe("VoiceChannelService", () => {
 			frontCall(0).end();
 			await commitTurn();
 			link().finishPlaying();
-			await flush();
+			await settleMicrotasks();
 
 			await service.leave();
 
@@ -714,7 +714,7 @@ describe("VoiceChannelService", () => {
 			await service.join({ target: { channelId: "500" }, mode: "text" }, from(TEXT_SESSION));
 
 			links[0]?.handlers.onHumanCount(0);
-			await flush();
+			await settleMicrotasks();
 
 			expect(links[0]?.disconnected).toBe(true);
 			expect(service.isBound(TEXT_SESSION.key)).toBe(false);
@@ -745,7 +745,7 @@ describe("VoiceChannelService", () => {
 			await vi.advanceTimersByTimeAsync(120_000);
 			expect(link.disconnected).toBe(false);
 			link.handlers.onHumanCount(0);
-			await flush();
+			await settleMicrotasks();
 
 			expect(link.disconnected).toBe(true);
 		});
@@ -755,7 +755,7 @@ describe("VoiceChannelService", () => {
 			await service.join({ target: { channelId: "500" }, mode: "text" }, from(TEXT_SESSION));
 
 			links[0]?.handlers.onClosed();
-			await flush();
+			await settleMicrotasks();
 
 			expect(service.isBound(TEXT_SESSION.key)).toBe(false);
 		});
