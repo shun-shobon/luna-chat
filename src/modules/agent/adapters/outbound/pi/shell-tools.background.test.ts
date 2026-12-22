@@ -52,6 +52,14 @@ describe("バックグラウンド実行", () => {
 		expect(exit).toMatchObject({ reason: "timed_out", exit_code: 143 });
 	});
 
+	it("起動できなければ失敗を返し、動いているプロセスに数えない", async () => {
+		const result = await execCommand({ cmd: "true", workdir: "missing", run_in_background: true });
+
+		expect(result.isError).toBe(true);
+		expect(result.text).toContain("exec_command failed: Failed to create background process");
+		expect(shell.tools.background.count()).toBe(0);
+	});
+
 	it("終了したコマンドが残した子もグループごと止めてから通知する", async () => {
 		await startBackground({ cmd: "sleep 30 & echo $!" });
 

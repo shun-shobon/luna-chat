@@ -258,6 +258,8 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 		// パイプを通すと長く動くプロセスの出力をメモリに溜めるため、ファイルへ直接書かせる。
 		const output = await open(outputPath, "wx", 0o600);
 		let child: ChildProcess;
+		// リスナーを付ける前に待つと、その間に届いた exit や error を取りこぼす。閉じ終えるのは返す直前に待つ。
+		let closing: Promise<void>;
 		try {
 			child = spawn(SHELL_PATH, [(args.login ?? true) ? "-lc" : "-c", args.cmd], {
 				cwd: workdir,
@@ -266,7 +268,7 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 				detached: true,
 			});
 		} finally {
-			await output.close();
+			closing = output.close();
 		}
 		const { pid } = child;
 		if (pid == null) {
@@ -274,6 +276,7 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 				() => "process id is unavailable",
 				(error: unknown) => describeError(error),
 			);
+			await closing;
 			return errorResult(
 				`exec_command failed: Failed to create background process: ${reason} (workdir: ${workdir})`,
 			);
@@ -301,6 +304,7 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 			entry.exited = true;
 			void finishBackground(entry, exitCodeOf(code, signal), new Date());
 		});
+		await closing;
 		return {
 			text: JSON.stringify({ id, output_path: outputPath }),
 			images: [],

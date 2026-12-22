@@ -130,11 +130,15 @@ async function captureProcess(
 
 	const abort = () => {
 		killProcessTree(child);
+		// 子孫がパイプを握り続けると close が来ないため、読み取り側を閉じて決着させる。
+		child.stdout.destroy();
+		child.stderr.destroy();
 	};
 	signal?.addEventListener("abort", abort, { once: true });
 	const timer = setTimeout(abort, timeoutMs);
 	try {
-		const code = await childExit(child);
+		// exit の時点では、標準出力を読み切っていないことがある。
+		const code = await childExit(child, "close");
 		signal?.throwIfAborted();
 		return { code, stdout, stderr };
 	} finally {
@@ -249,10 +253,10 @@ async function readyClaudeCommand(envInput: Env, signal?: AbortSignal): Promise<
 	return status.command;
 }
 
-async function childExit(child: ChildProcess): Promise<number> {
+async function childExit(child: ChildProcess, event: "exit" | "close"): Promise<number> {
 	return await new Promise((resolveExit, reject) => {
 		child.once("error", reject);
-		child.once("exit", (code, signal) => {
+		child.once(event, (code: number | null, signal: NodeJS.Signals | null) => {
 			if (code == null) reject(new Error(`Claude Code exited from signal ${signal ?? "unknown"}`));
 			else resolveExit(code);
 		});
@@ -933,7 +937,7 @@ class ClaudeProcess {
 					queue.end(error instanceof Error ? error : new Error(String(error)));
 				}
 			})();
-			const exitOutcome = childExit(spawned).then(
+			const exitOutcome = childExit(spawned, "exit").then(
 				(code): ExitOutcome => ({ code }),
 				(error: unknown): ExitOutcome => ({
 					error: error instanceof Error ? error : new Error(String(error)),
