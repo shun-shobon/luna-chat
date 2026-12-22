@@ -130,7 +130,6 @@ description = "難しい実装や長い推論"
 			parseWorkspaceConfig(`${MEMORY_CONFIG_SOURCE}
 [voice]
 stt_url = "http://127.0.0.1:8093/"
-vad_model = "/models/silero_vad.onnx"
 tts_url = "http://127.0.0.1:8090/"
 tts_voice = "luna"
 `),
@@ -138,7 +137,6 @@ tts_voice = "luna"
 			...DEFAULT_WORKSPACE_CONFIG,
 			voice: {
 				sttUrl: new URL("http://127.0.0.1:8093/"),
-				vadModel: "/models/silero_vad.onnx",
 				silenceMs: 300,
 				turnWaitMs: 500,
 				unfinishedTurnWaitMs: 3000,
@@ -155,41 +153,38 @@ tts_voice = "luna"
 
 	it.each([
 		["unknown top-level key", "unexpected = true"],
-		[
-			"voice without required key",
-			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"',
-		],
-		[
-			"voice without stt url",
-			'[voice]\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"',
-		],
+		["voice without stt url", '[voice]\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"'],
 		[
 			"non-http stt url",
-			'[voice]\nstt_url = "ftp://127.0.0.1/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"',
+			'[voice]\nstt_url = "ftp://127.0.0.1/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"',
 		],
 		[
 			"non-http tts url",
-			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "ftp://127.0.0.1/"\ntts_voice = "luna"',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "ftp://127.0.0.1/"\ntts_voice = "luna"',
 		],
 		[
 			"voice without a tts voice",
-			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"',
+		],
+		[
+			"removed vad model key",
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\nvad_model = "/v"',
 		],
 		[
 			"removed tts engine key",
-			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ntts_engine = "speech-cpp"',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ntts_engine = "speech-cpp"',
 		],
 		[
 			"interrupt model without provider",
-			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ninterrupt_model = "gpt-6-luna"',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ninterrupt_model = "gpt-6-luna"',
 		],
 		[
 			"zero turn wait",
-			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\nturn_wait_ms = 0',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\nturn_wait_ms = 0',
 		],
 		[
 			"tts speed out of range",
-			'[voice]\nstt_url = "http://127.0.0.1:8093/"\nvad_model = "/v"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ntts_speed = 3',
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ntts_speed = 3',
 		],
 		["unknown nested key", "[discord]\nunexpected = true"],
 		["non-snowflake channel id", '[discord]\nallowed_channel_ids = ["channel"]'],
@@ -259,7 +254,6 @@ tts_voice = "luna"
 			...DEFAULT_WORKSPACE_CONFIG,
 			voice: {
 				sttUrl: new URL("http://stt.example:8093/"),
-				vadModel: "/models/silero_vad.onnx",
 				silenceMs: 250,
 				turnWaitMs: 700,
 				unfinishedTurnWaitMs: 2000,

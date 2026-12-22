@@ -1,9 +1,17 @@
 import type { VoiceChannelRef } from "../domain/voice-event";
 import type { VoicePcm } from "./speech-port";
 
+// 話者の声の1区切り。声はあっても文字にならなかった時と、認識に失敗した時は text が空になる。
+export type SpeechSegment = Readonly<{
+	text: string;
+	durationMs: number;
+	// 声が区切れてから文字起こしが済むまで。
+	sttMs: number;
+}>;
+
 export type VoiceLinkHandlers = Readonly<{
-	// 話者の音声が silence_ms 途切れて区切れた1回分。声を検知した区切りだけが来る。ターンの終わりとは限らない。16kHzモノラル。
-	onSegment(userId: string, samples: Float32Array): void;
+	// 話者の声が silence_ms 途切れて区切れ、文字起こしが済んだ。onSpeechStarted と対で来る。ターンの終わりとは限らない。
+	onSegment(userId: string, segment: SpeechSegment): void;
 	// 話者の声を検知した。区切りの途中の待ちを止めたり、割り込みかを判定し始める合図に使う。
 	onSpeechStarted(userId: string): void;
 	// VCにいるBot以外の人数が変わった。
@@ -19,8 +27,8 @@ export interface VoiceLink {
 	stop(): void;
 	// 再生中と以後の再生の音量（0〜1）。
 	setVolume(volume: number): void;
-	// 話者がまだ区切れていない発話の、ここまでに受信した音声。受信していなければ undefined。
-	ongoingSpeech(userId: string): Float32Array | undefined;
+	// 話者がまだ区切れていない発話の、ここまでの文字起こし。なければ空。
+	ongoingSpeech(userId: string): string;
 	// テキストモードでは話さないことが見て分かるよう、自分をミュートにする。
 	setMuted(muted: boolean): void;
 	disconnect(): void;

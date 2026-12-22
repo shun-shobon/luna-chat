@@ -6,8 +6,8 @@ import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port
 import {
 	createFakeFront,
 	createFakePlayback,
-	createFakeVoices,
 	flush,
+	speechSegment,
 	textSynthesizer,
 } from "../testing/fake-voice";
 import { SpeechOutput } from "./speech-output";
@@ -26,13 +26,12 @@ const TURN_WAIT_MS = 800;
 function setup() {
 	vi.useFakeTimers();
 	const logger = createRecordingLogger();
-	const voices = createFakeVoices();
 	const front = createFakeFront();
 	const playback = createFakePlayback();
 	const classifier = {
 		classify: vi.fn<InterruptClassifierPort["classify"]>(async () => "interruption"),
 	};
-	const ongoing = new Map<string, Float32Array>();
+	const ongoing = new Map<string, string>();
 	const delegated: Array<Readonly<{ request: string; transcript: readonly VoiceRecordEntry[] }>> =
 		[];
 	const hear = vi.fn<(turn: Turn) => boolean>(() => false);
@@ -40,7 +39,6 @@ function setup() {
 	const handlers: { session?: VoiceSession } = {};
 	const turns = new TurnTracker(
 		{
-			transcriber: voices.transcriber,
 			turnEndClassifier: { hasFinished: async () => true },
 			lunaSaid: () => "",
 			speakerName,
@@ -65,9 +63,8 @@ function setup() {
 				logger,
 				now: () => Date.now(),
 			}),
-			transcriber: voices.transcriber,
 			classifier,
-			ongoingSpeech: (userId) => ongoing.get(userId),
+			ongoingSpeech: (userId) => ongoing.get(userId) ?? "",
 			speakerName,
 			back: {
 				delegate: (request, transcript) => {
@@ -87,7 +84,7 @@ function setup() {
 	// 声を検知してから区切れるまで。
 	const speak = async (userId: string, text: string): Promise<void> => {
 		session.speechStarted(userId);
-		session.segment(userId, voices.voice(text));
+		session.segment(userId, speechSegment(text));
 		await flush();
 	};
 	const commitTurn = async (): Promise<void> => {
@@ -104,7 +101,6 @@ function setup() {
 		front,
 		playback,
 		classifier,
-		voices,
 		ongoing,
 		delegated,
 		hear,
@@ -187,8 +183,7 @@ describe("VoiceSession", () => {
 		});
 
 		it("確定前に同じ話者の続きが来たら作りかけを捨て、つなげた発話で作り直す", async () => {
-			const { session, front, playback, delegated, voices, speak, commitTurn, finishPlaying } =
-				setup();
+			const { session, front, playback, delegated, speak, commitTurn, finishPlaying } = setup();
 			await speak("42", "ルナ");
 			const discarded = call(front, 0);
 			discarded.say("なに？");
@@ -196,7 +191,7 @@ describe("VoiceSession", () => {
 			await flush();
 
 			session.speechStarted("42");
-			session.segment("42", voices.voice("明日の天気は"));
+			session.segment("42", speechSegment("明日の天気は"));
 			await flush();
 
 			expect(discarded.signal.aborted).toBe(true);
@@ -364,14 +359,14 @@ describe("VoiceSession", () => {
 	describe("読み上げ中に聞こえた声", () => {
 		it("割り込みなら再生と表の要求を止め、言えた所を残して、その声を次のターンにする", async () => {
 			const context = setup();
-			const { session, front, playback, classifier, voices, commitTurn, logger } = context;
+			const { session, front, playback, classifier, commitTurn, logger } = context;
 			await speakingSecondSentence(context);
 			call(front, 0).say("四文目");
 			await flush();
 
 			session.speechStarted("7");
 			expect(playback.volumes).toEqual([0.3]);
-			session.segment("7", voices.voice("ちょっと待った"));
+			session.segment("7", speechSegment("ちょっと待った"));
 			await flush();
 
 			expect(classifier.classify).toHaveBeenCalledWith(
@@ -405,12 +400,12 @@ describe("VoiceSession", () => {
 			["not_to_luna", "ユウ (while you were speaking, not to you): うんうん"],
 		] as const)("%s なら止めずに音量を戻し、会話記録にだけ残す", async (verdict, line) => {
 			const context = setup();
-			const { session, front, playback, classifier, voices, speak, finishPlaying } = context;
+			const { session, front, playback, classifier, speak, finishPlaying } = context;
 			classifier.classify.mockResolvedValue(verdict);
 			await speakingSecondSentence(context);
 
 			session.speechStarted("7");
-			session.segment("7", voices.voice("うんうん"));
+			session.segment("7", speechSegment("うんうん"));
 			await flush();
 
 			expect(playback.stops()).toBe(0);
@@ -432,11 +427,11 @@ describe("VoiceSession", () => {
 
 		it("声を聞き取れなければ判定にかけず、何も残さずに音量を戻す", async () => {
 			const context = setup();
-			const { session, front, playback, classifier, voices } = context;
+			const { session, front, playback, classifier } = context;
 			await speakingSecondSentence(context);
 
 			session.speechStarted("7");
-			session.segment("7", voices.voice(""));
+			session.segment("7", speechSegment(""));
 			await flush();
 
 			expect(classifier.classify).not.toHaveBeenCalled();
@@ -447,12 +442,12 @@ describe("VoiceSession", () => {
 
 		it("判定に失敗したら割り込みとみなして止める", async () => {
 			const context = setup();
-			const { session, playback, classifier, voices, events } = context;
+			const { session, playback, classifier, events } = context;
 			classifier.classify.mockRejectedValue(new Error("timeout"));
 			await speakingSecondSentence(context);
 
 			session.speechStarted("7");
-			session.segment("7", voices.voice("あのさ"));
+			session.segment("7", speechSegment("あのさ"));
 			await flush();
 
 			expect(playback.stops()).toBe(1);
@@ -466,16 +461,16 @@ describe("VoiceSession", () => {
 
 		it("声が区切れる前に1秒続いて割り込みと決まったら、区切りを待たずに止める", async () => {
 			const context = setup();
-			const { session, front, playback, classifier, voices, ongoing } = context;
+			const { session, front, playback, classifier, ongoing } = context;
 			await speakingSecondSentence(context);
-			ongoing.set("7", voices.voice("ストップストップ"));
+			ongoing.set("7", "ストップストップ");
 
 			session.speechStarted("7");
 			await vi.advanceTimersByTimeAsync(1000);
 			await flush();
 			expect(playback.stops()).toBe(1);
 
-			session.segment("7", voices.voice("ストップストップ、話を聞いて"));
+			session.segment("7", speechSegment("ストップストップ、話を聞いて"));
 			await flush();
 			expect(classifier.classify).toHaveBeenCalledTimes(1);
 			expect(call(front, 1).recordLines().at(-1)).toBe(
@@ -501,14 +496,14 @@ describe("VoiceSession", () => {
 		});
 
 		it("人が話している間は伝えず、続きがないと分かってから伝える", async () => {
-			const { session, front, voices } = setup();
+			const { session, front } = setup();
 			session.speechStarted("42");
 
 			session.report("明日の東京は晴れ");
 			await flush();
 			expect(front.calls).toEqual([]);
 
-			session.segment("42", voices.voice(""));
+			session.segment("42", speechSegment(""));
 			await flush();
 			expect(call(front, 0).prompt).toContain("A new backstage report arrived");
 		});
@@ -562,15 +557,14 @@ describe("VoiceSession", () => {
 		});
 
 		it("閉じた後の声は聞き取らず、報告も伝えない", async () => {
-			const { session, front, voices } = setup();
+			const { session, front } = setup();
 			await session.close();
 
 			session.speechStarted("42");
-			session.segment("42", voices.voice("ルナ？"));
+			session.segment("42", speechSegment("ルナ？"));
 			session.report("明日の東京は晴れ");
 			await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
 
-			expect(voices.transcriber.transcribe).not.toHaveBeenCalled();
 			expect(front.calls).toEqual([]);
 		});
 	});

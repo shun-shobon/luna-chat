@@ -20,9 +20,9 @@ import type { LoggerPort } from "../../observability/ports/logger-port";
 import type { VoiceChannelRef } from "../domain/voice-event";
 import type { VoicePcm } from "../ports/speech-port";
 import type { VoiceGatewayPort, VoiceLink, VoiceLinkHandlers } from "../ports/voice-gateway-port";
-import type { SpeechDetector } from "./silero-vad";
+import { LISTEN_SAMPLE_RATE } from "./speech-cpp-listener";
+import type { SpeechCppListener, SpeechListenerHandlers } from "./speech-cpp-listener";
 
-const RECEIVE_SAMPLE_RATE = 16_000;
 const PLAY_SAMPLE_RATE = 48_000;
 const PLAY_CHANNELS = 2;
 // Discordの音声は20msごとのOpusフレームで送る。
@@ -38,7 +38,7 @@ const PLAYBACK_BUFFERED_FRAMES = 2;
 
 type GatewayOptions = Readonly<{
 	silenceMs: number;
-	createDetector: () => SpeechDetector;
+	openListener: (handlers: SpeechListenerHandlers) => SpeechCppListener;
 	logger: LoggerPort;
 	now: () => number;
 }>;
@@ -100,13 +100,12 @@ export class DiscordVoiceGateway implements VoiceGatewayPort {
 	}
 }
 
-type Listening = { decoder: OpusScript; chunks: Float32Array[]; speechStarted: boolean };
-
 class DiscordVoiceLink implements VoiceLink {
 	readonly #player: AudioPlayer;
 	readonly #encoder = new OpusScript(PLAY_SAMPLE_RATE, PLAY_CHANNELS, OpusScript.Application.VOIP);
-	readonly #listening = new Map<string, Listening>();
-	readonly #detectors = new Map<string, SpeechDetector>();
+	// Discordの音声を受信している話者。
+	readonly #receiving = new Set<string>();
+	readonly #listeners = new Map<string, SpeechCppListener>();
 	readonly #onVoiceState: (oldState: VoiceState, newState: VoiceState) => void;
 	#connection: VoiceConnection | undefined;
 	#playing: PromiseWithResolvers<boolean> | undefined;
@@ -165,11 +164,8 @@ class DiscordVoiceLink implements VoiceLink {
 		this.#volume = Math.min(1, Math.max(0, volume));
 	}
 
-	ongoingSpeech(userId: string): Float32Array | undefined {
-		const listening = this.#listening.get(userId);
-		return listening === undefined || listening.chunks.length === 0
-			? undefined
-			: concat(listening.chunks);
+	ongoingSpeech(userId: string): string {
+		return this.#listeners.get(userId)?.ongoingText ?? "";
 	}
 
 	stop(): void {
@@ -188,6 +184,8 @@ class DiscordVoiceLink implements VoiceLink {
 		this.#closed = true;
 		this.client.off(Events.VoiceStateUpdate, this.#onVoiceState);
 		this.stop();
+		for (const listener of this.#listeners.values()) listener.close();
+		this.#listeners.clear();
 		this.#destroyConnection();
 	}
 
@@ -218,28 +216,18 @@ class DiscordVoiceLink implements VoiceLink {
 	}
 
 	#listen(connection: VoiceConnection, userId: string): void {
-		if (this.#listening.has(userId) || (this.channel.members.get(userId)?.user.bot ?? true)) return;
-		const listening: Listening = {
-			// Discordの音声は48kHzステレオだが、Opusは復号時に任意のレートとチャンネル数へ変換できる。
-			decoder: new OpusScript(RECEIVE_SAMPLE_RATE, 1, OpusScript.Application.VOIP),
-			chunks: [],
-			speechStarted: false,
-		};
-		this.#listening.set(userId, listening);
-		const detector = this.#detectorFor(userId);
-		detector.reset();
+		if (this.#receiving.has(userId) || (this.channel.members.get(userId)?.user.bot ?? true)) return;
+		this.#receiving.add(userId);
+		if (!this.#listeners.has(userId)) this.#openListener(userId);
+		// Discordの音声は48kHzステレオだが、Opusは復号時に任意のレートとチャンネル数へ変換できる。
+		const decoder = new OpusScript(LISTEN_SAMPLE_RATE, 1, OpusScript.Application.VOIP);
 		const stream = connection.receiver.subscribe(userId, {
 			end: { behavior: EndBehaviorType.AfterSilence, duration: this.options.silenceMs },
 		});
 		stream.on("data", (packet: Buffer) => {
 			this.#decryptFailingSince = undefined;
 			try {
-				const samples = toFloat32(listening.decoder.decode(packet));
-				listening.chunks.push(samples);
-				if (!listening.speechStarted && detector.accept(samples)) {
-					listening.speechStarted = true;
-					this.handlers.onSpeechStarted(userId);
-				}
+				this.#listeners.get(userId)?.append(decoder.decode(packet));
 			} catch (error: unknown) {
 				this.options.logger.warn("voice.decode.failed", { userId, error });
 			}
@@ -248,20 +236,22 @@ class DiscordVoiceLink implements VoiceLink {
 			this.options.logger.warn("voice.receive.error", { userId, error });
 		});
 		stream.once("close", () => {
-			this.#listening.delete(userId);
-			listening.decoder.delete();
-			// 話し終わりに Discord が短い音を間を置いて送ってくる。声のない区切りを渡すと、ターンの確定待ちと認識をやり直させてしまう。
-			if (this.#closed || !listening.speechStarted) return;
-			this.handlers.onSegment(userId, concat(listening.chunks));
+			this.#receiving.delete(userId);
+			decoder.delete();
 		});
 	}
 
-	#detectorFor(userId: string): SpeechDetector {
-		const existing = this.#detectors.get(userId);
-		if (existing !== undefined) return existing;
-		const detector = this.options.createDetector();
-		this.#detectors.set(userId, detector);
-		return detector;
+	// 話者ごとに1本つなぎ、VCを出るまで使い続ける。途切れたら、その人が次に話し始めた時につなぎ直す。
+	#openListener(userId: string): void {
+		const listener = this.options.openListener({
+			onSpeechStarted: () => this.handlers.onSpeechStarted(userId),
+			onSegment: (segment) => this.handlers.onSegment(userId, segment),
+			onFailed: (error) => {
+				this.options.logger.error("voice.listener.failed", { userId, error });
+				this.#listeners.delete(userId);
+			},
+		});
+		this.#listeners.set(userId, listener);
 	}
 
 	#onDecryptFailure(): void {
@@ -309,7 +299,7 @@ class DiscordVoiceLink implements VoiceLink {
 	#destroyConnection(): void {
 		const connection = this.#connection;
 		this.#connection = undefined;
-		this.#listening.clear();
+		this.#receiving.clear();
 		if (connection !== undefined && connection.state.status !== VoiceConnectionStatus.Destroyed) {
 			connection.destroy();
 		}
@@ -342,20 +332,4 @@ function scaleVolume(frame: Buffer, volume: number): void {
 	for (let offset = 0; offset < frame.length; offset += 2) {
 		frame.writeInt16LE(Math.round(frame.readInt16LE(offset) * volume), offset);
 	}
-}
-
-function toFloat32(pcm: Buffer): Float32Array {
-	const samples = new Float32Array(pcm.length / 2);
-	for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(i * 2) / 32_768;
-	return samples;
-}
-
-function concat(chunks: readonly Float32Array[]): Float32Array {
-	const out = new Float32Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-	let offset = 0;
-	for (const chunk of chunks) {
-		out.set(chunk, offset);
-		offset += chunk.length;
-	}
-	return out;
 }

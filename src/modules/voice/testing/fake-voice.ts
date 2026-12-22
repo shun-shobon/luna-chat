@@ -1,37 +1,10 @@
-import { vi } from "vitest";
-import type { Mock } from "vitest";
-
 import type { ModelStream, ModelStreamEvent } from "../../agent/ports/outbound/model-stream-port";
 import type { SpeechSynthesizerPort, VoicePcm } from "../ports/speech-port";
-import type { TranscriberPort } from "../ports/transcriber-port";
-import type { VoiceLink } from "../ports/voice-gateway-port";
+import type { SpeechSegment, VoiceLink } from "../ports/voice-gateway-port";
 
-export type FakeVoices = Readonly<{
-	// 認識すると text になる音声。
-	voice(text: string): Float32Array;
-	transcriber: Readonly<{ transcribe: Mock<TranscriberPort["transcribe"]> }>;
-}>;
-
-// 発話ごとに別の値で埋めた音声を作り、つなげた音声はつなげた文字列として認識する。
-export function createFakeVoices(): FakeVoices {
-	const sounds: string[] = [];
-	return {
-		voice: (text) => new Float32Array(160).fill(sounds.push(text)),
-		transcriber: {
-			transcribe: vi.fn<TranscriberPort["transcribe"]>((samples) => {
-				let text = "";
-				let last: number | undefined;
-				for (const code of samples) {
-					if (code === last) continue;
-					last = code;
-					const sound = sounds[code - 1];
-					if (sound === undefined) throw new Error(`Unknown sound ${String(code)}`);
-					text += sound;
-				}
-				return Promise.resolve({ text, elapsedMs: 40 });
-			}),
-		},
-	};
+// 声が区切れ、text と聞き取られた1区切り。
+export function speechSegment(text: string): SpeechSegment {
+	return { text, durationMs: 500, sttMs: 40 };
 }
 
 type FrontCall = Readonly<{

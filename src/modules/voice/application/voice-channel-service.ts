@@ -14,7 +14,6 @@ import type { VoiceChannelRef, VoiceMode } from "../domain/voice-event";
 import type { VoiceRecordEntry } from "../domain/voice-record";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
 import type { SpeechSynthesizerPort } from "../ports/speech-port";
-import type { TranscriberPort } from "../ports/transcriber-port";
 import type { TurnEndClassifierPort } from "../ports/turn-end-classifier-port";
 import type { VoiceGatewayPort, VoiceLink } from "../ports/voice-gateway-port";
 import { SpeechOutput } from "./speech-output";
@@ -48,7 +47,6 @@ type Joined = {
 
 type VoiceChannelServiceDependencies = Readonly<{
 	gateway: VoiceGatewayPort;
-	transcriber: TranscriberPort;
 	synthesizer: SpeechSynthesizerPort;
 	classifier: InterruptClassifierPort & TurnEndClassifierPort;
 	// 音声モードに入るたびに、その時の人格と記憶で表を開く。
@@ -155,7 +153,6 @@ export class VoiceChannelService {
 		let joined: Joined | undefined;
 		const turns = new TurnTracker(
 			{
-				transcriber: this.dependencies.transcriber,
 				turnEndClassifier: this.dependencies.classifier,
 				lunaSaid: () => joined?.voice?.justSaid ?? "",
 				speakerName: (userId) =>
@@ -177,13 +174,13 @@ export class VoiceChannelService {
 		const link = await this.dependencies.gateway.connect(
 			channel,
 			{
-				onSegment: (userId, samples) => {
+				onSegment: (userId, segment) => {
 					if (joined === undefined) return;
 					if (joined.voice !== undefined) {
-						joined.voice.segment(userId, samples);
+						joined.voice.segment(userId, segment);
 						return;
 					}
-					turns.segment(userId, samples).catch((error: unknown) => {
+					turns.segment(userId, segment).catch((error: unknown) => {
 						this.dependencies.logger.error("voice.segment.failed", { userId, error });
 					});
 				},
@@ -250,7 +247,6 @@ export class VoiceChannelService {
 					logger: dependencies.logger,
 					now: dependencies.monotonic,
 				}),
-				transcriber: dependencies.transcriber,
 				classifier: dependencies.classifier,
 				ongoingSpeech: (userId) => joined.link.ongoingSpeech(userId),
 				speakerName: (userId) => this.#speakerName(joined, userId),

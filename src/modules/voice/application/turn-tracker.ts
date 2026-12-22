@@ -1,10 +1,8 @@
 import type { LoggerPort } from "../../observability/ports/logger-port";
-import type { TranscriberPort, Transcription } from "../ports/transcriber-port";
 import type { TurnEndClassifierPort } from "../ports/turn-end-classifier-port";
+import type { SpeechSegment } from "../ports/voice-gateway-port";
 
-const SAMPLE_RATE = 16_000;
-
-// 1人の話者がひと続きに話した内容。区切りごとに音声をつなげて認識し直す。
+// 1人の話者がひと続きに話した内容。
 export type Turn = Readonly<{
 	userId: string;
 	speaker: string;
@@ -17,10 +15,10 @@ export type Turn = Readonly<{
 }>;
 
 type TurnTrackerDependencies = Readonly<{
-	transcriber: TranscriberPort;
 	turnEndClassifier: TurnEndClassifierPort;
 	// エージェントが直前に声に出したこと。短い答えが言い終えたものかを見分ける手がかりにする。
 	lunaSaid(): string;
+	// 取得できなくても失敗せず、代わりの名前を返す。
 	speakerName(userId: string): Promise<string>;
 	logger: LoggerPort;
 	now(): number;
@@ -30,15 +28,16 @@ type TurnTrackerDependencies = Readonly<{
 }>;
 
 export type TurnHandlers = Readonly<{
-	// 区切りを認識した。まだターンの終わりとは限らない。
+	// 区切りの文字起こしが届いた。まだターンの終わりとは限らない。
 	onDraft(turn: Turn): void;
 	onCommit(turn: Turn): void;
-	// 待っていた話者の続きが、声のない音だけだった。
+	// 待っていた話者の声が、文字にならなかった。
 	onDiscard(userId: string): void;
 }>;
 
 type Pending = {
-	samples: Float32Array;
+	// これまでの区切りをつないだ文字。
+	text: string;
 	turn: Turn | undefined;
 	version: number;
 	// 話者が続きを話している間は、ターンの確定を待たない。
@@ -72,10 +71,11 @@ export class TurnTracker {
 		pending.continuing = true;
 	}
 
-	async segment(userId: string, samples: Float32Array): Promise<void> {
-		const arrivedAt = this.dependencies.now();
+	async segment(userId: string, segment: SpeechSegment): Promise<void> {
+		const { logger, now, silenceMs } = this.dependencies;
+		const speechEndedAt = now() - segment.sttMs - silenceMs;
 		const pending = this.#pending.get(userId) ?? {
-			samples: new Float32Array(0),
+			text: "",
 			turn: undefined,
 			version: 0,
 			continuing: false,
@@ -84,44 +84,26 @@ export class TurnTracker {
 		this.#pending.set(userId, pending);
 		cancelWait(pending);
 		pending.continuing = false;
-		pending.samples = concat(pending.samples, samples);
-		pending.version += 1;
-		const version = pending.version;
-
-		let result: Transcription;
-		let speaker: string;
-		try {
-			[result, speaker] = await Promise.all([
-				this.dependencies.transcriber.transcribe(pending.samples),
-				this.dependencies.speakerName(userId),
-			]);
-		} catch (error: unknown) {
-			// 待ったままにすると、前の区切りまでのターンが確定しなくなる。
-			if (this.#pending.get(userId) === pending && pending.version === version) {
+		logger.info("voice.segment.transcribed", {
+			userId,
+			durationSec: segment.durationMs / 1000,
+			sttMs: segment.sttMs,
+			chars: segment.text.length,
+		});
+		if (segment.text === "") {
+			// 前の区切りの話者名を待っている途中なら、それが届いた時に確定へ回る。
+			if (pending.turn?.version === pending.version || pending.version === 0) {
 				this.#skipSegment(userId, pending);
 			}
-			throw error;
-		}
-		this.dependencies.logger.info("voice.segment.transcribed", {
-			userId,
-			durationSec: pending.samples.length / SAMPLE_RATE,
-			sttMs: result.elapsedMs,
-			chars: result.text.length,
-		});
-		if (this.#pending.get(userId) !== pending || pending.version !== version) return;
-
-		if (result.text === "") {
-			this.#skipSegment(userId, pending);
 			return;
 		}
-		pending.turn = {
-			userId,
-			speaker,
-			text: result.text,
-			version,
-			speechEndedAt: arrivedAt - this.dependencies.silenceMs,
-			sttMs: result.elapsedMs,
-		};
+		pending.text += segment.text;
+		pending.version += 1;
+		const { text, version } = pending;
+
+		const speaker = await this.dependencies.speakerName(userId);
+		if (this.#pending.get(userId) !== pending || pending.version !== version) return;
+		pending.turn = { userId, speaker, text, version, speechEndedAt, sttMs: segment.sttMs };
 		this.handlers.onDraft(pending.turn);
 		if (!isContinuing(pending)) this.#arm(userId, pending);
 	}
@@ -183,14 +165,7 @@ function cancelWait(pending: Pending): void {
 	pending.wait = undefined;
 }
 
-// 認識を待つ間に speechStarted で変わるため、読むたびに確かめる。
+// 話者名を待つ間に speechStarted で変わるため、読むたびに確かめる。
 function isContinuing(pending: Pending): boolean {
 	return pending.continuing;
-}
-
-function concat(left: Float32Array, right: Float32Array): Float32Array {
-	const out = new Float32Array(left.length + right.length);
-	out.set(left);
-	out.set(right, left.length);
-	return out;
 }

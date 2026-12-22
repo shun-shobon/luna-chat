@@ -3,7 +3,7 @@ import { SentenceSplitter } from "../domain/sentence-splitter";
 import { VoiceRecord } from "../domain/voice-record";
 import type { VoiceRecordEntry } from "../domain/voice-record";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
-import type { TranscriberPort } from "../ports/transcriber-port";
+import type { SpeechSegment } from "../ports/voice-gateway-port";
 import { InterruptJudge } from "./interrupt-judge";
 import type { SpeechOutput, SpeechReply, Spoken } from "./speech-output";
 import type { Turn, TurnTracker } from "./turn-tracker";
@@ -18,9 +18,8 @@ const EARLY_CHECK_MS = 1000;
 type VoiceSessionDependencies = Readonly<{
 	responder: VoiceResponder;
 	output: SpeechOutput;
-	transcriber: TranscriberPort;
 	classifier: InterruptClassifierPort;
-	ongoingSpeech(userId: string): Float32Array | undefined;
+	ongoingSpeech(userId: string): string;
 	speakerName(userId: string): Promise<string>;
 	back: Readonly<{
 		// 裏（会話のエージェント）に頼む。transcript は裏へまだ渡していない会話記録。
@@ -67,7 +66,6 @@ export class VoiceSession {
 	) {
 		this.#judge = new InterruptJudge(
 			{
-				transcriber: dependencies.transcriber,
 				classifier: dependencies.classifier,
 				ongoingSpeech: dependencies.ongoingSpeech,
 				logger: dependencies.logger,
@@ -97,14 +95,14 @@ export class VoiceSession {
 		this.turns.speechStarted(userId);
 	}
 
-	segment(userId: string, samples: Float32Array): void {
+	segment(userId: string, segment: SpeechSegment): void {
 		if (this.#closed) return;
 		this.#speaking.delete(userId);
 		if (this.#judge.isJudging(userId)) {
-			void this.#endHearing(userId, samples);
+			void this.#endHearing(userId, segment);
 			return;
 		}
-		this.#forwardToTurns(userId, samples);
+		this.#forwardToTurns(userId, segment);
 	}
 
 	draft(turn: Turn): void {
@@ -164,18 +162,18 @@ export class VoiceSession {
 		return rest.some((entry) => entry.kind === "heard" || entry.kind === "said") ? rest : [];
 	}
 
-	#forwardToTurns(userId: string, samples: Float32Array): void {
-		this.turns.segment(userId, samples).catch((error: unknown) => {
+	#forwardToTurns(userId: string, segment: SpeechSegment): void {
+		this.turns.segment(userId, segment).catch((error: unknown) => {
 			this.dependencies.logger.error("voice.segment.failed", { userId, error });
 		});
 	}
 
-	async #endHearing(userId: string, samples: Float32Array): Promise<void> {
-		const hearing = await this.#judge.end(userId, samples);
+	async #endHearing(userId: string, segment: SpeechSegment): Promise<void> {
+		const hearing = await this.#judge.end(userId, segment);
 		if (!this.#judge.judging) this.dependencies.output.setVolume(1);
 		if (this.#closed) return;
 		if (hearing.kind === "interruption") {
-			this.#forwardToTurns(userId, samples);
+			this.#forwardToTurns(userId, segment);
 			return;
 		}
 		if (hearing.kind === "aside") {

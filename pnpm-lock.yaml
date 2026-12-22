@@ -211,9 +211,6 @@ importers:
       pino:
         specifier: 10.4.0
         version: 10.4.0
-      sherpa-onnx-node:
-        specifier: 2.0.2
-        version: 2.0.2
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
@@ -2376,44 +2373,6 @@ packages:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
 
-  sherpa-onnx-darwin-arm64@2.0.2:
-    resolution: {integrity: sha512-3B72qM2rorA5d+fnD9JSVRgVTYRwSxqIVDylFQu24KNucFBICXxixutDZ77pC7UHdrw1gU02cY/Td8EpLtQ4SQ==}
-    cpu: [arm64]
-    os: [darwin]
-
-  sherpa-onnx-darwin-x64@2.0.2:
-    resolution: {integrity: sha512-HC7j4R7fYgfPWena/RxHzmm4WQ+SVcEWQwUbp0fYFZwzJ3SoIjVSf/Ywam48sVu45DRGU3gg4KiV4Pnjis9afA==}
-    cpu: [x64]
-    os: [darwin]
-
-  sherpa-onnx-linux-arm64@2.0.2:
-    resolution: {integrity: sha512-42jMD115JkMkCBXKVbefspXs+KcUnBfn/qfBaQbRrNV1WmvFbM4LN8SuhfiyyCvASacfhCyeOdqrvdSCexnzYQ==}
-    cpu: [arm64]
-    os: [linux]
-
-  sherpa-onnx-linux-x64@2.0.2:
-    resolution: {integrity: sha512-s4g6cBsDrdkzd+EPPb7c+dF3YPMqBvnj1KdXirA/rFyx7lWZV3NXASHnEAbm5JfKjCC6EIKrYilCkv61C39QmQ==}
-    cpu: [x64]
-    os: [linux]
-
-  sherpa-onnx-node@2.0.2:
-    resolution: {integrity: sha512-eYJ743dBWljzzbh528pyxnsZ/qvWcPPAZ1FBtTQoGMeyaRPLgrO98A8/ZacG/T8qZ/x2JJlLIVg9WrO3c9GyJg==}
-
-  sherpa-onnx-win-arm64@2.0.2:
-    resolution: {integrity: sha512-vHKimJlB2j8i76ezbP/CWg0Yciuej72q3gEQqiGC+ws+3Tx5EEFZVbAGA9gDSS7QYjWycsWJQUFXZ24Ny8teOQ==}
-    cpu: [arm64]
-    os: [win32]
-
-  sherpa-onnx-win-ia32@2.0.2:
-    resolution: {integrity: sha512-T040Fj2UrUVkon5D1FOSRJZ9uxVKjgl4l1vslA4mbXNn1bvFuhARZiVtgd05pdusNGkAJpuHoGUzFEMpludw5A==}
-    cpu: [ia32]
-    os: [win32]
-
-  sherpa-onnx-win-x64@2.0.2:
-    resolution: {integrity: sha512-hrV/NDXmiaCf+9zk+gilUkdE1yHNL5Zgoo3FONYMzqw3DvEepWOPxpsBr1SFU+gmK3n5Walirkb1+OmJUBFf5A==}
-    cpu: [x64]
-    os: [win32]
-
   signal-exit@3.0.7:
     resolution: {integrity: sha512-wnD2ZE+l+SPC/uoS0vXeE9L1+0wuaMqKlfz9AMUo38JsyLSBWSFcHR1Rri62LZc12vLr1gb3jl7iwQhgwpAbGQ==}
 
@@ -4505,37 +4464,6 @@ snapshots:
       shebang-regex: 3.0.0
 
   shebang-regex@3.0.0: {}
-
-  sherpa-onnx-darwin-arm64@2.0.2:
-    optional: true
-
-  sherpa-onnx-darwin-x64@2.0.2:
-    optional: true
-
-  sherpa-onnx-linux-arm64@2.0.2:
-    optional: true
-
-  sherpa-onnx-linux-x64@2.0.2:
-    optional: true
-
-  sherpa-onnx-node@2.0.2:
-    optionalDependencies:
-      sherpa-onnx-darwin-arm64: 2.0.2
-      sherpa-onnx-darwin-x64: 2.0.2
-      sherpa-onnx-linux-arm64: 2.0.2
-      sherpa-onnx-linux-x64: 2.0.2
-      sherpa-onnx-win-arm64: 2.0.2
-      sherpa-onnx-win-ia32: 2.0.2
-      sherpa-onnx-win-x64: 2.0.2
-
-  sherpa-onnx-win-arm64@2.0.2:
-    optional: true
-
-  sherpa-onnx-win-ia32@2.0.2:
-    optional: true
-
-  sherpa-onnx-win-x64@2.0.2:
-    optional: true
 
   signal-exit@3.0.7: {}
 

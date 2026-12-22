@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
-import type { Transcription } from "../ports/transcriber-port";
 import type { TurnEndClassifierPort } from "../ports/turn-end-classifier-port";
+import { speechSegment } from "../testing/fake-voice";
 import type { Turn } from "./turn-tracker";
 import { TurnTracker } from "./turn-tracker";
 
@@ -10,16 +10,9 @@ const TURN_WAIT_MS = 500;
 const UNFINISHED_TURN_WAIT_MS = 3000;
 const SILENCE_MS = 800;
 
-const heard = (text: string): Transcription => ({
-	text,
-	elapsedMs: 120,
-});
-const samples = (...values: number[]): Float32Array => Float32Array.from(values);
-
 function setup() {
 	const logger = createRecordingLogger();
 	const clock = { now: 10_000 };
-	const transcribe = vi.fn<(samples: Float32Array) => Promise<Transcription>>();
 	const hasFinished = vi.fn<TurnEndClassifierPort["hasFinished"]>(async () => true);
 	const speakerName = vi.fn(async (userId: string) => `話者${userId}`);
 	const drafts: Turn[] = [];
@@ -27,7 +20,6 @@ function setup() {
 	const discards: string[] = [];
 	const tracker = new TurnTracker(
 		{
-			transcriber: { transcribe },
 			turnEndClassifier: { hasFinished },
 			lunaSaid: () => "どこに着いた？",
 			speakerName,
@@ -45,7 +37,6 @@ function setup() {
 	);
 	return {
 		tracker,
-		transcribe,
 		hasFinished,
 		speakerName,
 		logger,
@@ -66,18 +57,17 @@ afterEach(() => {
 
 describe("TurnTracker", () => {
 	it("区切りを認識すると下書きを渡し、turnWaitMs の間続きがなければ同じターンを確定する", async () => {
-		const { tracker, transcribe, logger, drafts, commits } = setup();
-		transcribe.mockResolvedValueOnce(heard("こんにちは。"));
+		const { tracker, logger, drafts, commits } = setup();
 
-		await tracker.segment("1", new Float32Array(8000));
+		await tracker.segment("1", speechSegment("こんにちは。"));
 
 		const expected: Turn = {
 			userId: "1",
 			speaker: "話者1",
 			text: "こんにちは。",
 			version: 1,
-			speechEndedAt: 10_000 - SILENCE_MS,
-			sttMs: 120,
+			speechEndedAt: 10_000 - 40 - SILENCE_MS,
+			sttMs: 40,
 		};
 		expect(drafts).toEqual([expected]);
 		expect(tracker.idle).toBe(false);
@@ -89,17 +79,16 @@ describe("TurnTracker", () => {
 		expect(logger.entries).toContainEqual(
 			expect.objectContaining({
 				event: "voice.segment.transcribed",
-				details: { userId: "1", durationSec: 0.5, sttMs: 120, chars: 6 },
+				details: { userId: "1", durationSec: 0.5, sttMs: 40, chars: 6 },
 			}),
 		);
 	});
 
 	it("途中と判定されたら unfinishedTurnWaitMs まで確定を待つ", async () => {
-		const { tracker, transcribe, hasFinished, commits } = setup();
-		transcribe.mockResolvedValueOnce(heard("駅に着いたんだけど。"));
+		const { tracker, hasFinished, commits } = setup();
 		hasFinished.mockResolvedValueOnce(false);
 
-		await tracker.segment("1", samples(0.1));
+		await tracker.segment("1", speechSegment("駅に着いたんだけど。"));
 		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS - 1);
 		expect(commits).toEqual([]);
 		await vi.advanceTimersByTimeAsync(1);
@@ -112,12 +101,11 @@ describe("TurnTracker", () => {
 	});
 
 	it("判定にかかった時間は、途中と判定された時の待ちに含める", async () => {
-		const { tracker, transcribe, hasFinished, clock, commits } = setup();
+		const { tracker, hasFinished, clock, commits } = setup();
 		const verdict = Promise.withResolvers<boolean>();
-		transcribe.mockResolvedValueOnce(heard("駅に着いたら。"));
 		hasFinished.mockReturnValueOnce(verdict.promise);
 
-		await tracker.segment("1", samples(0.1));
+		await tracker.segment("1", speechSegment("駅に着いたら。"));
 		await vi.advanceTimersByTimeAsync(200);
 		clock.now += 200;
 		verdict.resolve(false);
@@ -129,12 +117,11 @@ describe("TurnTracker", () => {
 	});
 
 	it("turnWaitMs のうちに判定が返らなければ確定し、遅れた結果は使わない", async () => {
-		const { tracker, transcribe, hasFinished, logger, commits } = setup();
+		const { tracker, hasFinished, logger, commits } = setup();
 		const verdict = Promise.withResolvers<boolean>();
-		transcribe.mockResolvedValueOnce(heard("駅に着いたら。"));
 		hasFinished.mockReturnValueOnce(verdict.promise);
 
-		await tracker.segment("1", samples(0.1));
+		await tracker.segment("1", speechSegment("駅に着いたら。"));
 		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
 		expect(commits).toHaveLength(1);
 		verdict.resolve(false);
@@ -149,11 +136,10 @@ describe("TurnTracker", () => {
 	});
 
 	it("判定に失敗したらログに残し、turnWaitMs で確定する", async () => {
-		const { tracker, transcribe, hasFinished, logger, commits } = setup();
-		transcribe.mockResolvedValueOnce(heard("駅に着いたら。"));
+		const { tracker, hasFinished, logger, commits } = setup();
 		hasFinished.mockRejectedValueOnce(new Error("decisions down"));
 
-		await tracker.segment("1", samples(0.1));
+		await tracker.segment("1", speechSegment("駅に着いたら。"));
 		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
 
 		expect(commits).toHaveLength(1);
@@ -164,12 +150,11 @@ describe("TurnTracker", () => {
 	});
 
 	it("判定を待つ間に話し始めたら、途中という判定が返っても確定待ちを始めない", async () => {
-		const { tracker, transcribe, hasFinished, commits } = setup();
+		const { tracker, hasFinished, commits } = setup();
 		const verdict = Promise.withResolvers<boolean>();
-		transcribe.mockResolvedValueOnce(heard("あの。"));
 		hasFinished.mockReturnValueOnce(verdict.promise);
 
-		await tracker.segment("1", samples(0.1));
+		await tracker.segment("1", speechSegment("あの。"));
 		tracker.speechStarted("1");
 		verdict.resolve(false);
 		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS * 10);
@@ -178,19 +163,17 @@ describe("TurnTracker", () => {
 		expect(tracker.idle).toBe(false);
 	});
 
-	it("確定前に続きの区切りが来たら音声をつないで認識し直し、版を上げて待ち直す", async () => {
-		const { tracker, transcribe, clock, drafts, commits } = setup();
-		transcribe.mockResolvedValueOnce(heard("駅に")).mockResolvedValueOnce(heard("駅に着いた。"));
+	it("確定前に続きの区切りが来たら文字をつなぎ、版を上げて待ち直す", async () => {
+		const { tracker, clock, drafts, commits } = setup();
 
-		await tracker.segment("1", samples(0.1, 0.2));
+		await tracker.segment("1", speechSegment("駅に"));
 		await vi.advanceTimersByTimeAsync(300);
 		clock.now = 20_000;
-		await tracker.segment("1", samples(0.3));
+		await tracker.segment("1", speechSegment("着いた。"));
 
-		expect(transcribe).toHaveBeenLastCalledWith(samples(0.1, 0.2, 0.3));
 		expect(drafts).toMatchObject([
 			{ text: "駅に", version: 1 },
-			{ text: "駅に着いた。", version: 2, speechEndedAt: 20_000 - SILENCE_MS },
+			{ text: "駅に着いた。", version: 2, speechEndedAt: 20_000 - 40 - SILENCE_MS },
 		]);
 		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS - 1);
 		expect(commits).toEqual([]);
@@ -199,28 +182,27 @@ describe("TurnTracker", () => {
 	});
 
 	it("話し始めたら確定待ちを止め、次の区切りまで確定しない", async () => {
-		const { tracker, transcribe, commits } = setup();
-		transcribe.mockResolvedValueOnce(heard("あの")).mockResolvedValueOnce(heard("あの、明日。"));
+		const { tracker, commits } = setup();
 
-		await tracker.segment("1", samples(0.1));
+		await tracker.segment("1", speechSegment("あの"));
 		tracker.speechStarted("1");
 		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS * 10);
 
 		expect(commits).toEqual([]);
 		expect(tracker.idle).toBe(false);
-		await tracker.segment("1", samples(0.2));
+		await tracker.segment("1", speechSegment("明日。"));
 		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
-		expect(commits).toMatchObject([{ text: "あの、明日。", version: 2 }]);
+		expect(commits).toMatchObject([{ text: "あの明日。", version: 2 }]);
 	});
 
-	it("認識の途中で話し始めたら、認識が返っても確定待ちを始めない", async () => {
-		const { tracker, transcribe, drafts, commits } = setup();
-		const result = Promise.withResolvers<Transcription>();
-		transcribe.mockReturnValueOnce(result.promise);
+	it("話者名を待つ間に話し始めたら、名前が届いても確定待ちを始めない", async () => {
+		const { tracker, speakerName, drafts, commits } = setup();
+		const name = Promise.withResolvers<string>();
+		speakerName.mockReturnValueOnce(name.promise);
 
-		const segment = tracker.segment("1", samples(0.1));
+		const segment = tracker.segment("1", speechSegment("はい。"));
 		tracker.speechStarted("1");
-		result.resolve(heard("はい。"));
+		name.resolve("ハル");
 		await segment;
 		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS * 10);
 
@@ -237,10 +219,9 @@ describe("TurnTracker", () => {
 	});
 
 	it("空の文字起こしだけの話者はターンを確定せず onDiscard を呼ぶ", async () => {
-		const { tracker, transcribe, drafts, commits, discards } = setup();
-		transcribe.mockResolvedValueOnce(heard(""));
+		const { tracker, drafts, commits, discards } = setup();
 
-		await tracker.segment("1", samples(0.1));
+		await tracker.segment("1", speechSegment(""));
 		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS);
 
 		expect(drafts).toEqual([]);
@@ -250,11 +231,10 @@ describe("TurnTracker", () => {
 	});
 
 	it("下書きの後の空の文字起こしはターンに何も足さず、前の内容を確定する", async () => {
-		const { tracker, transcribe, drafts, commits, discards } = setup();
-		transcribe.mockResolvedValueOnce(heard("はい。")).mockResolvedValueOnce(heard(""));
+		const { tracker, drafts, commits, discards } = setup();
 
-		await tracker.segment("1", samples(0.1));
-		await tracker.segment("1", samples(0.2));
+		await tracker.segment("1", speechSegment("はい。"));
+		await tracker.segment("1", speechSegment(""));
 		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
 
 		expect(drafts).toHaveLength(1);
@@ -262,17 +242,14 @@ describe("TurnTracker", () => {
 		expect(discards).toEqual([]);
 	});
 
-	it("古い区切りの認識が後から返っても、新しい区切りの結果を上書きしない", async () => {
-		const { tracker, transcribe, drafts, commits } = setup();
-		const first = Promise.withResolvers<Transcription>();
-		const second = Promise.withResolvers<Transcription>();
-		transcribe.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+	it("話者名を待つ間に次の区切りが届いたら、つないだ発話だけを使う", async () => {
+		const { tracker, speakerName, drafts, commits } = setup();
+		const first = Promise.withResolvers<string>();
+		speakerName.mockReturnValueOnce(first.promise);
 
-		const firstSegment = tracker.segment("1", samples(0.1));
-		const secondSegment = tracker.segment("1", samples(0.2));
-		second.resolve(heard("駅に着いた。"));
-		await secondSegment;
-		first.resolve(heard("駅"));
+		const firstSegment = tracker.segment("1", speechSegment("駅に"));
+		await tracker.segment("1", speechSegment("着いた。"));
+		first.resolve("ハル");
 		await firstSegment;
 		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
 
@@ -280,13 +257,27 @@ describe("TurnTracker", () => {
 		expect(commits).toMatchObject([{ text: "駅に着いた。", version: 2 }]);
 	});
 
-	it("話者ごとに別々に待ち、ほかの話者の区切りでは確定待ちを延ばさない", async () => {
-		const { tracker, transcribe, commits } = setup();
-		transcribe.mockResolvedValueOnce(heard("一。")).mockResolvedValueOnce(heard("二。"));
+	it("話者名を待つ間に空の区切りが届いても、前の区切りを失わない", async () => {
+		const { tracker, speakerName, commits, discards } = setup();
+		const name = Promise.withResolvers<string>();
+		speakerName.mockReturnValueOnce(name.promise);
 
-		await tracker.segment("1", samples(0.1));
+		const segment = tracker.segment("1", speechSegment("はい。"));
+		await tracker.segment("1", speechSegment(""));
+		name.resolve("ハル");
+		await segment;
+		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
+
+		expect(commits).toMatchObject([{ text: "はい。" }]);
+		expect(discards).toEqual([]);
+	});
+
+	it("話者ごとに別々に待ち、ほかの話者の区切りでは確定待ちを延ばさない", async () => {
+		const { tracker, commits } = setup();
+
+		await tracker.segment("1", speechSegment("一。"));
 		await vi.advanceTimersByTimeAsync(300);
-		await tracker.segment("2", samples(0.2));
+		await tracker.segment("2", speechSegment("二。"));
 		await vi.advanceTimersByTimeAsync(200);
 
 		expect(commits).toMatchObject([{ userId: "1", speaker: "話者1", text: "一。" }]);
@@ -294,49 +285,15 @@ describe("TurnTracker", () => {
 		expect(commits).toMatchObject([{ userId: "1" }, { userId: "2", speaker: "話者2" }]);
 	});
 
-	it("最初の区切りの認識に失敗したら失敗を返し、その話者を待たない", async () => {
-		const { tracker, transcribe, drafts, discards } = setup();
-		transcribe.mockRejectedValueOnce(new Error("stt down"));
+	it("dispose で確定待ちを捨て、話者名を待っていた区切りも使わない", async () => {
+		const { tracker, speakerName, drafts, commits } = setup();
+		await tracker.segment("1", speechSegment("一。"));
+		const name = Promise.withResolvers<string>();
+		speakerName.mockReturnValueOnce(name.promise);
+		const pending = tracker.segment("2", speechSegment("二。"));
 
-		await expect(tracker.segment("1", samples(0.1))).rejects.toThrow("stt down");
-
-		expect(drafts).toEqual([]);
-		expect(discards).toEqual(["1"]);
-		expect(tracker.idle).toBe(true);
-	});
-
-	it("続きの区切りの認識に失敗しても、前の内容のターンは確定する", async () => {
-		const { tracker, transcribe, commits } = setup();
-		transcribe.mockResolvedValueOnce(heard("はい。")).mockRejectedValueOnce(new Error("stt down"));
-
-		await tracker.segment("1", samples(0.1));
-		await expect(tracker.segment("1", samples(0.2))).rejects.toThrow("stt down");
-		await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
-
-		expect(commits).toMatchObject([{ text: "はい。", version: 1 }]);
-		expect(tracker.idle).toBe(true);
-	});
-
-	it("話者名の取得に失敗しても、その話者を待ったままにしない", async () => {
-		const { tracker, transcribe, speakerName, discards } = setup();
-		transcribe.mockResolvedValueOnce(heard("はい。"));
-		speakerName.mockRejectedValueOnce(new Error("discord down"));
-
-		await expect(tracker.segment("1", samples(0.1))).rejects.toThrow("discord down");
-
-		expect(discards).toEqual(["1"]);
-		expect(tracker.idle).toBe(true);
-	});
-
-	it("dispose で確定待ちを捨て、認識中だった区切りの結果も使わない", async () => {
-		const { tracker, transcribe, drafts, commits } = setup();
-		const late = Promise.withResolvers<Transcription>();
-		transcribe.mockResolvedValueOnce(heard("一。")).mockReturnValueOnce(late.promise);
-
-		await tracker.segment("1", samples(0.1));
-		const pending = tracker.segment("2", samples(0.2));
 		tracker.dispose();
-		late.resolve(heard("二。"));
+		name.resolve("ユウ");
 		await pending;
 		await vi.advanceTimersByTimeAsync(UNFINISHED_TURN_WAIT_MS);
 

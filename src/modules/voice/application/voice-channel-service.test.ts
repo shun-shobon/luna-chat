@@ -13,8 +13,8 @@ import type { VoiceLink, VoiceLinkHandlers } from "../ports/voice-gateway-port";
 import {
 	createFakeFront,
 	createFakePlayback,
-	createFakeVoices,
 	flush,
+	speechSegment,
 	textSynthesizer,
 } from "../testing/fake-voice";
 import type { FakePlayback } from "../testing/fake-voice";
@@ -55,7 +55,6 @@ function setup(
 	const links: FakeLink[] = [];
 	const accepted: AcceptedConversationEvent[] = [];
 	const logger = createRecordingLogger();
-	const voices = createFakeVoices();
 	const front = createFakeFront();
 	const classifier = {
 		classify: vi.fn<InterruptClassifierPort["classify"]>(async () => "interruption"),
@@ -84,7 +83,7 @@ function setup(
 					get humanCount() {
 						return this.humans;
 					},
-					ongoingSpeech: () => undefined,
+					ongoingSpeech: () => "",
 					setMuted(muted) {
 						this.muted.push(muted);
 					},
@@ -100,7 +99,6 @@ function setup(
 				return "ハル";
 			},
 		},
-		transcriber: voices.transcriber,
 		synthesizer: textSynthesizer,
 		classifier,
 		openResponder,
@@ -127,7 +125,7 @@ function setup(
 	// 声を検知してから区切れ、続きがなくターンが確定するまで。
 	const speak = async (text: string, userId = "42"): Promise<void> => {
 		link().handlers.onSpeechStarted(userId);
-		link().handlers.onSegment(userId, voices.voice(text));
+		link().handlers.onSegment(userId, speechSegment(text));
 		await flush();
 	};
 	const commitTurn = async (): Promise<void> => {
@@ -147,7 +145,6 @@ function setup(
 		link,
 		accepted,
 		logger,
-		voices,
 		front,
 		classifier,
 		openResponder,
@@ -201,14 +198,14 @@ describe("VoiceChannelService", () => {
 		});
 
 		it("確定を待つ間に同じ人が話し始めたら、続きとつなげて1つの発話として渡す", async () => {
-			const { service, link, voices, speak, commitTurn, accepted } = setup();
+			const { service, link, speak, commitTurn, accepted } = setup();
 			await service.join({ target: { channelId: "500" }, mode: "text" }, from(TEXT_SESSION));
 			await speak("ねえルナ");
 
 			link().handlers.onSpeechStarted("42");
 			await vi.advanceTimersByTimeAsync(5_000);
 			expect(accepted).toEqual([]);
-			link().handlers.onSegment("42", voices.voice("明日晴れる？"));
+			link().handlers.onSegment("42", speechSegment("明日晴れる？"));
 			await commitTurn();
 
 			expect(accepted.map((input) => input.event.data)).toEqual([
@@ -217,25 +214,13 @@ describe("VoiceChannelService", () => {
 		});
 
 		it("声を聞き取れなかった区切りは渡さない", async () => {
-			const { service, link, voices, commitTurn, accepted } = setup();
+			const { service, link, commitTurn, accepted } = setup();
 			await service.join({ target: { channelId: "500" }, mode: "text" }, from(TEXT_SESSION));
 
-			link().handlers.onSegment("42", voices.voice(""));
+			link().handlers.onSegment("42", speechSegment(""));
 			await commitTurn();
 
 			expect(accepted).toEqual([]);
-		});
-
-		it("文字起こしに失敗したらログに残し、何も渡さない", async () => {
-			const { service, voices, speak, commitTurn, accepted, events } = setup();
-			voices.transcriber.transcribe.mockRejectedValueOnce(new Error("decoder crashed"));
-			await service.join({ target: { channelId: "500" }, mode: "text" }, from(TEXT_SESSION));
-
-			await speak("ねえルナ");
-			await commitTurn();
-
-			expect(accepted).toEqual([]);
-			expect(events()).toContain("voice.segment.failed");
 		});
 
 		it("表示名を取れない話者はユーザーIDを speaker にする", async () => {
@@ -786,20 +771,14 @@ describe("VoiceChannelService", () => {
 		});
 
 		it("出た後に届いた文字起こしは渡さない", async () => {
-			const { service, voices, speak, accepted } = setup();
-			let transcribed: (() => void) | undefined;
-			voices.transcriber.transcribe.mockImplementationOnce(
-				() =>
-					new Promise((resolve) => {
-						transcribed = () => resolve({ text: "ねえルナ", elapsedMs: 80 });
-					}),
-			);
+			const { service, link, commitTurn, accepted } = setup();
 			await service.join({ target: { channelId: "500" }, mode: "text" }, from(TEXT_SESSION));
-			await speak("ねえルナ");
+			const { handlers } = link();
+			handlers.onSpeechStarted("42");
 
 			await service.leave();
-			transcribed?.();
-			await vi.advanceTimersByTimeAsync(TURN_WAIT_MS);
+			handlers.onSegment("42", speechSegment("ねえルナ"));
+			await commitTurn();
 
 			expect(accepted).toEqual([]);
 		});
