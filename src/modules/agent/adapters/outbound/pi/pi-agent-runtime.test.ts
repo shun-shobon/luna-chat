@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { formatLocalDate } from "../../../../../shared/local-date";
+import { settleMicrotasks } from "../../../../../shared/testing/settle-microtasks";
 import { createRecordingLogger } from "../../../../observability/testing/recording-logger";
 import type { RecordingLogger } from "../../../../observability/testing/recording-logger";
 import type {
@@ -215,12 +216,8 @@ function toolResults(messages: readonly Message[]) {
 }
 
 async function waitForPhase(session: AgentSession, phase: string): Promise<void> {
-	await vi.waitFor(
-		() => {
-			expect(session.status().phase).toBe(phase);
-		},
-		{ interval: 1 },
-	);
+	await settleMicrotasks();
+	expect(session.status().phase).toBe(phase);
 }
 
 const transcriptLineSchema = z.looseObject({ type: z.string() });
@@ -522,9 +519,8 @@ describe("ツール", () => {
 				spec({ tools: [tool("read", async () => ({ text: "", images: [], isError: false }))] }),
 			),
 		).toThrow("Duplicated agent tool name: read");
-		await vi.waitFor(() => {
-			expect(harnessDispose).toHaveBeenCalledTimes(1);
-		});
+		await settleMicrotasks();
+		expect(harnessDispose).toHaveBeenCalledTimes(1);
 	});
 });
 

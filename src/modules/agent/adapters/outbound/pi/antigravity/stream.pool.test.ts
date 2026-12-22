@@ -1,28 +1,31 @@
 import { existsSync } from "node:fs";
 
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect } from "vitest";
 import { z } from "zod";
 
+import { waitFor } from "../../../../../../shared/testing/wait-for";
 import {
 	SESSION_METHODS,
 	TEXT_REPLY,
 	acpMethods,
 	contextOf,
 	firstTurn,
+	it,
 	launch,
 	launches,
 	neon,
 	processAlive,
 	run,
-	setup,
 	upstreamBody,
 	writeAgyFile,
 } from "./stream-testing";
 import { respondSse } from "./testing";
 
-describe("streamAntigravity の常駐する agy", () => {
-	it("同じ条件の次の要求は起動済みの agy で、initialize を繰り返さずに新しいセッションを使う", async () => {
+describe.concurrent("streamAntigravity の常駐する agy", () => {
+	it("同じ条件の次の要求は起動済みの agy で、initialize を繰り返さずに新しいセッションを使う", async ({
+		setup,
+	}) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -49,7 +52,9 @@ describe("streamAntigravity の常駐する agy", () => {
 		]);
 	});
 
-	it("agy が session/close を示したときだけ、要求の終わりにセッションを閉じる", async () => {
+	it("agy が session/close を示したときだけ、要求の終わりにセッションを閉じる", async ({
+		setup,
+	}) => {
 		const env = await setup(
 			(_, response) => {
 				respondSse(response, TEXT_REPLY);
@@ -76,7 +81,9 @@ describe("streamAntigravity の常駐する agy", () => {
 		]);
 	});
 
-	it("上流の生成が終わっても、agy が session/prompt に答えるまで次のセッションを始めない", async () => {
+	it("上流の生成が終わっても、agy が session/prompt に答えるまで次のセッションを始めない", async ({
+		setup,
+	}) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -86,13 +93,10 @@ describe("streamAntigravity の常駐する agy", () => {
 			firstDone = true;
 			return result;
 		});
-		await vi.waitFor(
-			async () => {
-				expect(await env.agy.readRecord("held-prompts.jsonl")).toHaveLength(1);
-				expect(env.upstream.generations()).toHaveLength(1);
-			},
-			{ timeout: 5_000 },
-		);
+		await waitFor(async () => {
+			expect(await env.agy.readRecord("held-prompts.jsonl")).toHaveLength(1);
+			expect(env.upstream.generations()).toHaveLength(1);
+		});
 
 		const second = run(env);
 		// 起きないことの確認なので、上流の SSE を読み終えるのに十分な時間だけ待つ。
@@ -116,7 +120,7 @@ describe("streamAntigravity の常駐する agy", () => {
 		expect(await launches(env.agy)).toHaveLength(1);
 	});
 
-	it("同時の要求は同じ agy で1つずつ通し、それぞれの応答を自分の要求へ返す", async () => {
+	it("同時の要求は同じ agy で1つずつ通し、それぞれの応答を自分の要求へ返す", async ({ setup }) => {
 		const env = await setup((request, response) => {
 			const text = JSON.stringify(upstreamBody(request).request["contents"]);
 			const answer = text.includes("first question") ? "first answer" : "second answer";
@@ -149,7 +153,9 @@ describe("streamAntigravity の常駐する agy", () => {
 		]);
 	});
 
-	it("順番を待っている要求の中断は、その要求だけを終えて使用中の agy を止めない", async () => {
+	it("順番を待っている要求の中断は、その要求だけを終えて使用中の agy を止めない", async ({
+		setup,
+	}) => {
 		const env = await setup((_, response) => {
 			setTimeout(() => {
 				respondSse(response, TEXT_REPLY);
@@ -158,12 +164,9 @@ describe("streamAntigravity の常駐する agy", () => {
 		const controller = new AbortController();
 
 		const active = run(env);
-		await vi.waitFor(
-			() => {
-				expect(env.upstream.generations()).toHaveLength(1);
-			},
-			{ timeout: 5_000 },
-		);
+		await waitFor(() => {
+			expect(env.upstream.generations()).toHaveLength(1);
+		});
 		const waiting = run(env, { signal: controller.signal });
 		setTimeout(() => {
 			controller.abort();
@@ -176,7 +179,7 @@ describe("streamAntigravity の常駐する agy", () => {
 		expect(env.upstream.generations()).toHaveLength(2);
 	});
 
-	it.each([
+	it.for([
 		{
 			name: "要求中の中断",
 			scenario: ["hang"],
@@ -207,7 +210,7 @@ describe("streamAntigravity の常駐する agy", () => {
 		},
 	])(
 		"$name のあとは agy を片付け、次の要求で起動し直す",
-		async ({ scenario, options, stopReason, error }) => {
+		async ({ scenario, options, stopReason, error }, { setup }) => {
 			const env = await setup((_, response) => {
 				respondSse(response, TEXT_REPLY);
 			});
@@ -227,7 +230,7 @@ describe("streamAntigravity の常駐する agy", () => {
 		},
 	);
 
-	it("待機中に agy が終わったら片付け、次の要求で起動し直す", async () => {
+	it("待機中に agy が終わったら片付け、次の要求で起動し直す", async ({ setup }) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -235,19 +238,16 @@ describe("streamAntigravity の常駐する agy", () => {
 		const resident = await launch(env.agy);
 
 		process.kill(resident.pid, "SIGKILL");
-		await vi.waitFor(
-			() => {
-				expect(existsSync(resident.cwd)).toBe(false);
-			},
-			{ timeout: 5_000 },
-		);
+		await waitFor(() => {
+			expect(existsSync(resident.cwd)).toBe(false);
+		});
 		const { message } = await run(env);
 
 		expect(message.stopReason).toBe("stop");
 		expect(await launches(env.agy)).toHaveLength(2);
 	});
 
-	it("遅れて届いた前のセッションの生成は今の要求へ流さずに失敗にする", async () => {
+	it("遅れて届いた前のセッションの生成は今の要求へ流さずに失敗にする", async ({ setup }) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -262,7 +262,9 @@ describe("streamAntigravity の常駐する agy", () => {
 		expect(processAlive((await launch(env.agy)).pid)).toBe(false);
 	});
 
-	it("生成の始まった後に届いた別のセッションの生成は、重複と数えずに失敗にする", async () => {
+	it("生成の始まった後に届いた別のセッションの生成は、重複と数えずに失敗にする", async ({
+		setup,
+	}) => {
 		const env = await setup(
 			(_, response) => {
 				setTimeout(() => {
@@ -278,7 +280,7 @@ describe("streamAntigravity の常駐する agy", () => {
 		expect(message.errorMessage).toContain("belongs to another session");
 	});
 
-	it("使い回す agy でも経路の設定の変更を見逃さず、そのプロセスを捨てる", async () => {
+	it("使い回す agy でも経路の設定の変更を見逃さず、そのプロセスを捨てる", async ({ setup }) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -299,7 +301,7 @@ describe("streamAntigravity の常駐する agy", () => {
 		expect(await launches(env.agy)).toHaveLength(1);
 	});
 
-	it("モデルや環境変数の違う要求は別の agy を使う", async () => {
+	it("モデルや環境変数の違う要求は別の agy を使う", async ({ setup }) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -318,7 +320,7 @@ describe("streamAntigravity の常駐する agy", () => {
 		]);
 	});
 
-	it("待機が期限を過ぎたら agy を止めて作業ディレクトリを消す", async () => {
+	it("待機が期限を過ぎたら agy を止めて作業ディレクトリを消す", async ({ setup }) => {
 		const env = await setup(
 			(_, response) => {
 				respondSse(response, TEXT_REPLY);
@@ -330,12 +332,9 @@ describe("streamAntigravity の常駐する agy", () => {
 		await run(env);
 		const resident = await launch(env.agy);
 
-		await vi.waitFor(
-			() => {
-				expect(processAlive(resident.pid)).toBe(false);
-				expect(existsSync(resident.cwd)).toBe(false);
-			},
-			{ timeout: 5_000 },
-		);
+		await waitFor(() => {
+			expect(processAlive(resident.pid)).toBe(false);
+			expect(existsSync(resident.cwd)).toBe(false);
+		});
 	});
 });

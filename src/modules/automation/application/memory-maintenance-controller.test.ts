@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 
+import { settleMicrotasks } from "../../../shared/testing/settle-microtasks";
 import type { EventExecutionPort } from "../../event/ports/event-execution-port";
 import type { AutomationClockPort, AutomationTimerHandle } from "../ports/automation-clock-port";
 import type {
@@ -71,7 +72,8 @@ describe("MemoryMaintenanceController", () => {
 
 		controller.start();
 		const firstTick = scheduleTimer.fire();
-		await vi.waitFor(() => expect(executor.execute).toHaveBeenCalledTimes(1));
+		await settleMicrotasks();
+		expect(executor.execute).toHaveBeenCalledTimes(1);
 		await scheduleTimer.fire();
 
 		expect(executor.execute).toHaveBeenCalledTimes(2);
@@ -107,7 +109,8 @@ describe("MemoryMaintenanceController", () => {
 		});
 		controller.start();
 		const tick = scheduleTimer.fire();
-		await vi.waitFor(() => expect(executor.execute).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(executor.execute).toHaveBeenCalledOnce();
 		controller.stopIntake();
 		const draining = controller.drain();
 		await scheduleTimer.fire();
@@ -164,7 +167,8 @@ describe("MemoryMaintenanceController", () => {
 		});
 		controller.start();
 		const tick = scheduleTimer.fire();
-		await vi.waitFor(() => expect(executor.execute).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(executor.execute).toHaveBeenCalledOnce();
 
 		controller.reconfigure({ cron: "0 4 * * *", enabled: false });
 		const draining = controller.drain();

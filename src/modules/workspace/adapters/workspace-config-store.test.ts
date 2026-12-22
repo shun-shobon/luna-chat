@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { waitFor } from "../../../shared/testing/wait-for";
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import type { WorkspaceConfig } from "../domain/workspace-config";
 import { parseWorkspaceConfig } from "./config-toml";
@@ -32,7 +33,7 @@ describe("WorkspaceConfigStore", () => {
 		await vi.advanceTimersByTimeAsync(249);
 		expect(harness.hooks.validate).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(1);
-		await vi.waitFor(() => expect(harness.hooks.onChange).toHaveBeenCalledOnce());
+		await waitFor(() => expect(harness.hooks.onChange).toHaveBeenCalledOnce());
 
 		expect(harness.hooks.validate).toHaveBeenCalledOnce();
 		expect(harness.hooks.onChange).toHaveBeenCalledWith(harness.initial, harness.store.current);

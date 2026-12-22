@@ -86,15 +86,19 @@ for await (const line of input) {
     appendFileSync(process.env.FRAME_LOG, \`\${process.pid} \${kind}\\n\`);
   }
   if (frame.shouldQuery === false) {
-    // FIRST_REPLAY=<reject|hang>:<印のファイル> で、全プロセスを通じて最初の再生だけを失敗させる。
+    // FIRST_REPLAY=<reject|hang|hold>:<印のファイル> で、全プロセスを通じて最初の再生だけを失敗させるか、releaseReplay まで待たせる。
     const [mode, marker] = (process.env.FIRST_REPLAY ?? "").split(":");
     if (marker && !existsSync(marker)) {
       writeFileSync(marker, "");
       if (mode === "hang") continue;
+      if (mode === "hold") {
+        while (!existsSync(\`\${marker}.release\`)) await new Promise(resolve => setTimeout(resolve, 5));
+        console.log(JSON.stringify({type: "result", num_turns: 0, ...echoUuid(frame)}));
+        continue;
+      }
       console.log(JSON.stringify({type: "result", num_turns: 1, is_error: true, ...echoUuid(frame)}));
       continue;
     }
-    if (process.env.SLOW_REPLAY) await new Promise(resolve => setTimeout(resolve, Number(process.env.SLOW_REPLAY)));
     console.log(JSON.stringify({type: "result", num_turns: 0, ...echoUuid(frame)}));
     continue;
   }

@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { settleMicrotasks } from "../../../../../../shared/testing/settle-microtasks";
 import { AgyProcessPool } from "./agy-pool";
 
 describe("AgyProcessPool", () => {
@@ -14,17 +15,15 @@ describe("AgyProcessPool", () => {
 			await task.promise;
 			return "done";
 		});
-		await vi.waitFor(() => {
-			expect(kept).toBe(true);
-		});
+		await settleMicrotasks();
+		expect(kept).toBe(true);
 		let closed = false;
 
 		const closing = pool.close().then(() => {
 			closed = true;
 		});
-		await vi.waitFor(() => {
-			expect(process.close).toHaveBeenCalled();
-		});
+		await settleMicrotasks();
+		expect(process.close).toHaveBeenCalled();
 		await settleMicrotasks();
 
 		expect(closed).toBe(false);
@@ -42,9 +41,8 @@ describe("AgyProcessPool", () => {
 			started = true;
 			await task.promise;
 		});
-		await vi.waitFor(() => {
-			expect(started).toBe(true);
-		});
+		await settleMicrotasks();
+		expect(started).toBe(true);
 		const queuedTask = vi.fn(async () => {});
 		const queued = pool.use("k", undefined, queuedTask);
 
@@ -71,9 +69,8 @@ describe("AgyProcessPool", () => {
 			held.keep(process);
 			return "unreachable";
 		});
-		await vi.waitFor(() => {
-			expect(launching).toBe(true);
-		});
+		await settleMicrotasks();
+		expect(launching).toBe(true);
 		let closed = false;
 
 		const closing = pool.close().then(() => {
@@ -136,15 +133,18 @@ describe("AgyProcessPool", () => {
 	});
 
 	it("待機が期限を過ぎたプロセスを止め、次の要求には渡さない", async () => {
-		const pool = new AgyProcessPool<FakeProcess>({ idleTimeoutMs: 20 });
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const pool = new AgyProcessPool<FakeProcess>({ idleTimeoutMs: 60_000 });
 		const process = fakeProcess();
 		await pool.use("k", undefined, async (held) => {
 			held.keep(process);
 		});
 
-		await vi.waitFor(() => {
-			expect(process.close).toHaveBeenCalledTimes(1);
-		});
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(process.close).toHaveBeenCalledTimes(1);
 		await expect(pool.use("k", undefined, async (held) => await held.current())).resolves.toBe(
 			undefined,
 		);
@@ -164,10 +164,4 @@ function fakeProcess(closeError?: Error): FakeProcess {
 			if (closeError !== undefined) throw closeError;
 		}),
 	};
-}
-
-async function settleMicrotasks(): Promise<void> {
-	await new Promise((resolve) => {
-		setImmediate(resolve);
-	});
 }

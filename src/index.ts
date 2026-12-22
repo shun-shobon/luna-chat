@@ -6,6 +6,7 @@ import { defineCommand, runMain } from "citty";
 import { startLunaApplication } from "./runtime/composition-root";
 import { runLogin } from "./runtime/login";
 import { parseReplayVariants, runReplayCommand } from "./runtime/replay";
+import { runtimeAdapters } from "./runtime/runtime-adapters";
 
 type LunaApplication = Awaited<ReturnType<typeof startLunaApplication>>;
 
@@ -37,6 +38,7 @@ const start = defineCommand({
 		// runMain は失敗時に process.exit するため、標準出力のログを流し切れるよう自分で終了コードを付ける。
 		try {
 			application = await startLunaApplication({
+				adapters: runtimeAdapters,
 				startupSignal: startupAbortController.signal,
 				// src/index.ts と dist/index.mjs のどちらから起動しても同じ階層にある。
 				templatesDir: resolve(import.meta.dirname, "../templates"),

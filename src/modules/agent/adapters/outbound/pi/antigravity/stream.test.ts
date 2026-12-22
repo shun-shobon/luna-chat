@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import type * as http from "node:http";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect } from "vitest";
 import { z } from "zod";
 
+import { waitFor } from "../../../../../../shared/testing/wait-for";
 import {
 	PNG,
 	TEXT_REPLY,
@@ -12,19 +13,21 @@ import {
 	cliResponses,
 	contextOf,
 	firstTurn,
+	it,
 	launch,
 	neon,
 	processAlive,
 	run,
-	setup,
 	upstreamBody,
 	writeAgyFile,
 } from "./stream-testing";
 import { respondSse } from "./testing";
 import type { UpstreamRequest } from "./testing";
 
-describe("streamAntigravity", () => {
-	it("本文・思考・使用量・停止理由を pi のイベントにし、agy には固定の応答だけを返す", async () => {
+describe.concurrent("streamAntigravity", () => {
+	it("本文・思考・使用量・停止理由を pi のイベントにし、agy には固定の応答だけを返す", async ({
+		setup,
+	}) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -69,7 +72,9 @@ describe("streamAntigravity", () => {
 		}
 	});
 
-	it("上流へは agy の認証と包みだけを残し、履歴・システムプロンプト・ツール・生成設定を Luna のものにする", async () => {
+	it("上流へは agy の認証と包みだけを残し、履歴・システムプロンプト・ツール・生成設定を Luna のものにする", async ({
+		setup,
+	}) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -111,7 +116,7 @@ describe("streamAntigravity", () => {
 		});
 	});
 
-	it("xhigh は CLI のスラッグと数値の thinkingLevel 100 で送る", async () => {
+	it("xhigh は CLI のスラッグと数値の thinkingLevel 100 で送る", async ({ setup }) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -137,7 +142,9 @@ describe("streamAntigravity", () => {
 		]);
 	});
 
-	it("ツール呼び出しを署名付きで pi へ返し、agy には関数呼び出しを一切渡さない", async () => {
+	it("ツール呼び出しを署名付きで pi へ返し、agy には関数呼び出しを一切渡さない", async ({
+		setup,
+	}) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TOOL_CALL_REPLY);
 		});
@@ -161,7 +168,7 @@ describe("streamAntigravity", () => {
 		}
 	});
 
-	it("ツールの結果（画像を含む）と署名を次の要求の Gemini の履歴に戻す", async () => {
+	it("ツールの結果（画像を含む）と署名を次の要求の Gemini の履歴に戻す", async ({ setup }) => {
 		const first = await setup((_, response) => {
 			respondSse(response, TOOL_CALL_REPLY);
 		});
@@ -231,7 +238,7 @@ describe("streamAntigravity", () => {
 		]);
 	});
 
-	it("別のモデルの応答の署名は次の要求に載せない", async () => {
+	it("別のモデルの応答の署名は次の要求に載せない", async ({ setup }) => {
 		const first = await setup((_, response) => {
 			respondSse(response, TOOL_CALL_REPLY);
 		});
@@ -263,7 +270,7 @@ describe("streamAntigravity", () => {
 		expect(contents[1]?.parts[0]).not.toHaveProperty("thoughtSignature");
 	});
 
-	it("agy の作業ディレクトリは空の一時ディレクトリで、常駐を止めたら消す", async () => {
+	it("agy の作業ディレクトリは空の一時ディレクトリで、常駐を止めたら消す", async ({ setup }) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -288,7 +295,7 @@ describe("streamAntigravity", () => {
 		expect(launched.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
 	});
 
-	it.each([
+	it.for([
 		{ name: "AGY_LLM_GATEWAY_URL", value: "http://127.0.0.1:9" },
 		{ name: "AGY_LLM_GATEWAY_API_KEY", value: "gateway-key" },
 		{ name: "AGY_LLM_GATEWAY_MODELS", value: "gemini-4-hydrogen" },
@@ -298,7 +305,7 @@ describe("streamAntigravity", () => {
 		{ name: "GOOGLE_GEMINI_BASE_URL", value: "http://127.0.0.1:9" },
 	])(
 		"生成の経路を変える環境変数 $name があれば agy を起動せずに失敗にする",
-		async ({ name, value }) => {
+		async ({ name, value }, { setup }) => {
 			const env = await setup((_, response) => {
 				respondSse(response, TEXT_REPLY);
 			});
@@ -314,7 +321,7 @@ describe("streamAntigravity", () => {
 		},
 	);
 
-	it("空の値の経路の環境変数は設定されていないものとして扱う", async () => {
+	it("空の値の経路の環境変数は設定されていないものとして扱う", async ({ setup }) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -326,7 +333,7 @@ describe("streamAntigravity", () => {
 		expect(message.stopReason).toBe("stop");
 	});
 
-	it.each([
+	it.for([
 		{
 			name: "settings.json の modelProvider",
 			file: ["antigravity-cli", "settings.json"],
@@ -353,7 +360,7 @@ describe("streamAntigravity", () => {
 		},
 	])(
 		"専用のデータディレクトリの$nameは agy を起動せずに失敗にする",
-		async ({ file, content, conflict }) => {
+		async ({ file, content, conflict }, { setup }) => {
 			const env = await setup((_, response) => {
 				respondSse(response, TEXT_REPLY);
 			});
@@ -368,7 +375,9 @@ describe("streamAntigravity", () => {
 		},
 	);
 
-	it("経路に関係しない設定と、agy 自身のログインを選んだ認証方法は受け付ける", async () => {
+	it("経路に関係しない設定と、agy 自身のログインを選んだ認証方法は受け付ける", async ({
+		setup,
+	}) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -388,7 +397,7 @@ describe("streamAntigravity", () => {
 		expect(message.stopReason).toBe("stop");
 	});
 
-	it("agy が生成を二度頼んでも上流へは一度だけ送る", async () => {
+	it("agy が生成を二度頼んでも上流へは一度だけ送る", async ({ setup }) => {
 		const env = await setup(
 			(_, response) => {
 				setTimeout(() => {
@@ -410,7 +419,7 @@ describe("streamAntigravity", () => {
 		]);
 	});
 
-	it.each([
+	it.for([
 		{
 			name: "上流が 429 を返したら HTTP の状態とともに失敗にし、agy には固定の応答だけを返す",
 			generate: (_: UpstreamRequest, response: http.ServerResponse) => {
@@ -520,7 +529,7 @@ describe("streamAntigravity", () => {
 			},
 			error: "Antigravity stopped with: SAFETY",
 		},
-	])("$name", async ({ generate, error }) => {
+	])("$name", async ({ generate, error }, { setup }) => {
 		const env = await setup(generate);
 
 		const { message, events } = await run(env);
@@ -534,7 +543,7 @@ describe("streamAntigravity", () => {
 		}
 	});
 
-	it.each([
+	it.for([
 		{
 			scenario: "logged-out",
 			error: "Antigravity CLI is not logged in for luna. Run `agy acp --login --gemini-dir",
@@ -553,22 +562,25 @@ describe("streamAntigravity", () => {
 		},
 		{ scenario: "wrong-session", error: "belongs to another session" },
 		{ scenario: "ignore-model", error: "did not select model gemini-4-hydrogen" },
-	])("agy の異常（$scenario）は上流へ生成を送らずに失敗にする", async ({ scenario, error }) => {
-		const env = await setup(
-			(_, response) => {
-				respondSse(response, TEXT_REPLY);
-			},
-			[scenario],
-		);
+	])(
+		"agy の異常（$scenario）は上流へ生成を送らずに失敗にする",
+		async ({ scenario, error }, { setup }) => {
+			const env = await setup(
+				(_, response) => {
+					respondSse(response, TEXT_REPLY);
+				},
+				[scenario],
+			);
 
-		const { message } = await run(env);
+			const { message } = await run(env);
 
-		expect(message.stopReason).toBe("error");
-		expect(message.errorMessage).toContain(error);
-		expect(env.upstream.generations()).toHaveLength(0);
-	});
+			expect(message.stopReason).toBe("error");
+			expect(message.errorMessage).toContain(error);
+			expect(env.upstream.generations()).toHaveLength(0);
+		},
+	);
 
-	it("agy が PATH に無ければ導入を促して失敗にする", async () => {
+	it("agy が PATH に無ければ導入を促して失敗にする", async ({ setup }) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -581,7 +593,9 @@ describe("streamAntigravity", () => {
 		);
 	});
 
-	it("agy が PATH に無くても、経路を変える設定があれば設定の拒否を先に報告する", async () => {
+	it("agy が PATH に無くても、経路を変える設定があれば設定の拒否を先に報告する", async ({
+		setup,
+	}) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});
@@ -599,7 +613,7 @@ describe("streamAntigravity", () => {
 		);
 	});
 
-	it("中断したら agy を止めて aborted で終える", async () => {
+	it("中断したら agy を止めて aborted で終える", async ({ setup }) => {
 		const env = await setup(
 			(_, response) => {
 				respondSse(response, TEXT_REPLY);
@@ -608,9 +622,7 @@ describe("streamAntigravity", () => {
 		);
 		const controller = new AbortController();
 		const running = run(env, { signal: controller.signal });
-		await vi.waitFor(async () => expect(await acpMethods(env.agy)).toContain("session/prompt"), {
-			timeout: 5_000,
-		});
+		await waitFor(async () => expect(await acpMethods(env.agy)).toContain("session/prompt"));
 		controller.abort();
 
 		const { message } = await running;
@@ -621,7 +633,7 @@ describe("streamAntigravity", () => {
 		expect(existsSync(launched.cwd)).toBe(false);
 	});
 
-	it("進みが無いまま時間が過ぎたら失敗にする", async () => {
+	it("進みが無いまま時間が過ぎたら失敗にする", async ({ setup }) => {
 		const env = await setup(
 			(_, response) => {
 				respondSse(response, TEXT_REPLY);
@@ -629,16 +641,16 @@ describe("streamAntigravity", () => {
 			["hang"],
 		);
 
-		const { message } = await run(env, { timeoutMs: 500 });
+		const { message } = await run(env, { timeoutMs: 1_000 });
 
 		expect(message.stopReason).toBe("error");
 		expect(message.errorMessage).toBe(
-			"Antigravity request timed out after 500 ms without progress",
+			"Antigravity request timed out after 1000 ms without progress",
 		);
 		expect(processAlive((await launch(env.agy)).pid)).toBe(false);
 	});
 
-	it("推論強度の無い要求は agy を起動せずに失敗にする", async () => {
+	it("推論強度の無い要求は agy を起動せずに失敗にする", async ({ setup }) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);
 		});

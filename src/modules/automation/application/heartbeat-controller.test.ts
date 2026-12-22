@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 
+import { settleMicrotasks } from "../../../shared/testing/settle-microtasks";
 import type { EventExecutionPort } from "../../event/ports/event-execution-port";
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import type { AutomationClockPort, AutomationTimerHandle } from "../ports/automation-clock-port";
@@ -28,22 +29,20 @@ describe("HeartbeatController", () => {
 		controller.start();
 		expect(clock.delays).toEqual([15]);
 		const tick = clock.fireNext();
-		await vi.waitFor(() => {
-			expect(executor.execute).toHaveBeenCalledWith({
-				id: "heartbeat-event-1",
-				type: "system.heartbeat.fired.v1",
-				source: "system/heartbeat",
-				occurredAt: "2026-01-01T00:00:00.000Z",
-				data: { checklist: "checklist", agenda: "agenda" },
-			});
+		await settleMicrotasks();
+		expect(executor.execute).toHaveBeenCalledWith({
+			id: "heartbeat-event-1",
+			type: "system.heartbeat.fired.v1",
+			source: "system/heartbeat",
+			occurredAt: "2026-01-01T00:00:00.000Z",
+			data: { checklist: "checklist", agenda: "agenda" },
 		});
 		expect(clock.delays).toEqual([]);
 
 		completion.resolve();
 		await tick;
-		await vi.waitFor(() => {
-			expect(clock.delays).toEqual([15]);
-		});
+		await settleMicrotasks();
+		expect(clock.delays).toEqual([15]);
 	});
 
 	it("予約中は次回発火時刻を返し、実行中と停止後は返さない", async () => {
@@ -70,7 +69,8 @@ describe("HeartbeatController", () => {
 		expect(controller.snapshot().nextFireAt).toBeNull();
 		completion.resolve();
 		await tick;
-		await vi.waitFor(() => expect(controller.snapshot().nextFireAt).not.toBeNull());
+		await settleMicrotasks();
+		expect(controller.snapshot().nextFireAt).not.toBeNull();
 		controller.stopIntake();
 		expect(controller.snapshot().nextFireAt).toBeNull();
 	});
@@ -96,9 +96,8 @@ describe("HeartbeatController", () => {
 
 		controller.start();
 		await clock.fireNext();
-		await vi.waitFor(() => {
-			expect(clock.delays).toEqual([10]);
-		});
+		await settleMicrotasks();
+		expect(clock.delays).toEqual([10]);
 		expect(executor.execute).not.toHaveBeenCalled();
 		expect(logger.entries).toContainEqual({
 			level: "error",

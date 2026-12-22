@@ -1,6 +1,7 @@
 import { ChannelType } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 
+import { settleMicrotasks } from "../../../shared/testing/settle-microtasks";
 import type { AgentModel, AgentRuntimePort } from "../../agent/ports/outbound/agent-session-port";
 import type { ConversationCoordinator } from "../../conversation/application/conversation-coordinator";
 import { DiscordCommandAdapter } from "./discord-command-adapter";
@@ -133,7 +134,8 @@ describe("DiscordCommandAdapter", () => {
 			effort: "xhigh",
 		});
 		harness.client.emit(interaction);
-		await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(interaction.editReply).toHaveBeenCalledOnce();
 		expect(harness.conversation.configure).toHaveBeenCalledWith(
 			{
 				key: "discord:guild_channel:200:300",
@@ -156,7 +158,8 @@ describe("DiscordCommandAdapter", () => {
 		] as const) {
 			const invalid = commandInteraction("model", { model, effort });
 			harness.client.emit(invalid);
-			await vi.waitFor(() => expect(invalid.editReply).toHaveBeenCalledOnce());
+			await settleMicrotasks();
+			expect(invalid.editReply).toHaveBeenCalledOnce();
 			expect(invalid.editReply).toHaveBeenCalledWith(
 				"モデルと推論強度の組み合わせが利用できません。",
 			);
@@ -169,7 +172,8 @@ describe("DiscordCommandAdapter", () => {
 			channelId: "999",
 		});
 		harness.client.emit(outside);
-		await vi.waitFor(() => expect(outside.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(outside.editReply).toHaveBeenCalledOnce();
 		expect(harness.agent.listModels).toHaveBeenCalledTimes(3);
 		expect(harness.conversation.configure).not.toHaveBeenCalled();
 	});
@@ -191,7 +195,8 @@ describe("DiscordCommandAdapter", () => {
 			responded: false,
 		};
 		harness.client.emit(modelInteraction);
-		await vi.waitFor(() => expect(modelInteraction.respond).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(modelInteraction.respond).toHaveBeenCalledOnce();
 		expect(modelInteraction.respond).toHaveBeenCalledWith([
 			{ name: "GPT-6 Sol", value: "openai-codex/gpt-6-sol" },
 			{ name: "GPT-6 Astra", value: "openai-codex/gpt-6-astra" },
@@ -208,7 +213,8 @@ describe("DiscordCommandAdapter", () => {
 			respond: vi.fn(async () => undefined),
 		};
 		harness.client.emit(effortInteraction);
-		await vi.waitFor(() => expect(effortInteraction.respond).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(effortInteraction.respond).toHaveBeenCalledOnce();
 		expect(effortInteraction.respond).toHaveBeenCalledWith([{ name: "xhigh", value: "xhigh" }]);
 	});
 
@@ -217,7 +223,8 @@ describe("DiscordCommandAdapter", () => {
 		await harness.adapter.start();
 		const interaction = commandInteraction("end");
 		harness.client.emit(interaction);
-		await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(interaction.editReply).toHaveBeenCalledOnce();
 		expect(harness.conversation.endSession).toHaveBeenCalledWith("discord:guild_channel:200:300");
 		expect(harness.agent.listModels).not.toHaveBeenCalled();
 	});
@@ -233,7 +240,8 @@ describe("DiscordCommandAdapter", () => {
 			effort: "medium",
 		});
 		harness.client.emit(interaction);
-		await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(interaction.editReply).toHaveBeenCalledOnce();
 		expect(interaction.editReply).toHaveBeenCalledWith("コマンドの処理に失敗しました。");
 		expect(harness.onError).toHaveBeenCalledOnce();
 		expect(harness.conversation.configure).not.toHaveBeenCalled();
@@ -244,7 +252,8 @@ describe("DiscordCommandAdapter", () => {
 		await harness.adapter.start();
 		const add = commandInteraction("add", { channelId: "999" });
 		harness.client.emit(add);
-		await vi.waitFor(() => expect(add.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(add.editReply).toHaveBeenCalledOnce();
 		expect(harness.allowedChannels.change).toHaveBeenCalledWith("add", "999");
 		expect(harness.allowedChannels.ids.has("999")).toBe(true);
 
@@ -254,7 +263,8 @@ describe("DiscordCommandAdapter", () => {
 			effort: "medium",
 		});
 		harness.client.emit(model);
-		await vi.waitFor(() => expect(model.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(model.editReply).toHaveBeenCalledOnce();
 		expect(harness.conversation.configure).toHaveBeenCalledOnce();
 	});
 
@@ -263,12 +273,14 @@ describe("DiscordCommandAdapter", () => {
 		await harness.adapter.start();
 		const remove = commandInteraction("remove");
 		harness.client.emit(remove);
-		await vi.waitFor(() => expect(remove.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(remove.editReply).toHaveBeenCalledOnce();
 		expect(harness.allowedChannels.ids.has("300")).toBe(false);
 
 		const end = commandInteraction("end");
 		harness.client.emit(end);
-		await vi.waitFor(() => expect(end.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(end.editReply).toHaveBeenCalledOnce();
 		expect(end.editReply).toHaveBeenCalledWith("この場所では Luna の会話コマンドを使えません。");
 	});
 
@@ -277,13 +289,15 @@ describe("DiscordCommandAdapter", () => {
 		await harness.adapter.start();
 		const dm = commandInteraction("add", { guildId: null });
 		harness.client.emit(dm);
-		await vi.waitFor(() => expect(dm.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(dm.editReply).toHaveBeenCalledOnce();
 		expect(harness.allowedChannels.change).not.toHaveBeenCalled();
 
 		harness.allowedChannels.change.mockRejectedValueOnce(new Error("write failed"));
 		const add = commandInteraction("add", { channelId: "999" });
 		harness.client.emit(add);
-		await vi.waitFor(() => expect(add.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(add.editReply).toHaveBeenCalledOnce();
 		expect(add.editReply).toHaveBeenCalledWith("コマンドの処理に失敗しました。");
 		expect(harness.onError).toHaveBeenCalledOnce();
 	});
@@ -297,7 +311,8 @@ describe("DiscordCommandAdapter", () => {
 			parentId: "300",
 		});
 		harness.client.emit(remove);
-		await vi.waitFor(() => expect(remove.editReply).toHaveBeenCalledOnce());
+		await settleMicrotasks();
+		expect(remove.editReply).toHaveBeenCalledOnce();
 		expect(harness.allowedChannels.change).toHaveBeenCalledWith("remove", "999");
 		expect(remove.editReply).toHaveBeenCalledWith(expect.stringContaining("常設受付は続きます"));
 	});

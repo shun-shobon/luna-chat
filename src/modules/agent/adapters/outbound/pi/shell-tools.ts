@@ -34,7 +34,6 @@ const APPROX_BYTES_PER_TOKEN = 4;
 const DEFAULT_MAX_SESSIONS = 64;
 const PROTECTED_RECENT_SESSIONS = 8;
 const POST_EXIT_CLOSE_WAIT_MS = 50;
-const TERMINATE_GRACE_MS = 2_000;
 const GROUP_EXIT_POLL_MS = 20;
 const INTERRUPT = "\u0003";
 const DEFAULT_BACKGROUND_TIMEOUT_SECONDS = 1_800;
@@ -60,6 +59,8 @@ export type ShellToolsOptions = Readonly<{
 	scratchDir: string;
 	background: HarnessBackgroundListener;
 	maxSessions?: number;
+	// SIGTERM で終わらないプロセスグループへ SIGKILL を送るまでの時間。
+	terminateGraceMs: number;
 }>;
 
 export type ShellTools = Readonly<{
@@ -208,7 +209,7 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 	let disposed = false;
 
 	const trackTermination = (target: ProcessGroup): Promise<void> => {
-		const termination = terminateProcessGroup(target);
+		const termination = terminateProcessGroup(target, options.terminateGraceMs);
 		terminations.add(termination);
 		void termination.finally(() => terminations.delete(termination));
 		return termination;
@@ -681,12 +682,12 @@ function waitUntil(
 
 type ProcessGroup = { readonly pid: number; termination: Promise<void> | null };
 
-function terminateProcessGroup(target: ProcessGroup): Promise<void> {
+function terminateProcessGroup(target: ProcessGroup, graceMs: number): Promise<void> {
 	target.termination ??= (async () => {
 		if (!signalProcessGroup(target.pid, "SIGTERM")) {
 			return;
 		}
-		const deadline = performance.now() + TERMINATE_GRACE_MS;
+		const deadline = performance.now() + graceMs;
 		while (performance.now() < deadline) {
 			if (!isProcessGroupAlive(target.pid)) {
 				return;
