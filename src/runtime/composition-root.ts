@@ -776,6 +776,7 @@ async function createVoice(
 			speed: setting.tts.speed,
 			timeoutMs: VOICE_TTS_TIMEOUT_MS,
 		}),
+		speechTags: setting.tts.tags,
 		classifier,
 		openResponder: async () => {
 			const instructions = await readWorkspaceBaseInstructions(input.workspaceDir);

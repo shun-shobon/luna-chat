@@ -285,7 +285,11 @@ describe("SpeechOutput", () => {
 		reply.add("一。");
 		reply.add("二。");
 		await settleMicrotasks();
-		expect(reply.timings).toEqual({ firstSynthesizedAt: undefined, firstPlayedAt: undefined });
+		expect(reply.timings).toEqual({
+			firstSynthesizedAt: undefined,
+			firstPlayedAt: undefined,
+			firstReplyPlayedAt: undefined,
+		});
 
 		clock.now = 100;
 		gate.resolve();
@@ -296,7 +300,87 @@ describe("SpeechOutput", () => {
 		clock.now = 900;
 		await endPlaying();
 
-		expect(reply.timings).toEqual({ firstSynthesizedAt: 100, firstPlayedAt: 250 });
+		expect(reply.timings).toEqual({
+			firstSynthesizedAt: 100,
+			firstPlayedAt: 250,
+			firstReplyPlayedAt: 250,
+		});
+	});
+
+	it("合成前なら openWith のひとことを先に再生し、返事の言葉が出始めた時刻と分けて残す", async () => {
+		const { output, hold, played, endPlaying, clock } = setup();
+		const gate = hold("[cheerful]一。");
+		const reply = output.begin();
+		reply.add("[cheerful]一。");
+		clock.now = 50;
+		reply.openWith("うん。", { pcm: Buffer.from("うん。") });
+		reply.release();
+		await settleMicrotasks();
+		expect(played()).toEqual(["うん。"]);
+		expect(reply.playingOpener).toBe(true);
+
+		clock.now = 200;
+		gate.resolve();
+		reply.finish();
+		await settleMicrotasks();
+		await endPlaying();
+		await endPlaying();
+
+		expect(played()).toEqual(["うん。", "[cheerful]一。"]);
+		expect(reply.timings).toEqual({
+			firstSynthesizedAt: 200,
+			firstPlayedAt: 50,
+			firstReplyPlayedAt: 200,
+		});
+		await expect(reply.done).resolves.toEqual({
+			played: ["うん。", "一。"],
+			cut: null,
+			dropped: [],
+		});
+	});
+
+	it("最初の文が合成済みなら openWith は何もしない", async () => {
+		const { output, played } = setup();
+		const reply = output.begin();
+		reply.add("一。");
+		await settleMicrotasks();
+
+		reply.openWith("うん。", { pcm: Buffer.from("うん。") });
+		reply.release();
+		await settleMicrotasks();
+
+		expect(played()).toEqual(["一。"]);
+	});
+
+	it("pause の間は再生中の文だけを終え、resume で次の文に進む", async () => {
+		const { output, played, endPlaying } = setup();
+		const reply = output.begin();
+		reply.add("一。");
+		reply.add("二。");
+		reply.release();
+		await settleMicrotasks();
+
+		reply.pause();
+		await endPlaying();
+		expect(played()).toEqual(["一。"]);
+		reply.resume();
+		await settleMicrotasks();
+
+		expect(played()).toEqual(["一。", "二。"]);
+	});
+
+	it("pause のまま cancel しても終わり、控えていた文は再生しない", async () => {
+		const { output, played } = setup();
+		const reply = output.begin();
+		reply.add("一。");
+		reply.pause();
+		reply.release();
+		await settleMicrotasks();
+
+		reply.cancel();
+
+		await expect(reply.done).resolves.toEqual({ played: [], cut: null, dropped: ["一。"] });
+		expect(played()).toEqual([]);
 	});
 
 	it("音量の変更は再生側へそのまま渡す", () => {

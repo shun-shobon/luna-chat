@@ -15,11 +15,14 @@ export type Spoken = Readonly<{
 export type SpeechTimings = Readonly<{
 	firstSynthesizedAt: number | undefined;
 	firstPlayedAt: number | undefined;
+	// 先に出したひとことを除いて、返事の言葉が出始めた時刻。
+	firstReplyPlayedAt: number | undefined;
 }>;
 
 type Sentence = {
 	// 読み方のタグを除いた、声に出す言葉。
 	readonly text: string;
+	readonly opener: boolean;
 	readonly audio: Promise<VoicePcm | undefined>;
 	state: "waiting" | "playing" | "played" | "cut" | "dropped" | "failed";
 };
@@ -68,6 +71,8 @@ export class SpeechReply {
 	#settled = false;
 	#firstSynthesizedAt: number | undefined;
 	#firstPlayedAt: number | undefined;
+	#firstReplyPlayedAt: number | undefined;
+	#paused: PromiseWithResolvers<void> | undefined;
 
 	constructor(
 		private readonly synthesis: SerialQueue,
@@ -83,12 +88,20 @@ export class SpeechReply {
 		return this.#sentences.some((sentence) => sentence.state === "playing");
 	}
 
+	get playingOpener(): boolean {
+		return this.#sentences.some((sentence) => sentence.opener && sentence.state === "playing");
+	}
+
 	get released(): boolean {
 		return this.#released;
 	}
 
 	get timings(): SpeechTimings {
-		return { firstSynthesizedAt: this.#firstSynthesizedAt, firstPlayedAt: this.#firstPlayedAt };
+		return {
+			firstSynthesizedAt: this.#firstSynthesizedAt,
+			firstPlayedAt: this.#firstPlayedAt,
+			firstReplyPlayedAt: this.#firstReplyPlayedAt,
+		};
 	}
 
 	// 読み上げ中の文。
@@ -113,8 +126,34 @@ export class SpeechReply {
 				});
 				return undefined;
 			});
-		this.#sentences.push({ text: withoutSpeechTags(text), audio, state: "waiting" });
+		this.#sentences.push({
+			text: withoutSpeechTags(text),
+			opener: false,
+			audio,
+			state: "waiting",
+		});
 		this.#wakeUp();
+	}
+
+	// 返事の言葉がまだ用意できていなければ、合成済みのひとことを先に出す。release の前に呼ぶ。
+	openWith(text: string, audio: VoicePcm): void {
+		if (this.#cancelled || this.#released || this.#firstSynthesizedAt !== undefined) return;
+		this.#sentences.unshift({
+			text,
+			opener: true,
+			audio: Promise.resolve(audio),
+			state: "waiting",
+		});
+	}
+
+	// 次の文を再生し始めるのを resume まで控える。再生中の文は止めない。
+	pause(): void {
+		this.#paused ??= Promise.withResolvers<void>();
+	}
+
+	resume(): void {
+		this.#paused?.resolve();
+		this.#paused = undefined;
 	}
 
 	release(): void {
@@ -141,6 +180,7 @@ export class SpeechReply {
 				else if (sentence.state === "waiting") sentence.state = "dropped";
 			}
 			if (playing) this.dependencies.playback.stop();
+			this.resume();
 			this.#wakeUp();
 			this.#settle();
 		}
@@ -158,6 +198,7 @@ export class SpeechReply {
 				const sentence = await this.#next(index);
 				if (sentence === undefined) break;
 				const audio = await sentence.audio;
+				await this.#paused?.promise;
 				if (this.#isCancelled()) break;
 				if (audio === undefined) {
 					sentence.state = "failed";
@@ -165,6 +206,7 @@ export class SpeechReply {
 				}
 				sentence.state = "playing";
 				this.#firstPlayedAt ??= this.dependencies.now();
+				if (!sentence.opener) this.#firstReplyPlayedAt ??= this.dependencies.now();
 				const completed = await this.dependencies.playback.play(audio);
 				if (this.#isCancelled()) break;
 				sentence.state = completed ? "played" : "cut";

@@ -139,7 +139,7 @@ tts_voice = "luna"
 				sttUrl: new URL("http://127.0.0.1:8093/"),
 				silenceMs: 300,
 				turnWaitMs: 500,
-				unfinishedTurnWaitMs: 3000,
+				unfinishedTurnWaitMs: 1500,
 				interruptModel: { provider: "openai", model: "gpt-6-luna" },
 				tts: {
 					url: new URL("http://127.0.0.1:8090/"),

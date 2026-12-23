@@ -14,8 +14,9 @@ import type { VoiceChannelRef, VoiceMode } from "../domain/voice-event";
 import type { VoiceRecordEntry } from "../domain/voice-record";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
 import type { SpeechSynthesizerPort } from "../ports/speech-port";
-import type { TurnEndClassifierPort } from "../ports/turn-end-classifier-port";
+import type { TurnClassifierPort } from "../ports/turn-classifier-port";
 import type { VoiceGatewayPort, VoiceLink } from "../ports/voice-gateway-port";
+import { OpenerVoices } from "./opener-voices";
 import { SpeechOutput } from "./speech-output";
 import { TurnTracker } from "./turn-tracker";
 import type { Turn } from "./turn-tracker";
@@ -48,7 +49,9 @@ type Joined = {
 type VoiceChannelServiceDependencies = Readonly<{
 	gateway: VoiceGatewayPort;
 	synthesizer: SpeechSynthesizerPort;
-	classifier: InterruptClassifierPort & TurnEndClassifierPort;
+	// TTS が読み方のタグを読むか。
+	speechTags: boolean;
+	classifier: InterruptClassifierPort & TurnClassifierPort;
 	// 音声モードに入るたびに、その時の人格と記憶で表を開く。
 	openResponder(): Promise<VoiceResponder>;
 	conversation: Readonly<{ accept(input: AcceptedConversationEvent): boolean }>;
@@ -68,9 +71,16 @@ export type VoiceJoinTarget = Readonly<{ channelId: string }> | Readonly<{ userI
 // エージェントが入っているVC（同時に1つ）と、その紐づけ先・モード、音声モードの会話の進行を受け持つ。
 export class VoiceChannelService {
 	readonly #operations = new SerialQueue();
+	readonly #openers: OpenerVoices;
 	#joined: Joined | undefined;
 
-	constructor(private readonly dependencies: VoiceChannelServiceDependencies) {}
+	constructor(private readonly dependencies: VoiceChannelServiceDependencies) {
+		this.#openers = new OpenerVoices({
+			synthesizer: dependencies.synthesizer,
+			tags: dependencies.speechTags,
+			logger: dependencies.logger,
+		});
+	}
 
 	isBound(sessionKey: string): boolean {
 		return this.#joined?.session.key === sessionKey;
@@ -153,7 +163,7 @@ export class VoiceChannelService {
 		let joined: Joined | undefined;
 		const turns = new TurnTracker(
 			{
-				turnEndClassifier: this.dependencies.classifier,
+				classifier: this.dependencies.classifier,
 				lunaSaid: () => joined?.voice?.justSaid ?? "",
 				speakerName: (userId) =>
 					joined === undefined ? Promise.resolve(userId) : this.#speakerName(joined, userId),
@@ -163,10 +173,10 @@ export class VoiceChannelService {
 			},
 			{
 				onDraft: (turn) => joined?.voice?.draft(turn),
-				onCommit: (turn) => {
+				onCommit: (turn, opener) => {
 					if (joined === undefined || this.#joined !== joined) return;
 					if (joined.voice === undefined) this.#deliverUtterance(joined, turn);
-					else joined.voice.commit(turn);
+					else joined.voice.commit(turn, opener);
 				},
 				onDiscard: () => joined?.voice?.discard(),
 			},
@@ -188,6 +198,7 @@ export class VoiceChannelService {
 					if (joined?.voice !== undefined) joined.voice.speechStarted(userId);
 					else turns.speechStarted(userId);
 				},
+				onSpeechProgress: (userId, text) => joined?.voice?.speechProgress(userId, text),
 				onHumanCount: (count) => {
 					if (joined !== undefined) this.#watchEmpty(joined, count);
 				},
@@ -229,6 +240,7 @@ export class VoiceChannelService {
 		if (joined.mode === mode && (mode === "text" || joined.voice !== undefined)) return;
 		if (mode === "voice") {
 			joined.voice = this.#openSession(joined, await this.dependencies.openResponder());
+			void this.#openers.prepare();
 		} else {
 			await this.#endVoice(joined);
 		}
@@ -248,7 +260,7 @@ export class VoiceChannelService {
 					now: dependencies.monotonic,
 				}),
 				classifier: dependencies.classifier,
-				ongoingSpeech: (userId) => joined.link.ongoingSpeech(userId),
+				openers: this.#openers,
 				speakerName: (userId) => this.#speakerName(joined, userId),
 				back: {
 					delegate: (request, transcript) => this.#delegate(joined, request, transcript),
