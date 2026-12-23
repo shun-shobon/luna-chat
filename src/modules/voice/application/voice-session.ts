@@ -1,10 +1,12 @@
 import type { LoggerPort } from "../../observability/ports/logger-port";
+import type { Opener } from "../domain/opener";
 import { SentenceSplitter } from "../domain/sentence-splitter";
 import { VoiceRecord } from "../domain/voice-record";
 import type { VoiceRecordEntry } from "../domain/voice-record";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
 import type { SpeechSegment } from "../ports/voice-gateway-port";
 import { InterruptJudge } from "./interrupt-judge";
+import type { OpenerVoices } from "./opener-voices";
 import type { SpeechOutput, SpeechReply, Spoken } from "./speech-output";
 import type { Turn, TurnTracker } from "./turn-tracker";
 import type { ResponderTrigger, VoiceResponder } from "./voice-responder";
@@ -13,13 +15,12 @@ import type { ResponderTrigger, VoiceResponder } from "./voice-responder";
 const RECORD_ENTRIES_FOR_FRONT = 40;
 // 声が重なった間の読み上げの音量。止めずに、話している人の声を聞き取りやすくする。
 const DUCKED_VOLUME = 0.3;
-const EARLY_CHECK_MS = 1000;
 
 type VoiceSessionDependencies = Readonly<{
 	responder: VoiceResponder;
 	output: SpeechOutput;
 	classifier: InterruptClassifierPort;
-	ongoingSpeech(userId: string): string;
+	openers: Pick<OpenerVoices, "get">;
 	speakerName(userId: string): Promise<string>;
 	back: Readonly<{
 		// 裏（会話のエージェント）に頼む。transcript は裏へまだ渡していない会話記録。
@@ -67,10 +68,8 @@ export class VoiceSession {
 		this.#judge = new InterruptJudge(
 			{
 				classifier: dependencies.classifier,
-				ongoingSpeech: dependencies.ongoingSpeech,
 				logger: dependencies.logger,
 				now: dependencies.now,
-				earlyCheckMs: EARLY_CHECK_MS,
 			},
 			{ onInterruption: (userId) => this.#interrupt(userId) },
 		);
@@ -89,10 +88,20 @@ export class VoiceSession {
 			if (!this.#judge.isJudging(userId)) {
 				this.#judge.start(userId, this.#reply?.speech.current() ?? "");
 				this.dependencies.output.setVolume(DUCKED_VOLUME);
+				// ひとことの途中なら話の続きかもしれないので、返事の言葉は扱いが決まるまで控える。
+				if (this.#reply?.speech.playingOpener ?? false) {
+					this.#reply?.speech.pause();
+				}
 			}
 			return;
 		}
+		// 返事が決まってから声が出るまでの間に話し始めた。続きかもしれないので、かぶせて話し始めない。
+		if (this.#reply?.speech.released ?? false) this.#reply?.speech.pause();
 		this.turns.speechStarted(userId);
+	}
+
+	speechProgress(userId: string, text: string): void {
+		if (!this.#closed) this.#judge.progress(userId, text);
 	}
 
 	segment(userId: string, segment: SpeechSegment): void {
@@ -110,7 +119,7 @@ export class VoiceSession {
 		this.#startReply({ kind: "turn", speaker: turn.speaker }, turn, false);
 	}
 
-	commit(turn: Turn): void {
+	commit(turn: Turn, opener: Opener | null): void {
 		if (this.#closed) return;
 		this.#record.add({
 			kind: "heard",
@@ -130,14 +139,17 @@ export class VoiceSession {
 			reply.turn?.userId === turn.userId &&
 			reply.turn.version === turn.version
 		) {
+			// 黙ると決めた返事には、ひとことも付けない。
+			if (reply.settledEarly === undefined) this.#openWith(reply, opener);
 			this.#release(reply);
 			if (reply.settledEarly !== undefined) this.#finishReply(reply, reply.settledEarly);
 			return;
 		}
-		this.#startReply({ kind: "turn", speaker: turn.speaker }, turn, true);
+		this.#startReply({ kind: "turn", speaker: turn.speaker }, turn, true, opener);
 	}
 
 	discard(): void {
+		this.#resumeReply();
 		this.#maybeTellReport();
 	}
 
@@ -162,6 +174,10 @@ export class VoiceSession {
 		return rest.some((entry) => entry.kind === "heard" || entry.kind === "said") ? rest : [];
 	}
 
+	#resumeReply(): void {
+		if (this.#speaking.size === 0) this.#reply?.speech.resume();
+	}
+
 	#forwardToTurns(userId: string, segment: SpeechSegment): void {
 		this.turns.segment(userId, segment).catch((error: unknown) => {
 			this.dependencies.logger.error("voice.segment.failed", { userId, error });
@@ -176,6 +192,7 @@ export class VoiceSession {
 			this.#forwardToTurns(userId, segment);
 			return;
 		}
+		this.#resumeReply();
 		if (hearing.kind === "aside") {
 			this.#record.add({
 				kind: "heard",
@@ -189,7 +206,12 @@ export class VoiceSession {
 		this.#maybeTellReport();
 	}
 
-	#startReply(trigger: ResponderTrigger, turn: Turn | undefined, committed: boolean): void {
+	#startReply(
+		trigger: ResponderTrigger,
+		turn: Turn | undefined,
+		committed: boolean,
+		opener: Opener | null = null,
+	): void {
 		const previous = this.#reply;
 		if (previous !== undefined) this.#stopReply(previous);
 		const reply: Reply = {
@@ -221,7 +243,10 @@ export class VoiceSession {
 							aside: null,
 						},
 					];
-		if (committed) this.#release(reply);
+		if (committed) {
+			this.#openWith(reply, opener);
+			this.#release(reply);
+		}
 		void reply.speech.done.then((spoken) => {
 			this.#finishReply(reply, spoken);
 		});
@@ -265,6 +290,11 @@ export class VoiceSession {
 			failed,
 		});
 		reply.speech.finish();
+	}
+
+	#openWith(reply: Reply, opener: Opener | null): void {
+		const voice = opener == null ? undefined : this.dependencies.openers.get(opener);
+		if (voice !== undefined) reply.speech.openWith(voice.text, voice.audio);
 	}
 
 	#release(reply: Reply): void {
@@ -329,6 +359,7 @@ export class VoiceSession {
 			firstTextMs: elapsed(reply.startedAt, reply.firstTextAt),
 			firstAudioMs: elapsed(reply.startedAt, timings.firstSynthesizedAt),
 			speechEndToVoiceMs: elapsed(turn.speechEndedAt, timings.firstPlayedAt),
+			speechEndToReplyMs: elapsed(turn.speechEndedAt, timings.firstReplyPlayedAt),
 		});
 	}
 

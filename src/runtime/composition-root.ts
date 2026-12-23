@@ -776,17 +776,14 @@ async function createVoice(
 			speed: setting.tts.speed,
 			timeoutMs: VOICE_TTS_TIMEOUT_MS,
 		}),
+		speechTags: setting.tts.tags,
 		classifier,
 		openResponder: async () => {
 			const instructions = await readWorkspaceBaseInstructions(input.workspaceDir);
 			const stream = modelStreams.open({
 				model: input.model(),
 				systemPrompt: buildSystemPrompt({
-					developerInstructions: [
-						voiceFrontInstructions({
-							emoji: setting.tts.emoji,
-						}),
-					],
+					developerInstructions: [voiceFrontInstructions({ tags: setting.tts.tags })],
 					skills: "",
 					luna: instructions.luna,
 					memory: instructions.memory,

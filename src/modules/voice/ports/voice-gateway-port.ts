@@ -14,6 +14,8 @@ export type VoiceLinkHandlers = Readonly<{
 	onSegment(userId: string, segment: SpeechSegment): void;
 	// 話者の声を検知した。区切りの途中の待ちを止めたり、割り込みかを判定し始める合図に使う。
 	onSpeechStarted(userId: string): void;
+	// 話している途中の、ここまでの文字起こし。onSpeechStarted と onSegment の間に、文字が増えるたびに来る。
+	onSpeechProgress(userId: string, text: string): void;
 	// VCにいるBot以外の人数が変わった。
 	onHumanCount(count: number): void;
 	// Discord側の切断などで、つながりが戻らなくなった。
@@ -27,8 +29,6 @@ export interface VoiceLink {
 	stop(): void;
 	// 再生中と以後の再生の音量（0〜1）。
 	setVolume(volume: number): void;
-	// 話者がまだ区切れていない発話の、ここまでの文字起こし。なければ空。
-	ongoingSpeech(userId: string): string;
 	// テキストモードでは話さないことが見て分かるよう、自分をミュートにする。
 	setMuted(muted: boolean): void;
 	disconnect(): void;

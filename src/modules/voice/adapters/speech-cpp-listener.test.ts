@@ -18,6 +18,7 @@ const SentSchema = z.object({
 function setup(url = "http://stt.example:8093/") {
 	const sent: Array<z.infer<typeof SentSchema>> = [];
 	const events: Array<"started" | SpeechSegment> = [];
+	const progress: string[] = [];
 	const errors: Error[] = [];
 	const opened: { url?: string; handlers?: SpeechSocketHandlers; closed: boolean } = {
 		closed: false,
@@ -40,6 +41,7 @@ function setup(url = "http://stt.example:8093/") {
 		},
 		{
 			onSpeechStarted: () => events.push("started"),
+			onProgress: (text) => progress.push(text),
 			onSegment: (segment) => events.push(segment),
 			onFailed: (error) => errors.push(error),
 		},
@@ -69,6 +71,7 @@ function setup(url = "http://stt.example:8093/") {
 		listener,
 		sent,
 		events,
+		progress,
 		errors,
 		opened,
 		open,
@@ -128,32 +131,34 @@ describe("SpeechCppListener", () => {
 		expect(sent[1]?.audio).toBe(FRAME.toString("base64"));
 	});
 
-	it("声の始まりを知らせ、途中の文字起こしを持ち、区切れたら確定した文字起こしを渡す", async () => {
-		const { listener, events, open, started, stopped, delta, completed } = setup();
+	it("声の始まりを知らせ、途中の文字起こしを渡し、区切れたら確定した文字起こしを渡す", async () => {
+		const { events, progress, open, started, stopped, delta, completed } = setup();
 		open();
 
 		started("a", 200);
 		expect(events).toEqual(["started"]);
 		delta("a", "明日の");
 		delta("a", "天気");
-		expect(listener.ongoingText).toBe("明日の天気");
+		expect(progress).toEqual(["明日の", "明日の天気"]);
 		stopped("a", 1700);
 		await vi.advanceTimersByTimeAsync(60);
 		completed("a", " 明日の天気は？ ");
 
 		expect(events).toEqual(["started", { text: "明日の天気は？", durationMs: 1500, sttMs: 60 }]);
-		expect(listener.ongoingText).toBe("");
 	});
 
 	it("前の発話の文字起こしより先に次の声が始まっても、前を渡し終えてから始まりを知らせる", () => {
-		const { events, open, started, stopped, completed } = setup();
+		const { events, progress, open, started, stopped, delta, completed } = setup();
 		open();
 
 		started("a");
 		stopped("a");
 		started("b", 1500);
+		delta("b", "二");
+		expect(progress).toEqual([]);
 		expect(events).toEqual(["started"]);
 		completed("a", "一。");
+		expect(progress).toEqual(["二"]);
 		stopped("b", 2500);
 		completed("b", "二。");
 
