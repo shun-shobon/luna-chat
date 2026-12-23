@@ -145,7 +145,7 @@ tts_voice = "luna"
 					url: new URL("http://127.0.0.1:8090/"),
 					voice: "luna",
 					speed: 1,
-					emoji: false,
+					tags: false,
 				},
 			},
 		});
@@ -167,8 +167,8 @@ tts_voice = "luna"
 			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"',
 		],
 		[
-			"removed vad model key",
-			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\nvad_model = "/v"',
+			"removed tts emoji key",
+			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ntts_emoji = true',
 		],
 		[
 			"removed tts engine key",
@@ -262,7 +262,7 @@ tts_voice = "luna"
 					url: new URL("http://tts.example:8090/"),
 					voice: "luna",
 					speed: 1.25,
-					emoji: true,
+					tags: true,
 				},
 			},
 		} as const;

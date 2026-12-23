@@ -1,5 +1,6 @@
 import { SerialQueue } from "../../../shared/serial-queue";
 import type { LoggerPort } from "../../observability/ports/logger-port";
+import { withoutSpeechTags } from "../domain/speech-tags";
 import type { SpeechSynthesizerPort, VoicePcm } from "../ports/speech-port";
 import type { VoiceLink } from "../ports/voice-gateway-port";
 
@@ -17,6 +18,7 @@ export type SpeechTimings = Readonly<{
 }>;
 
 type Sentence = {
+	// 読み方のタグを除いた、声に出す言葉。
 	readonly text: string;
 	readonly audio: Promise<VoicePcm | undefined>;
 	state: "waiting" | "playing" | "played" | "cut" | "dropped" | "failed";
@@ -111,7 +113,7 @@ export class SpeechReply {
 				});
 				return undefined;
 			});
-		this.#sentences.push({ text, audio, state: "waiting" });
+		this.#sentences.push({ text: withoutSpeechTags(text), audio, state: "waiting" });
 		this.#wakeUp();
 	}
 

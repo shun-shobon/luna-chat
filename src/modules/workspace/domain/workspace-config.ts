@@ -52,8 +52,8 @@ export type VoiceSetting = {
 	turnWaitMs: number;
 	unfinishedTurnWaitMs: number;
 	interruptModel: Readonly<{ provider: string; model: string }>;
-	// speech.cpp の OpenAI 互換 API。emoji は、読み方の指示に絵文字を読むモデル（Irodori-TTS）かどうか。
-	tts: Readonly<{ url: URL; voice: string; speed: number; emoji: boolean }>;
+	// speech.cpp の OpenAI 互換 API。tags は、読み方の指示に文中のタグを読むモデル（Irodori-TTS v5）かどうか。
+	tts: Readonly<{ url: URL; voice: string; speed: number; tags: boolean }>;
 };
 
 const DEFAULT_MODEL: ModelSetting = {

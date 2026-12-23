@@ -782,11 +782,7 @@ async function createVoice(
 			const stream = modelStreams.open({
 				model: input.model(),
 				systemPrompt: buildSystemPrompt({
-					developerInstructions: [
-						voiceFrontInstructions({
-							emoji: setting.tts.emoji,
-						}),
-					],
+					developerInstructions: [voiceFrontInstructions({ tags: setting.tts.tags })],
 					skills: "",
 					luna: instructions.luna,
 					memory: instructions.memory,

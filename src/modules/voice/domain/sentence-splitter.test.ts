@@ -56,6 +56,40 @@ describe("SentenceSplitter", () => {
 		expect(splitter.flush()).toBe("次");
 	});
 
+	it("読み方のタグは声に出す文字に数えず、タグのない区切りには直前のタグを付ける", () => {
+		const splitter = new SentenceSplitter();
+
+		expect(
+			splitter.push("[cheerful]うん、そっか、じゃあ行こう。楽しみだね。[sleepy]またね。おやす"),
+		).toEqual([
+			"[cheerful]うん、そっか、",
+			"[cheerful]じゃあ行こう。",
+			"[cheerful]楽しみだね。",
+			"[sleepy]またね。",
+		]);
+		expect(splitter.flush()).toBe("[sleepy]おやす");
+	});
+
+	it("音を出すだけのタグは次の区切りに引き継がない", () => {
+		const splitter = new SentenceSplitter();
+
+		expect(splitter.push("[teasing]えー、なにそれ。[giggle]いいね。もう一回言って。次")).toEqual([
+			"[teasing]えー、なにそれ。",
+			"[teasing][giggle]いいね。",
+			"[teasing]もう一回言って。",
+		]);
+	});
+
+	it("囁きのタグとタグの中では切らない", () => {
+		const splitter = new SentenceSplitter();
+
+		expect(splitter.push("[soft, low")).toEqual([]);
+		expect(splitter.push(" voice]<whisper>ここだけの話。秘密だよ。")).toEqual([]);
+		expect(splitter.push("</whisper>そうなんだ。次")).toEqual([
+			"[soft, low voice]<whisper>ここだけの話。秘密だよ。</whisper>そうなんだ。",
+		]);
+	});
+
 	it("改行も文の区切りにし、前後の空白を除く", () => {
 		const splitter = new SentenceSplitter();
 
