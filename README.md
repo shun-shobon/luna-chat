@@ -131,6 +131,7 @@ Lunaは、agyがモデルとの通信に使う未文書のAPIをローカルの�
 ├── claude-code/           # Claudeのモデルに使う Claude Code の設定ディレクトリ（ログインもここ）
 ├── antigravity/           # Geminiのモデルに使う agy のデータディレクトリ（ログインもここ）
 ├── sessions/              # エージェントのセッションの記録（日付ごと）
+│   └── blobs/             # 記録に出てくる画像
 ├── state/                 # 使用枠など、実行中に書き出す状態（usage.json）
 └── workspace/
     ├── LUNA.md            # エージェントの名前・人格・話し方（既定は「ルナ」）
