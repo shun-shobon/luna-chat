@@ -4,6 +4,8 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { z } from "zod";
 
+import type { TranscriptImageStore } from "./pi-transcript-images";
+
 export type RestoredConversation = Readonly<{
 	// 先頭の system は開き直す時の新しいものに置き換えるため含めない。
 	messages: readonly AgentMessage[];
@@ -97,7 +99,12 @@ const recordSchema = z.discriminatedUnion("type", [
 	}),
 ]);
 
-export async function readRestoredConversation(filePath: string): Promise<RestoredConversation> {
+type TranscriptRecord = z.infer<typeof recordSchema>;
+
+export async function readRestoredConversation(
+	filePath: string,
+	images: TranscriptImageStore,
+): Promise<RestoredConversation> {
 	const raw = await readFile(filePath, "utf8");
 	const records = raw
 		.split("\n")
@@ -109,12 +116,21 @@ export async function readRestoredConversation(filePath: string): Promise<Restor
 			}
 			return parsed.data;
 		});
-	return restoreConversation(records, filePath);
+
+	const attached: TranscriptRecord[] = [];
+	for (const record of records) {
+		attached.push(
+			record.type === "message"
+				? { ...record, message: await images.attach(record.message) }
+				: record,
+		);
+	}
+	return restoreConversation(attached, filePath);
 }
 
 // 開いていた時の agent.state.messages と同じ並びを組み立てる。圧縮の firstKeptIndex がその並びの位置を指すため。
 function restoreConversation(
-	records: readonly z.infer<typeof recordSchema>[],
+	records: readonly TranscriptRecord[],
 	filePath: string,
 ): RestoredConversation {
 	const messages: AgentMessage[] = [];

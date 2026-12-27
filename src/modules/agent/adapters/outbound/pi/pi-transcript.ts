@@ -4,6 +4,8 @@ import path from "node:path";
 import { hasErrorCode } from "../../../../../shared/error-code";
 import { formatLocalDate } from "../../../../../shared/local-date";
 import type { LoggerPort } from "../../../../observability/ports/logger-port";
+import { hasImageBlock } from "./pi-transcript-images";
+import type { TranscriptImageStore } from "./pi-transcript-images";
 
 const DATE_DIRECTORY = /^\d{4}-\d{2}-\d{2}$/u;
 
@@ -14,23 +16,34 @@ export function transcriptFilePath(root: string, openedAt: Date, sessionId: stri
 // listener を止めないよう書き込みは待たずに順に積み、close で待つ。
 export class TranscriptWriter {
 	readonly #filePath: string;
+	readonly #images: TranscriptImageStore;
 	readonly #logger: LoggerPort;
 	readonly #sessionId: string;
 	#tail: Promise<void> = Promise.resolve();
 
-	constructor(input: { filePath: string; logger: LoggerPort; sessionId: string }) {
+	constructor(input: {
+		filePath: string;
+		images: TranscriptImageStore;
+		logger: LoggerPort;
+		sessionId: string;
+	}) {
 		this.#filePath = input.filePath;
+		this.#images = input.images;
 		this.#logger = input.logger;
 		this.#sessionId = input.sessionId;
 	}
 
 	append(record: Readonly<Record<string, unknown>>): void {
-		const line = `${JSON.stringify(record)}\n`;
+		const message = record["message"];
+		// 画像のない記録は、順番を待つ間に中身が変わっても影響しないよう、追記した時点で文字列にする。
+		const text = hasImageBlock(message) ? undefined : JSON.stringify(record);
 		this.#tail = this.#tail.then(async () => {
 			try {
+				const line =
+					text ?? JSON.stringify({ ...record, message: await this.#images.detach(message) });
 				// 保持期間の掃除が空の日付ディレクトリを消すことがあるため、毎回作り直す。
 				await mkdir(path.dirname(this.#filePath), { recursive: true });
-				await appendFile(this.#filePath, line, "utf8");
+				await appendFile(this.#filePath, `${line}\n`, "utf8");
 			} catch (error: unknown) {
 				this.#logger.error("agent.pi.transcript_write_failed", {
 					error: error instanceof Error ? error.message : String(error),
@@ -82,6 +95,22 @@ export async function pruneTranscripts(
 		}
 	}
 	return removed;
+}
+
+export async function listTranscriptFiles(root: string): Promise<string[]> {
+	const filePaths: string[] = [];
+	for (const directory of await readDirectoryNames(root)) {
+		if (!DATE_DIRECTORY.test(directory)) {
+			continue;
+		}
+		const entries = await readdir(path.join(root, directory), { withFileTypes: true });
+		for (const entry of entries) {
+			if (entry.isFile() && entry.name.endsWith(".jsonl")) {
+				filePaths.push(path.join(root, directory, entry.name));
+			}
+		}
+	}
+	return filePaths;
 }
 
 // 開き直したセッションも最初に開いた日のファイルへ追記するため、日付は持たずに日付のディレクトリを探す。

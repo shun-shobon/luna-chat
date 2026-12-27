@@ -28,10 +28,12 @@ import type {
 import { toPiAgentTool } from "./pi-tool-adapter";
 import {
 	findTranscriptFile,
+	listTranscriptFiles,
 	pruneTranscripts,
 	TranscriptWriter,
 	transcriptFilePath,
 } from "./pi-transcript";
+import { TranscriptImageStore } from "./pi-transcript-images";
 import { readRestoredConversation } from "./pi-transcript-restore";
 import type { RestoredConversation } from "./pi-transcript-restore";
 
@@ -62,6 +64,7 @@ export type HarnessToolContext = Readonly<{
 export class PiAgentRuntime implements AgentRuntimePort {
 	readonly #options: PiAgentRuntimeOptions;
 	readonly #sessions = new Map<string, PiAgentSession>();
+	readonly #transcriptImages: TranscriptImageStore;
 
 	#authFailed = false;
 	#lastFailure: { at: string; message: string } | null = null;
@@ -71,6 +74,10 @@ export class PiAgentRuntime implements AgentRuntimePort {
 
 	constructor(options: PiAgentRuntimeOptions) {
 		this.#options = options;
+		this.#transcriptImages = new TranscriptImageStore({
+			root: path.join(options.transcriptDir, "blobs"),
+			logger: options.logger,
+		});
 	}
 
 	open(spec: AgentSessionSpec): AgentSession {
@@ -87,7 +94,7 @@ export class PiAgentRuntime implements AgentRuntimePort {
 		if (filePath === undefined) {
 			return undefined;
 		}
-		const restored = await readRestoredConversation(filePath);
+		const restored = await readRestoredConversation(filePath, this.#transcriptImages);
 		// 記録を読んでいる間に同じIDで開かれていないか、開く直前に確かめ直す。
 		this.#assertClosed(sessionId);
 		return this.#openSession(spec, sessionId, { filePath, restored });
@@ -147,6 +154,7 @@ export class PiAgentRuntime implements AgentRuntimePort {
 			...this.#options.sessionSettings(),
 			transcript: new TranscriptWriter({
 				filePath: transcript.filePath,
+				images: this.#transcriptImages,
 				logger: this.#options.logger,
 				sessionId: id,
 			}),
@@ -208,8 +216,14 @@ export class PiAgentRuntime implements AgentRuntimePort {
 		this.#authFailed = false;
 	}
 
-	pruneTranscripts(now: Date, retentionMs: number): Promise<number> {
-		return pruneTranscripts(this.#options.transcriptDir, now, retentionMs);
+	async pruneTranscripts(now: Date, retentionMs: number): Promise<number> {
+		const root = this.#options.transcriptDir;
+		const removed = await pruneTranscripts(root, now, retentionMs);
+		await this.#transcriptImages.prune(
+			now.getTime() - retentionMs,
+			await listTranscriptFiles(root),
+		);
+		return removed;
 	}
 
 	#recordFailure(reason: AgentRunFailureReason, message: string): void {

@@ -5,7 +5,13 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createRecordingLogger } from "../../../../observability/testing/recording-logger";
-import { findTranscriptFile, pruneTranscripts, TranscriptWriter } from "./pi-transcript";
+import {
+	findTranscriptFile,
+	listTranscriptFiles,
+	pruneTranscripts,
+	TranscriptWriter,
+} from "./pi-transcript";
+import { TranscriptImageStore } from "./pi-transcript-images";
 
 const DAY_MS = 86_400_000;
 const NOW = new Date("2026-11-14T12:00:00+09:00");
@@ -67,7 +73,8 @@ describe("TranscriptWriter", () => {
 		const root = await createRoot();
 		const filePath = path.join(root, "2026-11-14", "session.jsonl");
 		const logger = createRecordingLogger();
-		const writer = new TranscriptWriter({ filePath, logger, sessionId: "session" });
+		const images = new TranscriptImageStore({ root: path.join(root, "blobs"), logger });
+		const writer = new TranscriptWriter({ filePath, images, logger, sessionId: "session" });
 
 		writer.append({ type: "a" });
 		await writer.flush();
@@ -86,6 +93,7 @@ describe("TranscriptWriter", () => {
 		const logger = createRecordingLogger();
 		const writer = new TranscriptWriter({
 			filePath: path.join(blocker, "session.jsonl"),
+			images: new TranscriptImageStore({ root: path.join(root, "blobs"), logger }),
 			logger,
 			sessionId: "session",
 		});
@@ -99,6 +107,65 @@ describe("TranscriptWriter", () => {
 			context: {},
 			details: expect.objectContaining({ sessionId: "session" }),
 		});
+	});
+});
+
+describe("画像を含む記録", () => {
+	const jpeg = Buffer.from("jpeg");
+	const imageRecord = {
+		type: "message",
+		message: {
+			role: "toolResult",
+			content: [{ type: "image", data: jpeg.toString("base64"), mimeType: "image/jpeg" }],
+		},
+	};
+
+	it("画像を参照に置き換え、追記した順番を保つ", async () => {
+		const root = await createRoot();
+		const filePath = path.join(root, "2026-11-14", "session.jsonl");
+		const logger = createRecordingLogger();
+		const images = new TranscriptImageStore({ root: path.join(root, "blobs"), logger });
+		const writer = new TranscriptWriter({ filePath, images, logger, sessionId: "session" });
+
+		writer.append(imageRecord);
+		writer.append({ type: "after" });
+		await writer.flush();
+
+		const lines = (await readFile(filePath, "utf8")).trimEnd().split("\n");
+		expect(lines).toHaveLength(2);
+		expect(lines[0]).toContain('"type":"image_ref"');
+		expect(lines[0]).not.toContain(jpeg.toString("base64"));
+		expect(lines[1]).toBe('{"type":"after"}');
+	});
+
+	it("画像を保存できなければログに残し、後続の記録は書く", async () => {
+		const root = await createRoot();
+		const filePath = path.join(root, "2026-11-14", "session.jsonl");
+		const blocker = path.join(root, "blobs");
+		await writeFile(blocker, "");
+		const logger = createRecordingLogger();
+		const images = new TranscriptImageStore({ root: blocker, logger });
+		const writer = new TranscriptWriter({ filePath, images, logger, sessionId: "session" });
+
+		writer.append(imageRecord);
+		writer.append({ type: "after" });
+		await writer.flush();
+
+		expect(await readFile(filePath, "utf8")).toBe('{"type":"after"}\n');
+		expect(logger.entries.map((entry) => entry.event)).toEqual([
+			"agent.pi.transcript_write_failed",
+		]);
+	});
+});
+
+describe("listTranscriptFiles", () => {
+	it("日付のディレクトリの記録だけを返す", async () => {
+		const root = await createRoot();
+		const found = await createFile(root, "2026-11-01", "abc.jsonl", NOW);
+		await createFile(root, "2026-11-01", "note.txt", NOW);
+		await createFile(root, "blobs", "def.jsonl", NOW);
+
+		await expect(listTranscriptFiles(root)).resolves.toEqual([found]);
 	});
 });
 

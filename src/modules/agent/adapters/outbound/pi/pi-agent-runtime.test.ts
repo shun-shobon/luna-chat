@@ -1169,6 +1169,53 @@ describe("記録からの再開", () => {
 		]);
 	});
 
+	it("別ファイルに保存した画像と、記録に直接書かれた以前の画像を戻す", async () => {
+		const { runtime, faux, transcriptDir } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		const jpeg = { type: "image", data: "anBlZw==", mimeType: "image/jpeg" } as const;
+		const look = tool("look", async () => ({ text: "", images: [jpeg], isError: false }));
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("look", { value: "a" }, { id: "call-1" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("見た"),
+			capture(requests, "思い出した"),
+			capture(requests, "これも思い出した"),
+		]);
+		const first = runtime.open(spec({ tools: [look] }));
+		await first.run([input("見て")]);
+		await first.close();
+		const lines = await readTranscript(transcriptDir, first.id);
+		await writeTranscript(transcriptDir, "inline", [
+			openRecord,
+			messageRecord(oldSystem),
+			messageRecord(lunaInput("依頼")),
+			messageRecord(
+				fauxAssistantMessage([fauxToolCall("look", { value: "a" }, { id: "call-1" })], {
+					stopReason: "toolUse",
+				}),
+			),
+			messageRecord({
+				role: "toolResult",
+				toolCallId: "call-1",
+				toolName: "look",
+				content: [jpeg],
+				isError: false,
+				timestamp: 3,
+			}),
+		]);
+
+		const restored = await runtime.restore(spec({ tools: [look] }), first.id);
+		await restored?.run([input("何だった？")]);
+		const inline = await runtime.restore(spec({ tools: [look] }), "inline");
+		await inline?.run([input("何だった？")]);
+
+		expect(JSON.stringify(lines)).not.toContain(jpeg.data);
+		expect(
+			requests.map((request) => toolResults(request.context.messages).map((m) => m.content)),
+		).toEqual([[[jpeg]], [[jpeg]]]);
+	});
+
 	it("記録がなければ undefined を返し、開いたままのセッションは例外にする", async () => {
 		const { runtime } = await setup();
 		const session = runtime.open(spec());
