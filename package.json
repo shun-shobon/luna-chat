@@ -28,7 +28,7 @@
 		"@earendil-works/pi-ai": "1.11.0",
 		"@earendil-works/pi-coding-agent": "1.11.0",
 		"@hono/node-server": "2.1.9",
-		"chokidar": "6.0.0",
+		"chokidar": "6.0.1",
 		"citty": "0.2.2",
 		"cron": "4.4.0",
 		"discord.js": "14.28.1",
