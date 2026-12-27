@@ -6,7 +6,7 @@ workflows:
     '.github/workflows/ci.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.2.10'
+        - 'jdx/mise-action@v5.7.0'
     '.github/workflows/release.yml':
         - 'actions/attest@v4.2.2'
         - 'actions/cache@v6.1.0'
@@ -15,7 +15,7 @@ workflows:
         - 'docker/login-action@v4.8.0'
         - 'docker/setup-buildx-action@v4.4.1'
         - 'docker/setup-qemu-action@v4.4.0'
-        - 'jdx/mise-action@v5.2.10'
+        - 'jdx/mise-action@v5.7.0'
         - 'shun-shobon/easy-release@v0.3.0'
 dependencies:
     'actions/attest@v4.2.2':
@@ -53,9 +53,9 @@ dependencies:
         commit: 'sha1-99012661954931238ded8c8b007157a8430204e1'
         owner_id: 5429470
         repo_id: 288487894
-    'jdx/mise-action@v5.2.10':
-        ref: 'v5.2.10'
-        commit: 'sha1-90f833d396d0cc3674b631d2d225e306476c303a'
+    'jdx/mise-action@v5.7.0':
+        ref: 'v5.7.0'
+        commit: 'sha1-c722c743dbd892aaee8cd40b27c07c71f159aa28'
         owner_id: 216188
         repo_id: 738284564
     'shun-shobon/easy-release@v0.3.0':
