@@ -1,38 +1,26 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { settleMicrotasks } from "../../../shared/testing/settle-microtasks";
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import type { InterruptQuestion, InterruptVerdict } from "../ports/interrupt-classifier-port";
 import { speechSegment } from "../testing/fake-voice";
 import { InterruptJudge } from "./interrupt-judge";
 
-const EARLY_CHECK_MS = 1000;
-
 function setup() {
 	const logger = createRecordingLogger();
 	const classify =
 		vi.fn<(question: InterruptQuestion, signal: AbortSignal) => Promise<InterruptVerdict>>();
-	const ongoingSpeech = vi.fn<(userId: string) => string>(() => "ちょっと");
 	const interruptions: string[] = [];
 	const judge = new InterruptJudge(
 		{
 			classifier: { classify },
-			ongoingSpeech,
 			logger,
 			now: () => Date.now(),
-			earlyCheckMs: EARLY_CHECK_MS,
 		},
 		{ onInterruption: (userId) => interruptions.push(userId) },
 	);
-	return { judge, classify, ongoingSpeech, logger, interruptions };
+	return { judge, classify, logger, interruptions };
 }
-
-beforeEach(() => {
-	vi.useFakeTimers();
-});
-
-afterEach(() => {
-	vi.useRealTimers();
-});
 
 describe("InterruptJudge", () => {
 	it("区切れた声の文字起こしが空なら雑音として扱い、判定にかけない", async () => {
@@ -117,29 +105,49 @@ describe("InterruptJudge", () => {
 		);
 	});
 
-	it("earlyCheckMs 続いた声はその時点までの文字起こしで判定し、割り込みならその場で止める", async () => {
-		const { judge, classify, ongoingSpeech, interruptions } = setup();
+	it("声が続いている間も途中の文字起こしで判定し、割り込みならその場で止めて、以後は判定しない", async () => {
+		const { judge, classify, interruptions } = setup();
 		classify.mockResolvedValueOnce("interruption");
 
 		judge.start("1", "今日は晴れです。");
-		await vi.advanceTimersByTimeAsync(EARLY_CHECK_MS - 1);
-		expect(ongoingSpeech).not.toHaveBeenCalled();
-		await vi.advanceTimersByTimeAsync(1);
+		judge.progress("1", "違う");
+		await settleMicrotasks();
+		judge.progress("1", "違う違う");
 
-		expect(ongoingSpeech).toHaveBeenCalledWith("1");
+		expect(classify).toHaveBeenCalledExactlyOnceWith(
+			{ heard: "違う", lunaSaying: "今日は晴れです。" },
+			expect.any(AbortSignal),
+		);
 		expect(interruptions).toEqual(["1"]);
-		await expect(judge.end("1", speechSegment("ちょっと待って"))).resolves.toEqual({
+		await expect(judge.end("1", speechSegment("違う違う"))).resolves.toEqual({
 			kind: "interruption",
 		});
 		expect(interruptions).toEqual(["1"]);
 	});
 
-	it("文字起こしがまだなければ、区切れる前の判定はしない", async () => {
-		const { judge, classify, ongoingSpeech } = setup();
-		ongoingSpeech.mockReturnValue("");
+	it("判定している間に届いた途中の文字起こしは、終わってから最新のものだけを判定する", async () => {
+		const { judge, classify, interruptions } = setup();
+		const first = Promise.withResolvers<InterruptVerdict>();
+		classify.mockReturnValueOnce(first.promise).mockResolvedValueOnce("interruption");
 
 		judge.start("1", "今日は晴れです。");
-		await vi.advanceTimersByTimeAsync(EARLY_CHECK_MS * 5);
+		judge.progress("1", "う");
+		judge.progress("1", "うん");
+		judge.progress("1", "うん、待って");
+		await settleMicrotasks();
+		expect(classify).toHaveBeenCalledTimes(1);
+		first.resolve("backchannel");
+		await settleMicrotasks();
+
+		expect(classify.mock.calls.map(([question]) => question.heard)).toEqual(["う", "うん、待って"]);
+		expect(interruptions).toEqual(["1"]);
+	});
+
+	it("判定を始めていない話者の途中の文字起こしは使わない", async () => {
+		const { judge, classify } = setup();
+
+		judge.progress("1", "ねえ");
+		await settleMicrotasks();
 
 		expect(classify).not.toHaveBeenCalled();
 	});
@@ -149,7 +157,8 @@ describe("InterruptJudge", () => {
 		classify.mockResolvedValueOnce("backchannel").mockResolvedValueOnce("interruption");
 
 		judge.start("1", "今日は晴れです。");
-		await vi.advanceTimersByTimeAsync(EARLY_CHECK_MS);
+		judge.progress("1", "うん");
+		await settleMicrotasks();
 		expect(interruptions).toEqual([]);
 
 		await expect(judge.end("1", speechSegment("うん、ちょっと待って"))).resolves.toEqual({
@@ -170,10 +179,11 @@ describe("InterruptJudge", () => {
 			.mockResolvedValueOnce("backchannel");
 
 		judge.start("1", "今日は晴れです。");
-		await vi.advanceTimersByTimeAsync(EARLY_CHECK_MS);
+		judge.progress("1", "うん");
+		await settleMicrotasks();
 		const hearing = await judge.end("1", speechSegment("うん"));
 		earlyVerdict.resolve("interruption");
-		await vi.advanceTimersByTimeAsync(0);
+		await settleMicrotasks();
 
 		expect(hearing).toEqual({ kind: "aside", aside: "backchannel", text: "うん" });
 		expect(earlySignal?.aborted).toBe(true);
@@ -186,7 +196,8 @@ describe("InterruptJudge", () => {
 		classify.mockReturnValueOnce(earlyVerdict.promise).mockResolvedValueOnce("backchannel");
 
 		judge.start("1", "今日は晴れです。");
-		await vi.advanceTimersByTimeAsync(EARLY_CHECK_MS);
+		judge.progress("1", "うん");
+		await settleMicrotasks();
 		const ending = judge.end("1", speechSegment("ちょっと待って"));
 		earlyVerdict.resolve("interruption");
 
@@ -195,7 +206,7 @@ describe("InterruptJudge", () => {
 	});
 
 	it("cancelAll で区切れる前の判定を取りやめ、進行中の判定を中断して割り込みにしない", async () => {
-		const { judge, classify, ongoingSpeech, interruptions } = setup();
+		const { judge, classify, interruptions } = setup();
 		const signals: AbortSignal[] = [];
 		const verdict = Promise.withResolvers<InterruptVerdict>();
 		classify.mockImplementation((_, signal) => {
@@ -205,15 +216,13 @@ describe("InterruptJudge", () => {
 
 		judge.start("1", "今日は晴れです。");
 		judge.start("2", "今日は晴れです。");
-		await vi.advanceTimersByTimeAsync(EARLY_CHECK_MS - 500);
-		judge.start("3", "今日は晴れです。");
-		await vi.advanceTimersByTimeAsync(500);
+		judge.progress("1", "ちょっと");
+		judge.progress("2", "ちょっと");
 		judge.cancelAll();
 		verdict.resolve("interruption");
-		await vi.advanceTimersByTimeAsync(EARLY_CHECK_MS);
+		await settleMicrotasks();
 
 		expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
-		expect(ongoingSpeech.mock.calls).toEqual([["1"], ["2"]]);
 		expect(interruptions).toEqual([]);
 		expect(judge.judging).toBe(false);
 		await expect(judge.end("1", speechSegment("ちょっと"))).resolves.toEqual({ kind: "noise" });

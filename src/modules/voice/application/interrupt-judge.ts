@@ -11,11 +11,8 @@ export type Hearing =
 
 type InterruptJudgeDependencies = Readonly<{
 	classifier: InterruptClassifierPort;
-	ongoingSpeech(userId: string): string;
 	logger: LoggerPort;
 	now(): number;
-	// 声が区切れる前に一度判定するまでの時間。長く話し続ける割り込みを待たずに止めるため。
-	earlyCheckMs: number;
 }>;
 
 type JudgeHandlers = Readonly<{
@@ -27,7 +24,9 @@ type Open = {
 	readonly lunaSaying: string;
 	readonly startedAt: number;
 	readonly controller: AbortController;
-	readonly timer: ReturnType<typeof setTimeout>;
+	// 区切れる前の途中の文字起こしのうち、まだ判定していないもの。
+	unchecked: string;
+	checking: boolean;
 	interrupted: boolean;
 };
 
@@ -54,20 +53,25 @@ export class InterruptJudge {
 			lunaSaying,
 			startedAt: this.dependencies.now(),
 			controller: new AbortController(),
-			timer: setTimeout(() => {
-				const text = this.dependencies.ongoingSpeech(userId);
-				if (text !== "") void this.#check(userId, open, text, "early");
-			}, this.dependencies.earlyCheckMs),
+			unchecked: "",
+			checking: false,
 			interrupted: false,
 		};
 		this.#open.set(userId, open);
+	}
+
+	// 声が続いている間の、ここまでの文字起こし。区切れるのを待たずに、割り込みならすぐ止める。
+	progress(userId: string, text: string): void {
+		const open = this.#open.get(userId);
+		if (open === undefined || open.interrupted) return;
+		open.unchecked = text;
+		if (!open.checking) void this.#checkProgress(userId, open);
 	}
 
 	// 声が区切れた。この声の扱いを決めて返す。
 	async end(userId: string, segment: SpeechSegment): Promise<Hearing> {
 		const open = this.#open.get(userId);
 		if (open === undefined) return { kind: "noise" };
-		clearTimeout(open.timer);
 		try {
 			if (open.interrupted) return { kind: "interruption" };
 			const hearing = await this.#check(userId, open, segment.text, "final");
@@ -81,10 +85,20 @@ export class InterruptJudge {
 
 	cancelAll(): void {
 		for (const open of this.#open.values()) {
-			clearTimeout(open.timer);
 			open.controller.abort();
 		}
 		this.#open.clear();
+	}
+
+	// 判定している間に届いた続きは、終わってから最新のものだけを判定する。
+	async #checkProgress(userId: string, open: Open): Promise<void> {
+		open.checking = true;
+		while (open.unchecked !== "" && !isSettled(open) && !isAborted(open)) {
+			const text = open.unchecked;
+			open.unchecked = "";
+			await this.#check(userId, open, text, "early");
+		}
+		open.checking = false;
 	}
 
 	async #check(

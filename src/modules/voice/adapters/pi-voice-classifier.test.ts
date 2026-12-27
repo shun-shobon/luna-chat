@@ -34,10 +34,19 @@ function decision(choice: unknown): Response {
 	});
 }
 
-function finishedWith(probability: number): Response {
+function turnAnswer(probability: number, opener: string): Response {
 	return Response.json({
 		model: "gpt-6-luna",
-		answers: [{ type: "predicate", name: "turn", probability }],
+		answers: [
+			{ type: "predicate", name: "finished", probability },
+			{
+				type: "choice",
+				name: "opener",
+				choice: opener,
+				confidence: 0.9,
+				probabilities: [{ value: opener, probability: 0.9 }],
+			},
+		],
 		usage: { input_tokens: 80, output_tokens: 0, total_tokens: 80 },
 	});
 }
@@ -84,34 +93,40 @@ describe("PiVoiceClassifier", () => {
 	});
 
 	it.each([
-		[0.9, true],
-		[0.1, false],
-	])("言い終えたかを末尾の句点を外して尋ね、確率%dなら%sを返す", async (probability, expected) => {
-		const { fetch, requests } = fetchWith(() => finishedWith(probability));
+		["hee", "hee"],
+		["none", null],
+	])("言い終えた確率と最初のひとことを1回で尋ね、%s を %s として返す", async (choice, opener) => {
+		const { fetch, requests } = fetchWith(() => turnAnswer(0.8, choice));
 
-		const finished = await (
+		const verdict = await (
 			await classifier(fetch)
-		).hasFinished(
+		).judgeTurn(
 			{ heard: "友達と。それから。", lunaSaid: "誰と行ったの？" },
 			new AbortController().signal,
 		);
 
-		expect(finished).toBe(expected);
+		expect(verdict).toEqual({ finished: 0.8, opener });
+		expect(fetch).toHaveBeenCalledTimes(1);
 		expect(requests[0]?.body).toMatchObject({
 			input: JSON.stringify({ luna_said: "誰と行ったの？", heard: "友達と。それから" }),
-			questions: [{ type: "predicate", name: "turn" }],
+			questions: [
+				{ type: "predicate", name: "finished" },
+				{ type: "choice", name: "opener" },
+			],
 		});
 	});
 
-	it("言い終えたかの判定で違う種類の答えが返ったら例外にする", async () => {
-		const { fetch } = fetchWith(() => decision("interruption"));
-
+	it("ターンの判定で答えが足りないか、知らないひとことが返ったら例外にする", async () => {
+		const question = { heard: "あの", lunaSaid: "" };
+		const missing = fetchWith(() => decision("interruption"));
 		await expect(
-			(await classifier(fetch)).hasFinished(
-				{ heard: "あの", lunaSaid: "" },
-				new AbortController().signal,
-			),
-		).rejects.toThrow(/did not return a predicate answer/u);
+			(await classifier(missing.fetch)).judgeTurn(question, new AbortController().signal),
+		).rejects.toThrow(/did not return/u);
+
+		const unknown = fetchWith(() => turnAnswer(0.8, "wow"));
+		await expect(
+			(await classifier(unknown.fetch)).judgeTurn(question, new AbortController().signal),
+		).rejects.toThrow(/invalid_value/u);
 	});
 
 	it("HTTP の失敗は再試行せずに例外にする", async () => {

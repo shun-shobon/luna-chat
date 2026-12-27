@@ -58,6 +58,8 @@ export type CreateSpeechSocket = (
 
 export type SpeechListenerHandlers = Readonly<{
 	onSpeechStarted(): void;
+	// ここまでの文字起こし。
+	onProgress(text: string): void;
 	// onSpeechStarted と必ず対で、同じ順に呼ぶ。
 	onSegment(segment: SpeechSegment): void;
 	// 使えなくなった。以後は何も呼ばない。
@@ -100,11 +102,6 @@ export class SpeechCppListener {
 			onMessage: (text) => this.#onMessage(text),
 			onClose: (reason) => this.#fail(new Error(`speech.cpp closed the connection: ${reason}`)),
 		});
-	}
-
-	// まだ区切れていない発話の、ここまでの文字起こし。
-	get ongoingText(): string {
-		return this.#utterances[0]?.text ?? "";
 	}
 
 	// 24kHzモノラルの符号付き16bitリトルエンディアンPCM。
@@ -207,7 +204,9 @@ export class SpeechCppListener {
 			}
 			case "conversation.item.input_audio_transcription.delta": {
 				const utterance = this.#find(event.item_id);
-				if (utterance !== undefined) utterance.text += event.delta;
+				if (utterance === undefined) return;
+				utterance.text += event.delta;
+				if (utterance === this.#utterances[0]) this.handlers.onProgress(utterance.text);
 				return;
 			}
 			case "conversation.item.input_audio_transcription.completed":
@@ -241,7 +240,10 @@ export class SpeechCppListener {
 			durationMs: utterance.stopped.endMs - utterance.startMs,
 			sttMs: Math.round(this.input.now() - utterance.stopped.at),
 		});
-		if (this.#utterances.length > 0) this.handlers.onSpeechStarted();
+		const [next] = this.#utterances;
+		if (next === undefined) return;
+		this.handlers.onSpeechStarted();
+		if (next.text !== "") this.handlers.onProgress(next.text);
 	}
 
 	#fail(error: Error): void {

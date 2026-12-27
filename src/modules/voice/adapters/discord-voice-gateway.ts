@@ -164,10 +164,6 @@ class DiscordVoiceLink implements VoiceLink {
 		this.#volume = Math.min(1, Math.max(0, volume));
 	}
 
-	ongoingSpeech(userId: string): string {
-		return this.#listeners.get(userId)?.ongoingText ?? "";
-	}
-
 	stop(): void {
 		const playing = this.#playing;
 		this.#playing = undefined;
@@ -245,6 +241,7 @@ class DiscordVoiceLink implements VoiceLink {
 	#openListener(userId: string): void {
 		const listener = this.options.openListener({
 			onSpeechStarted: () => this.handlers.onSpeechStarted(userId),
+			onProgress: (text) => this.handlers.onSpeechProgress(userId, text),
 			onSegment: (segment) => this.handlers.onSegment(userId, segment),
 			onFailed: (error) => {
 				this.options.logger.error("voice.listener.failed", { userId, error });

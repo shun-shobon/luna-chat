@@ -9,7 +9,7 @@ import { createRecordingLogger } from "../../observability/testing/recording-log
 import type { ToolOrigin } from "../../tool/domain/tool";
 import type { VoiceChannelRef } from "../domain/voice-event";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
-import type { TurnEndClassifierPort } from "../ports/turn-end-classifier-port";
+import type { TurnClassifierPort } from "../ports/turn-classifier-port";
 import type { VoiceLink, VoiceLinkHandlers } from "../ports/voice-gateway-port";
 import {
 	createFakeFront,
@@ -58,7 +58,10 @@ function setup(
 	const front = createFakeFront();
 	const classifier = {
 		classify: vi.fn<InterruptClassifierPort["classify"]>(async () => "interruption"),
-		hasFinished: vi.fn<TurnEndClassifierPort["hasFinished"]>(async () => true),
+		judgeTurn: vi.fn<TurnClassifierPort["judgeTurn"]>(async () => ({
+			finished: 0.7,
+			opener: null,
+		})),
 	};
 	const openResponder = vi.fn(async () => new VoiceResponder(front.stream, logger));
 	let ids = 0;
@@ -83,7 +86,6 @@ function setup(
 					get humanCount() {
 						return this.humans;
 					},
-					ongoingSpeech: () => "",
 					setMuted(muted) {
 						this.muted.push(muted);
 					},
@@ -100,6 +102,7 @@ function setup(
 			},
 		},
 		synthesizer: textSynthesizer,
+		speechTags: true,
 		classifier,
 		openResponder,
 		conversation: {
@@ -422,10 +425,42 @@ describe("VoiceChannelService", () => {
 
 			await speak("友達と。");
 
-			expect(classifier.hasFinished.mock.calls.map(([question]) => question)).toEqual([
+			expect(classifier.judgeTurn.mock.calls.map(([question]) => question)).toEqual([
 				{ heard: "旅行に行ってきたよ", lunaSaid: "" },
 				{ heard: "友達と。", lunaSaid: "誰と行ったの？" },
 			]);
+		});
+
+		it("判定が選んだひとことを、表の返事を待つ間に先に出す", async () => {
+			const { service, link, classifier, speak, frontCall } = setup();
+			classifier.judgeTurn.mockResolvedValue({ finished: 0.95, opener: "hee" });
+			await service.join({ target: { channelId: "500" }, mode: "voice" }, from(TEXT_SESSION));
+			await speak("猫を飼い始めたんだ");
+			await vi.advanceTimersByTimeAsync(0);
+			await settleMicrotasks();
+
+			expect(link().plays.map((play) => play.text)).toEqual(["[impressed]へえー。"]);
+			frontCall(0).say("名前は決めた？");
+			frontCall(0).end();
+			await settleMicrotasks();
+			link().finishPlaying();
+			await settleMicrotasks();
+			expect(link().plays.at(-1)?.text).toBe("名前は決めた？");
+		});
+
+		it("読み上げ中に聞こえた声は、区切れる前の文字起こしで割り込みと分かれば止める", async () => {
+			const { service, link, speak, commitTurn, frontCall } = setup();
+			await service.join({ target: { channelId: "500" }, mode: "voice" }, from(TEXT_SESSION));
+			await speak("昔話をして");
+			frontCall(0).say("むかしむかし。");
+			frontCall(0).end();
+			await commitTurn();
+
+			link().handlers.onSpeechStarted("42");
+			link().handlers.onSpeechProgress("42", "違う");
+			await settleMicrotasks();
+
+			expect(link().stops()).toBe(1);
 		});
 
 		it("表が出した依頼を、まだ渡していない会話記録と一緒に delegated イベントで会話へ渡す", async () => {

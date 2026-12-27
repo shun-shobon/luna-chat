@@ -1,6 +1,12 @@
 import type { LoggerPort } from "../../observability/ports/logger-port";
-import type { TurnEndClassifierPort } from "../ports/turn-end-classifier-port";
+import type { Opener } from "../domain/opener";
+import type { TurnClassifierPort } from "../ports/turn-classifier-port";
 import type { SpeechSegment } from "../ports/voice-gateway-port";
+
+// 言い終えた確率がこれ以上なら、続きを待たずに確定する。
+const SURELY_FINISHED = 0.9;
+// これに満たなければ、まだ続きを言う途中と見る。
+const LIKELY_FINISHED = 0.5;
 
 // 1人の話者がひと続きに話した内容。
 export type Turn = Readonly<{
@@ -15,7 +21,7 @@ export type Turn = Readonly<{
 }>;
 
 type TurnTrackerDependencies = Readonly<{
-	turnEndClassifier: TurnEndClassifierPort;
+	classifier: TurnClassifierPort;
 	// エージェントが直前に声に出したこと。短い答えが言い終えたものかを見分ける手がかりにする。
 	lunaSaid(): string;
 	// 取得できなくても失敗せず、代わりの名前を返す。
@@ -30,7 +36,8 @@ type TurnTrackerDependencies = Readonly<{
 export type TurnHandlers = Readonly<{
 	// 区切りの文字起こしが届いた。まだターンの終わりとは限らない。
 	onDraft(turn: Turn): void;
-	onCommit(turn: Turn): void;
+	// opener は返事の前に出すひとこと。判定が間に合わなかった時と、出さない方がよい時は null。
+	onCommit(turn: Turn, opener: Opener | null): void;
 	// 待っていた話者の声が、文字にならなかった。
 	onDiscard(userId: string): void;
 }>;
@@ -123,7 +130,7 @@ export class TurnTracker {
 		if (!pending.continuing) this.#arm(userId, pending);
 	}
 
-	// turnWaitMs の間に「まだ途中」と判定されたときだけ、unfinishedTurnWaitMs まで待ちを延ばす。
+	// 言い終えた見込みに応じて待ちを変える。判定が返るまでは turnWaitMs で確定するつもりで待つ。
 	#arm(userId: string, pending: Pending): void {
 		const turn = pending.turn;
 		if (turn === undefined) return;
@@ -131,24 +138,27 @@ export class TurnTracker {
 		const startedAt = now();
 		const controller = new AbortController();
 		let judged = false;
+		let opener: Opener | null = null;
 		const commit = (): void => {
 			controller.abort();
 			if (!judged) logger.warn("voice.turn.judgement_late", { userId });
 			this.#pending.delete(userId);
-			this.handlers.onCommit(turn);
+			this.handlers.onCommit(turn, opener);
 		};
 		const wait: Wait = { controller, timer: setTimeout(commit, turnWaitMs) };
 		pending.wait = wait;
-		this.dependencies.turnEndClassifier
-			.hasFinished({ heard: turn.text, lunaSaid: this.dependencies.lunaSaid() }, controller.signal)
-			.then((finished) => {
+		this.dependencies.classifier
+			.judgeTurn({ heard: turn.text, lunaSaid: this.dependencies.lunaSaid() }, controller.signal)
+			.then((verdict) => {
 				if (controller.signal.aborted) return;
 				judged = true;
+				({ opener } = verdict);
 				const classifyMs = Math.round(now() - startedAt);
-				logger.info("voice.turn.judged", { userId, finished, classifyMs });
-				if (finished) return;
+				logger.info("voice.turn.judged", { userId, ...verdict, classifyMs });
+				if (verdict.finished >= LIKELY_FINISHED && verdict.finished < SURELY_FINISHED) return;
 				clearTimeout(wait.timer);
-				wait.timer = setTimeout(commit, Math.max(0, unfinishedTurnWaitMs - classifyMs));
+				const waitMs = verdict.finished >= SURELY_FINISHED ? 0 : unfinishedTurnWaitMs - classifyMs;
+				wait.timer = setTimeout(commit, Math.max(0, waitMs));
 			})
 			.catch((error: unknown) => {
 				if (controller.signal.aborted) return;

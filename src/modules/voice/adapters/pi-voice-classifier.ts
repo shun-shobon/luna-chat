@@ -1,10 +1,10 @@
 import { createModels } from "@earendil-works/pi-ai";
 import type {
-	ClassifierAnswer,
 	ClassifierApi,
 	ClassifierContext,
 	ClassifierModel,
 	ClassifierQuestion,
+	ClassifierResult,
 	FetchFunction,
 	Models,
 } from "@earendil-works/pi-ai";
@@ -17,9 +17,8 @@ import type {
 	InterruptQuestion,
 	InterruptVerdict,
 } from "../ports/interrupt-classifier-port";
-import type { TurnEndClassifierPort, TurnEndQuestion } from "../ports/turn-end-classifier-port";
+import type { TurnClassifierPort, TurnQuestion, TurnVerdict } from "../ports/turn-classifier-port";
 
-const QUESTION = "turn";
 const VerdictSchema = z.enum(["interruption", "backchannel", "not_to_luna"]);
 
 const INTERRUPT_INSTRUCTIONS =
@@ -34,21 +33,36 @@ const INTERRUPT_CRITERIA: Readonly<Record<InterruptVerdict, string>> = {
 		"Speech not meant for the AI: talking to someone else in the call, to themselves, or to someone off the call.",
 };
 
-const TURN_END_QUESTION: ClassifierQuestion = {
+const OpenerSchema = z.enum(["none", "un", "hee", "uun", "sokka"]);
+
+const FINISHED_QUESTION = {
 	type: "bool",
 	instructions:
-		"A person is talking with an AI in a voice chat and has just paused briefly. heard is a speech-to-text transcript of what they have said in this turn so far, usually Japanese. luna_said is what the AI said just before it, or empty. Decide whether they have finished their turn, so the AI should answer now, or paused partway and are about to continue.",
+		"A person is talking with an AI in a voice chat and has just paused briefly. heard is a speech-to-text transcript of what they have said in this turn so far, usually casual spoken Japanese with fillers, restarts and recognition errors. luna_said is what the AI said just before it, or empty. Decide from how the last clause ends whether they have finished their turn, so the AI should answer now, or paused partway and are about to continue.",
 	criteria: {
-		true: "They finished: a complete request, question, statement or answer the AI can respond to, a greeting, thanks, or calling the AI by its name to get its attention, including short answers to luna_said and sentences that politely trail off with けど or から but already say what they want.",
+		true: "The last clause completes a thought: a request, question, answer, greeting, thanks, calling the AI by its name, or a remark or opinion, however rambling the way there. Spoken Japanese often closes softly, as in 〜かな, 〜なあ, 〜と思ってる, 〜気がする, 〜んだよね, 〜って感じ, or trails off with けど or から after the main point is already said.",
 		false:
-			"They are partway: the thought is missing its main point, they are searching for words, listing or telling steps, or building up to what they want to say.",
+			"The last clause is left open: it stops at a particle, a noun with no predicate, a connective such as て, たら, ので or とか that leads into what comes next, a filler, a stalling phrase such as そうだなあ or なんだろう, or an announcement that something is about to be said, such as 聞きたいことがあって or 思ったんだけどさ; the main point has not come yet.",
 	},
-};
+} as const satisfies ClassifierQuestion;
+const OPENER_QUESTION = {
+	type: "choice",
+	instructions:
+		"Pick the short sound the AI would naturally make first, while it works out its reply to heard.",
+	criteria: {
+		none: "No sound: heard is a greeting, thanks, a goodbye, a call by name, a request to stop or wait, a question the AI can answer at once, something not meant for the AI, or the person is still partway.",
+		un: "うん: they shared a thought, opinion or plan, or asked the AI to do something. The usual choice for a remark.",
+		hee: "へえ: they told news or a fact that is new, surprising or interesting.",
+		uun: "うーん: they asked the AI a question that takes real thought, such as for advice or an opinion.",
+		sokka:
+			"そっか: they told of trouble, tiredness, a change of plans, or the reason for something.",
+	},
+} as const satisfies ClassifierQuestion;
 // 認識モデルは文の途中でも句点を付けることがある。言い終えた印と読ませないよう外して渡す。
 const TRAILING_PERIODS = /[。．.]+$/u;
 
 // 判定は pi-ai の classify に任せ、提供元（OpenAI の Decisions API、TypeSafe の Jev）は設定で選ぶ。
-export class PiVoiceClassifier implements InterruptClassifierPort, TurnEndClassifierPort {
+export class PiVoiceClassifier implements InterruptClassifierPort, TurnClassifierPort {
 	private constructor(
 		private readonly models: Models,
 		private readonly model: ClassifierModel<ClassifierApi>,
@@ -76,9 +90,15 @@ export class PiVoiceClassifier implements InterruptClassifierPort, TurnEndClassi
 	}
 
 	async classify(question: InterruptQuestion, signal: AbortSignal): Promise<InterruptVerdict> {
-		const answer = await this.#ask(
+		const { turn: answer } = await this.#ask(
 			{ luna_is_saying: question.lunaSaying, heard: question.heard },
-			{ type: "choice", instructions: INTERRUPT_INSTRUCTIONS, criteria: INTERRUPT_CRITERIA },
+			{
+				turn: {
+					type: "choice",
+					instructions: INTERRUPT_INSTRUCTIONS,
+					criteria: INTERRUPT_CRITERIA,
+				},
+			},
 			signal,
 		);
 		if (answer?.type !== "choice") {
@@ -87,26 +107,27 @@ export class PiVoiceClassifier implements InterruptClassifierPort, TurnEndClassi
 		return VerdictSchema.parse(answer.choice);
 	}
 
-	async hasFinished(question: TurnEndQuestion, signal: AbortSignal): Promise<boolean> {
-		const answer = await this.#ask(
+	async judgeTurn(question: TurnQuestion, signal: AbortSignal): Promise<TurnVerdict> {
+		const { finished, opener } = await this.#ask(
 			{ luna_said: question.lunaSaid, heard: question.heard.replace(TRAILING_PERIODS, "") },
-			TURN_END_QUESTION,
+			{ finished: FINISHED_QUESTION, opener: OPENER_QUESTION },
 			signal,
 		);
-		if (answer?.type !== "bool") {
-			throw new Error("turn end classification returned no bool");
+		if (finished?.type !== "bool" || opener?.type !== "choice") {
+			throw new Error("turn classification returned no answer");
 		}
-		return answer.probability >= 0.5;
+		const choice = OpenerSchema.parse(opener.choice);
+		return { finished: finished.probability, opener: choice === "none" ? null : choice };
 	}
 
 	async #ask(
 		state: ClassifierContext["state"],
-		question: ClassifierQuestion,
+		questions: ClassifierContext["questions"],
 		signal: AbortSignal,
-	): Promise<ClassifierAnswer | undefined> {
+	): Promise<ClassifierResult["answers"]> {
 		const result = await this.models.classify(
 			this.model,
-			{ state, questions: { [QUESTION]: question } },
+			{ state, questions },
 			{
 				signal,
 				timeoutMs: this.options.timeoutMs,
@@ -118,6 +139,6 @@ export class PiVoiceClassifier implements InterruptClassifierPort, TurnEndClassi
 		if (result.stopReason !== "stop") {
 			throw new Error(result.errorMessage ?? `voice classification ${result.stopReason}`);
 		}
-		return result.answers[QUESTION];
+		return result.answers;
 	}
 }
