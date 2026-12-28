@@ -16,7 +16,7 @@ workflows:
         - 'docker/setup-buildx-action@v4.4.1'
         - 'docker/setup-qemu-action@v4.4.0'
         - 'jdx/mise-action@v5.7.0'
-        - 'shun-shobon/easy-release@v0.3.0'
+        - 'shun-shobon/easy-release@v0.4.0'
 dependencies:
     'actions/attest@v4.2.2':
         ref: 'v4.2.2'
@@ -58,8 +58,8 @@ dependencies:
         commit: 'sha1-c722c743dbd892aaee8cd40b27c07c71f159aa28'
         owner_id: 216188
         repo_id: 738284564
-    'shun-shobon/easy-release@v0.3.0':
-        ref: 'v0.3.0'
-        commit: 'sha1-4dd5d025b5fb6d04d5399bbcf61d7d691bda539c'
+    'shun-shobon/easy-release@v0.4.0':
+        ref: 'v0.4.0'
+        commit: 'sha1-e87e73da0014a4aef71456e372113958a160ce41'
         owner_id: 37236438
         repo_id: 1403913954
