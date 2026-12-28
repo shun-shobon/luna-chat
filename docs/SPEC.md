@@ -205,10 +205,6 @@ model = "claude-code/claude-fable-5-2"
 thinking = "high"
 description = "Hard work that needs deep reasoning, such as complex implementation, debugging, or design."
 
-[models.compaction]
-model = "openai-codex/gpt-6.1-terra"
-thinking = "low"
-
 [models.voice]
 model = "claude-code/claude-haiku-5-5"
 thinking = "off"
@@ -260,7 +256,7 @@ thinking = "off"
 
 ## 記録の保持
 
-エージェントのセッションは `LUNA_HOME/sessions/<YYYY-MM-DD>/<セッションID>.jsonl` に記録する。1行目はセッションの種類・ラベル・モデル、2行目はシステムプロンプトとし、以後はメッセージ（入力、モデルの応答、ツールの結果）・モデルの変更・圧縮の内容を1行ずつ追記する。日付は開いた日のローカル日付とする。Lunaを再起動しても会話とイベント実行のセッションは復元しない。作業エージェントのセッションは、続きの実行の時に記録から開き直し（[agent.md](./agent.md) の「記録からの再開」）、同じファイルに追記を続ける。
+エージェントのセッションは `LUNA_HOME/sessions/<YYYY-MM-DD>/<セッションID>.jsonl` に記録する。1行目はセッションの種類・ラベル・モデル、2行目はシステムプロンプトとし、以後はメッセージ（入力、モデルの応答、ツールの結果）・モデルの変更・圧縮の位置を1行ずつ追記する。日付は開いた日のローカル日付とする。Lunaを再起動しても会話とイベント実行のセッションは復元しない。作業エージェントのセッションは、続きの実行の時に記録から開き直し（[agent.md](./agent.md) の「記録からの再開」）、同じファイルに追記を続ける。
 
 記録の中の画像は `LUNA_HOME/sessions/blobs/<ハッシュの先頭2文字>/<ハッシュ>.<拡張子>` に1枚ずつ保存し、記録には画像の代わりに参照 `{ "type": "image_ref", "sha256": "<ハッシュ>", "mimeType": "<保存した形式>" }` を書く。ハッシュは変換前の画像のSHA-256とし、同じ画像は1つだけ保存する。PNGは品質80の非可逆WebPに変換する。WebPの方が大きい場合と、変換に失敗した場合（warnログ `agent.pi.transcript_image_encode_failed`）はPNGのまま保存する。JPEG・WebP・GIFは変換しない。それ以外の形式の画像は記録に直接書く。変換するのは記録に残す画像だけで、エージェントが見る画像と元のファイルは変えない。画像を保存できなければ、記録の書き込みの失敗と同じ扱いとする。
 
