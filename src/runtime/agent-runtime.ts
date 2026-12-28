@@ -133,7 +133,6 @@ export function validateModelSelections(
 
 export function createPiAgentRuntime(input: {
 	backend: ChatGptBackend;
-	compactionModel: () => ModelSelection;
 	lunaHomeDir: string;
 	logger: LoggerPort;
 	models: Models;
@@ -159,7 +158,6 @@ export function createPiAgentRuntime(input: {
 		sessionSettings: () => ({
 			requestTimeoutMs: input.requestTimeoutMs(),
 			compaction: {
-				model: input.compactionModel(),
 				reserveTokens: COMPACTION_RESERVE_TOKENS,
 				keepRecentTokens: COMPACTION_KEEP_RECENT_TOKENS,
 			},

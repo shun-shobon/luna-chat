@@ -259,7 +259,6 @@ export async function startLunaApplication(
 	const memoryViews = new MemoryFileViews(workspace.workspaceDir);
 	const agent = createPiAgentRuntime({
 		backend,
-		compactionModel: () => config.current.models.compaction,
 		lunaHomeDir: workspace.lunaHomeDir,
 		logger,
 		models,

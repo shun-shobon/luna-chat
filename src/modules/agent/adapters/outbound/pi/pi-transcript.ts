@@ -15,7 +15,7 @@ export function transcriptFilePath(root: string, openedAt: Date, sessionId: stri
 
 // listener を止めないよう書き込みは待たずに順に積み、close で待つ。
 export class TranscriptWriter {
-	readonly #filePath: string;
+	readonly filePath: string;
 	readonly #images: TranscriptImageStore;
 	readonly #logger: LoggerPort;
 	readonly #sessionId: string;
@@ -27,7 +27,7 @@ export class TranscriptWriter {
 		logger: LoggerPort;
 		sessionId: string;
 	}) {
-		this.#filePath = input.filePath;
+		this.filePath = input.filePath;
 		this.#images = input.images;
 		this.#logger = input.logger;
 		this.#sessionId = input.sessionId;
@@ -42,12 +42,12 @@ export class TranscriptWriter {
 				const line =
 					text ?? JSON.stringify({ ...record, message: await this.#images.detach(message) });
 				// 保持期間の掃除が空の日付ディレクトリを消すことがあるため、毎回作り直す。
-				await mkdir(path.dirname(this.#filePath), { recursive: true });
-				await appendFile(this.#filePath, `${line}\n`, "utf8");
+				await mkdir(path.dirname(this.filePath), { recursive: true });
+				await appendFile(this.filePath, `${line}\n`, "utf8");
 			} catch (error: unknown) {
 				this.#logger.error("agent.pi.transcript_write_failed", {
 					error: error instanceof Error ? error.message : String(error),
-					filePath: this.#filePath,
+					filePath: this.filePath,
 					sessionId: this.#sessionId,
 				});
 			}

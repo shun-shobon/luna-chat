@@ -1,19 +1,15 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage, Message, UserMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
 import { findCutPoint } from "@earendil-works/pi-coding-agent";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
 import { toLlmMessage } from "./luna-input-message";
-
-const SUMMARY_PREFIX =
-	"The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
-const SUMMARY_SUFFIX = "\n</summary>";
+import { createHandoffMessage } from "./pi-handoff-message";
 
 export type CompactionState = Readonly<{
 	// 添字ではなく参照で持つ。run ごとに pi が配列を作り直すため。
 	firstKeptMessage: AgentMessage;
-	summary: string;
-	summaryMessage: UserMessage;
+	handoffMessage: UserMessage;
 }>;
 
 export type PromptUsage = Readonly<{ index: number; tokens: number }>;
@@ -38,16 +34,12 @@ function isUsableAssistant(message: AgentMessage): message is AssistantMessage {
 	);
 }
 
-export type SummarizationTarget = Readonly<{
-	cutIndex: number;
-	messages: Message[];
-}>;
-
-export function selectSummarizationTarget(
+// 前回の切り口より後で切れる位置がなければ undefined を返す。
+export function selectCutIndex(
 	messages: readonly AgentMessage[],
 	previous: CompactionState | undefined,
 	keepRecentTokens: number,
-): SummarizationTarget | undefined {
+): number | undefined {
 	const startIndex = previous === undefined ? 0 : messages.indexOf(previous.firstKeptMessage);
 	if (startIndex < 0) {
 		return undefined;
@@ -59,11 +51,20 @@ export function selectSummarizationTarget(
 		messages.length,
 		keepRecentTokens,
 	);
-	const target = messages.slice(startIndex, firstKeptEntryIndex).flatMap((message) => {
-		const converted = toLlmMessage(message);
-		return converted === undefined || converted.role === "system" ? [] : [converted];
-	});
-	return target.length === 0 ? undefined : { cutIndex: firstKeptEntryIndex, messages: target };
+	const cutIndex = Math.min(firstKeptEntryIndex, findUnreadIndex(messages));
+	const omitsConversation = messages
+		.slice(startIndex, cutIndex)
+		.some((message) => message.role !== "system");
+	return omitsConversation ? cutIndex : undefined;
+}
+
+// モデルがまだ読んでいない入力とツールの結果が始まる位置。引き継ぎは読み終えた過去として渡すため、ここより後では切らない。
+function findUnreadIndex(messages: readonly AgentMessage[]): number {
+	const replyIndex = messages.findLastIndex(isUsableAssistant);
+	const reply = messages[replyIndex];
+	const calledTools =
+		reply?.role === "assistant" && reply.content.some((block) => block.type === "toolCall");
+	return calledTools ? replyIndex : replyIndex + 1;
 }
 
 // findCutPoint は SessionEntry を受け取るが、見るのは type と message だけ。
@@ -78,22 +79,25 @@ function toSessionEntry(message: AgentMessage, index: number): SessionEntry {
 }
 
 export function createCompactionState(
-	firstKeptMessage: AgentMessage,
-	summary: string,
-	timestamp: number,
+	input: Readonly<{
+		messages: readonly AgentMessage[];
+		firstKeptMessage: AgentMessage;
+		transcriptPath: string;
+		timestamp: number;
+	}>,
 ): CompactionState {
+	const { messages, firstKeptMessage, transcriptPath, timestamp } = input;
 	return {
 		firstKeptMessage,
-		summary,
-		summaryMessage: {
-			role: "user",
-			content: [{ type: "text", text: `${SUMMARY_PREFIX}${summary}${SUMMARY_SUFFIX}` }],
+		handoffMessage: createHandoffMessage({
+			transcriptPath,
+			omitted: messages.slice(0, messages.indexOf(firstKeptMessage)),
 			timestamp,
-		},
+		}),
 	};
 }
 
-// 記録の messages は書き換えず、送る分だけ「切り口より前の system → 要約 → 切り口以降」に置き換える。
+// 記録の messages は書き換えず、送る分だけ「切り口より前の system → 引き継ぎ → 切り口以降」に置き換える。
 // 切り口より前の system も残すのは、ツールの追加・削除の宣言が後続の system に載ることがあるため。
 export function applyCompaction(
 	messages: readonly AgentMessage[],
@@ -105,7 +109,7 @@ export function applyCompaction(
 	}
 	return [
 		...messages.slice(0, cutIndex).filter((message) => message.role === "system"),
-		state.summaryMessage,
+		state.handoffMessage,
 		...messages.slice(cutIndex),
 	];
 }
