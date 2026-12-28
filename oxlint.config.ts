@@ -3,6 +3,11 @@ import { shun_shobon } from "@shun-shobon/oxlint-config";
 export default shun_shobon(
 	{},
 	{
+		rules: {
+			// `x == null || !x.isY()` も指摘されるが、`!x?.isY()` は strict-boolean-expressions に、`!== true` は
+			// no-unnecessary-boolean-literal-compare に違反し、`?? false` では型が絞り込まれないため、直せる書き方がない
+			"typescript/prefer-optional-chain": "off",
+		},
 		overrides: [
 			{
 				// test.extend で作った it も、vitest の it と同じくテストのブロックとして扱う
