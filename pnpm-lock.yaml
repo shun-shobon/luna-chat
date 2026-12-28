@@ -199,7 +199,7 @@ importers:
         version: 1.11.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)(zod@4.6.7)
       '@hono/node-server':
         specifier: 2.2.0
-        version: 2.2.0(hono@4.13.28)
+        version: 2.2.0(hono@5.0.5)
       chokidar:
         specifier: 6.0.1
         version: 6.0.1
@@ -213,8 +213,8 @@ importers:
         specifier: 14.29.0
         version: 14.29.0
       hono:
-        specifier: 4.13.28
-        version: 4.13.28
+        specifier: 5.0.5
+        version: 5.0.5
       opusscript:
         specifier: 0.1.1
         version: 0.1.1
@@ -2253,9 +2253,9 @@ packages:
   highlight.js@10.7.3:
     resolution: {integrity: sha512-tzcUFauisWKNHaRkN4Wjl/ZA07gENAjFl3J/c480dprkGTg5EQstgaNFqBfUqCq54kZRIEcreTsAgF/m2quD7A==}
 
-  hono@4.13.28:
-    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
-    engines: {node: '>=16.9.0'}
+  hono@5.0.5:
+    resolution: {integrity: sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw==}
+    engines: {node: '>=22.12.0'}
 
   hookable@6.1.2:
     resolution: {integrity: sha512-+abwxtiEA52GCVIsQqut3S/uKTbUwYIp4Pe/vv+6py5XiXBCqMZHg6pA6Y5qhgLSEys0/cYuPbO0z1QFj5ZCmg==}
@@ -3464,9 +3464,9 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@hono/node-server@2.2.0(hono@4.13.28)':
+  '@hono/node-server@2.2.0(hono@5.0.5)':
     dependencies:
-      hono: 4.13.28
+      hono: 5.0.5
 
   '@img/colour@1.1.0': {}
 
@@ -4583,7 +4583,7 @@ snapshots:
 
   highlight.js@10.7.3: {}
 
-  hono@4.13.28: {}
+  hono@5.0.5: {}
 
   hookable@6.1.2: {}
 
