@@ -22,12 +22,16 @@ const ALL_OPTION: SelectionOption = { key: "all", label: "すべて", selection:
 
 export const NO_FILTER: UsageFilter = { model: ALL_SELECTION, kind: ALL_SELECTION };
 
-function selectionKey(value: string | null): string {
+export function selectionKey(value: string | null): string {
 	// "all" と重ならないよう、値はJSONの文字列表現で区別する（null は "null"、文字列は引用符付き）。
 	return JSON.stringify(value);
 }
 
-function compareValues(left: string | null, right: string | null): number {
+export function valueLabel(value: string | null): string {
+	return value ?? "不明";
+}
+
+export function compareValues(left: string | null, right: string | null): number {
 	// 「不明」は最後に置く。
 	if (left == null) {
 		return right == null ? 0 : 1;
@@ -45,7 +49,7 @@ export function selectionOptions(days: readonly UsageDay[], field: GroupField): 
 
 	const valueOptions = sorted.map((value): SelectionOption => ({
 		key: selectionKey(value),
-		label: value ?? "不明",
+		label: valueLabel(value),
 		selection: { type: "value", value },
 	}));
 

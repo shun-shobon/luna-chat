@@ -35,9 +35,7 @@ export type UsageDay = z.infer<typeof usageDaySchema>;
 // GET /api/usage の応答。
 export const dailyUsageSchema = z.array(usageDaySchema).readonly();
 
-export const ZERO_TOKENS: TokenCounts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-
-export function addTokenCounts(left: TokenCounts, right: TokenCounts): TokenCounts {
+function addTokenCounts(left: TokenCounts, right: TokenCounts): TokenCounts {
 	return {
 		input: left.input + right.input,
 		output: left.output + right.output,

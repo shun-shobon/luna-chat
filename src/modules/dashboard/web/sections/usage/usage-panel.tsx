@@ -2,8 +2,12 @@ import { lazy, Suspense, useMemo, useState } from "react";
 
 import type { UsageDay } from "../../../domain/token-usage";
 import { useDailyUsage } from "../../api/use-daily-usage";
+import { EmptyState } from "../../components/empty-state";
 import { Panel } from "../../components/panel";
-import { dailyTotals, periodTotal } from "./usage-aggregation";
+import { summarizeUsage } from "./usage-aggregation";
+import { createBreakdown } from "./usage-breakdown";
+import type { BreakdownField } from "./usage-breakdown";
+import { UsageBreakdownSwitch } from "./usage-breakdown-switch";
 import { keepAvailableSelection, NO_FILTER, selectionOptions } from "./usage-filter";
 import type { UsageFilter } from "./usage-filter";
 import { UsageFilters } from "./usage-filters";
@@ -36,6 +40,7 @@ function UsageStatus({ hasData, error }: Readonly<{ hasData: boolean; error: Err
 
 function UsageContent({ days }: Readonly<{ days: readonly UsageDay[] }>) {
 	const [filter, setFilter] = useState<UsageFilter>(NO_FILTER);
+	const [field, setField] = useState<BreakdownField>("token");
 
 	const modelOptions = selectionOptions(days, "model");
 	const kindOptions = selectionOptions(days, "kind");
@@ -43,8 +48,11 @@ function UsageContent({ days }: Readonly<{ days: readonly UsageDay[] }>) {
 	const model = keepAvailableSelection(filter.model, modelOptions);
 	const kind = keepAvailableSelection(filter.kind, kindOptions);
 
-	// グラフは定義が変わると描き直すため、日別の合計は入力が変わったときだけ作り直す。
-	const totals = useMemo(() => dailyTotals(days, { model, kind }), [days, model, kind]);
+	// グラフは定義が変わると描き直すため、集計は入力が変わったときだけ作り直す。
+	const summary = useMemo(
+		() => summarizeUsage(days, { model, kind }, createBreakdown(days, field)),
+		[days, model, kind, field],
+	);
 
 	return (
 		<>
@@ -60,11 +68,18 @@ function UsageContent({ days }: Readonly<{ days: readonly UsageDay[] }>) {
 					setFilter({ model, kind: selection });
 				}}
 			/>
-			<UsageTotals total={periodTotal(totals)} />
-			<Suspense fallback={<p className="usage-status">グラフを読み込んでいます…</p>}>
-				<UsageChart totals={totals} />
-			</Suspense>
-			<UsageTable totals={totals} />
+			<UsageBreakdownSwitch field={field} onChange={setField} />
+			{summary.totals.length === 0 ? (
+				<EmptyState message="条件に合う使用量はありません" />
+			) : (
+				<>
+					<UsageTotals totals={summary.totals} />
+					<Suspense fallback={<p className="usage-status">グラフを読み込んでいます…</p>}>
+						<UsageChart summary={summary} />
+					</Suspense>
+					<UsageTable summary={summary} />
+				</>
+			)}
 		</>
 	);
 }

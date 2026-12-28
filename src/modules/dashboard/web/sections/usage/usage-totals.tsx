@@ -1,19 +1,19 @@
-import { sumTokenFields, TOKEN_FIELDS } from "../../../domain/token-usage";
-import type { TokenCounts } from "../../../domain/token-usage";
 import { formatTokenCount } from "../../format/tokens";
+import { sumSegments } from "./usage-aggregation";
+import type { SeriesTokens } from "./usage-aggregation";
 
-export function UsageTotals({ total }: Readonly<{ total: TokenCounts }>) {
+export function UsageTotals({ totals }: Readonly<{ totals: readonly SeriesTokens[] }>) {
 	return (
 		<dl className="usage-totals">
-			{TOKEN_FIELDS.map((field) => (
-				<div key={field}>
-					<dt>{field}</dt>
-					<dd>{formatTokenCount(total[field])}</dd>
+			{totals.map(({ series, tokens }) => (
+				<div key={series.key}>
+					<dt>{series.label}</dt>
+					<dd>{formatTokenCount(tokens)}</dd>
 				</div>
 			))}
 			<div>
 				<dt>合計</dt>
-				<dd>{formatTokenCount(sumTokenFields(total))}</dd>
+				<dd>{formatTokenCount(sumSegments(totals))}</dd>
 			</div>
 		</dl>
 	);
