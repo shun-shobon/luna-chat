@@ -31,7 +31,6 @@ describe("application flow", () => {
 				},
 				heartbeat: { ...DEFAULT_WORKSPACE_CONFIG.heartbeat, enabled: false },
 				models: {
-					compaction: model,
 					conversation: model,
 					event: model,
 					voice: model,

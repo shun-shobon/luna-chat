@@ -28,7 +28,7 @@ const NATIVE_REPLAY_DIAGNOSTIC = "claude-code.native-assistant.v1";
 export const NATIVE_TOOL_CHANGES_BETA = "mid-conversation-tool-changes-2026-07-01";
 export const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
-// 思考ブロックは、書かれた時点の system・ツール・履歴が変わると API に拒まれる。luna は要約への置き換えや再開でそれらを変えるため、合わなくなった思考だけを外して続けさせる。
+// 思考ブロックは、書かれた時点の system・ツール・履歴が変わると API に拒まれる。luna は圧縮での置き換えや再開でそれらを変えるため、合わなくなった思考だけを外して続けさせる。
 const ADAPTIVE_THINKING = {
 	type: "adaptive",
 	block_binding: { prefix_mismatch_behavior: "drop_block" },

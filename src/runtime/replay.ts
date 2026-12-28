@@ -99,7 +99,7 @@ export async function runReplay(input: {
 		retryDelaysMs: [15_000],
 		sessionSettings: () => ({
 			requestTimeoutMs: input.requestTimeoutMs,
-			compaction: { model: input.model, reserveTokens: 16_384, keepRecentTokens: 20_000 },
+			compaction: { reserveTokens: 16_384, keepRecentTokens: 20_000 },
 		}),
 		createHarnessTools: (spec, context) =>
 			createReplayHarnessTools(spec, context, input.backend, record),

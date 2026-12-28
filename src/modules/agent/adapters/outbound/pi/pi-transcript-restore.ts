@@ -9,7 +9,7 @@ import type { TranscriptImageStore } from "./pi-transcript-images";
 export type RestoredConversation = Readonly<{
 	// 先頭の system は開き直す時の新しいものに置き換えるため含めない。
 	messages: readonly AgentMessage[];
-	compaction: Readonly<{ firstKeptMessage: AgentMessage; summary: string; at: number }> | undefined;
+	compaction: Readonly<{ firstKeptMessage: AgentMessage; at: number }> | undefined;
 }>;
 
 const timestamp = z.number();
@@ -95,7 +95,6 @@ const recordSchema = z.discriminatedUnion("type", [
 		type: z.literal("compaction"),
 		at: z.iso.datetime({ offset: true }),
 		firstKeptIndex: z.number().int().min(0),
-		summary: z.string(),
 	}),
 ]);
 
@@ -147,7 +146,7 @@ function restoreConversation(
 			if (firstKeptMessage === undefined) {
 				throw new Error(`Compaction cut point is outside the transcript: ${filePath}`);
 			}
-			compaction = { firstKeptMessage, summary: record.summary, at: Date.parse(record.at) };
+			compaction = { firstKeptMessage, at: Date.parse(record.at) };
 			continue;
 		}
 		if (record.type !== "message") {

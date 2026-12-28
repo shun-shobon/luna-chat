@@ -25,7 +25,6 @@ export const CONVERSATION_PHASE_LABELS = {
 	opening: { label: "セッション準備中", tone: "busy" },
 	running: { label: "考え中", tone: "busy" },
 	retry_wait: { label: "再試行待ち", tone: "bad" },
-	compacting: { label: "文脈を圧縮中", tone: "busy" },
 	idle: { label: "待機中", tone: "idle" },
 	closing: { label: "終了処理中", tone: "wait" },
 } as const satisfies Record<Conversation["phase"], StatusLabel>;
@@ -36,7 +35,6 @@ export const EVENT_PHASE_LABELS = {
 	opening: { label: "セッション準備中", tone: "busy" },
 	running: { label: "考え中", tone: "busy" },
 	retry_wait: { label: "再試行待ち", tone: "bad" },
-	compacting: { label: "文脈を圧縮中", tone: "busy" },
 } as const satisfies Record<EventExecution["phase"], StatusLabel>;
 
 export const TASK_STATUS_LABELS = {

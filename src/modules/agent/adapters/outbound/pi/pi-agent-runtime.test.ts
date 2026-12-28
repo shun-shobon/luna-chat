@@ -102,7 +102,6 @@ async function setup(
 	const sessionSettings = vi.fn(() => ({
 		requestTimeoutMs: 60_000,
 		compaction: {
-			model: { provider: "faux", model: "faux-1", thinking: "off" } as const,
 			reserveTokens: options.reserveTokens ?? 16_384,
 			keepRecentTokens: options.keepRecentTokens ?? 20_000,
 		},
@@ -844,22 +843,16 @@ describe("エラーと再試行", () => {
 describe("圧縮", () => {
 	const bigText = (label: string) => `${label}:${"あいうえお".repeat(800)}`;
 
-	it("直近の usage が上限を超えたら要約し、以後のリクエストは要約で置き換える", async () => {
+	it("直近の usage が上限を超えたら、モデルを呼ばずに古い部分を引き継ぎへ置き換える", async () => {
 		const { runtime, faux, transcriptDir } = await setup({
 			models: [{ id: "faux-1", contextWindow: 1_000 }],
 			reserveTokens: 200,
 			keepRecentTokens: 50,
 		});
 		const requests: { context: TranscriptContext; model: string }[] = [];
-		const phases: string[] = [];
 		const session = runtime.open(spec());
 		faux.setResponses([
 			capture(requests, "了解1"),
-			(context) => {
-				phases.push(session.status().phase);
-				requests.push({ context, model: "summary" });
-				return fauxAssistantMessage("要約本文");
-			},
 			capture(requests, "了解2"),
 			capture(requests, "了解3"),
 		]);
@@ -869,30 +862,22 @@ describe("圧縮", () => {
 		await session.run([input("D")]);
 		await session.close();
 
-		expect(faux.state.callCount).toBe(4);
-		expect(phases).toEqual(["compacting"]);
-		const summaryPrompt = texts(requests[1]?.context.messages ?? [], "user").join("\n");
-		expect(summaryPrompt).toContain("<conversation>");
-		expect(summaryPrompt).toContain("A:あいう");
-		expect(summaryPrompt).not.toContain("C:あいう");
-
-		const afterCompaction = requests[2]?.context.messages ?? [];
-		expect(afterCompaction[0]?.role).toBe("system");
+		expect(faux.state.callCount).toBe(3);
+		const afterCompaction = requests[1]?.context.messages ?? [];
+		expect(afterCompaction.map((message) => message.role)).toEqual(["system", "user", "user"]);
 		const userTexts = texts(afterCompaction, "user");
-		expect(userTexts[0]).toContain("<summary>\n要約本文\n</summary>");
-		expect(userTexts.join("\n")).not.toContain("A:あいう");
+		expect(userTexts[0]).toContain(
+			`Complete record: ${path.join(transcriptDir, formatLocalDate(NOW), `${session.id}.jsonl`)}\n`,
+		);
+		expect(userTexts[0]).toContain("[input discord_message 2026-11-14 12:00 JST（土）] A:あいう");
+		expect(userTexts[0]).toContain("[you] 了解1");
+		expect(userTexts[0]).not.toContain("C:あいう");
 		expect(userTexts[1]).toContain("C:あいう");
 
-		const nextRequestUserTexts = texts(requests[3]?.context.messages ?? [], "user");
-		expect(nextRequestUserTexts[0]).toBe(userTexts[0]);
-		expect(nextRequestUserTexts.at(-1)).toBe(
-			'<luna_input kind="discord_message">\n現在 2026-11-14 12:00 JST（土）\nD\n</luna_input>',
-		);
-
 		const transcript = await readTranscript(transcriptDir, session.id);
-		expect(transcript.filter((line) => line.type === "compaction")).toEqual([
-			expect.objectContaining({ summary: "要約本文", firstKeptIndex: 3 }),
-		]);
+		expect(transcript.find((line) => line.type === "compaction")).toMatchObject({
+			firstKeptIndex: 3,
+		});
 		const recordedInputs = transcript.flatMap((line) => {
 			const parsed = z
 				.object({ message: z.object({ role: z.literal("luna_input"), text: z.string() }) })
@@ -902,25 +887,66 @@ describe("圧縮", () => {
 		expect(recordedInputs).toEqual(["A:", "C:", "D"]);
 	});
 
-	it("要約の一時的な失敗も run のエラーとして再試行する", async () => {
+	it("圧縮を重ねても、引き継ぎは元のメッセージから作り直す", async () => {
 		const { runtime, faux } = await setup({
 			models: [{ id: "faux-1", contextWindow: 1_000 }],
 			reserveTokens: 200,
 			keepRecentTokens: 50,
 		});
+		const requests: { context: TranscriptContext; model: string }[] = [];
 		faux.setResponses([
-			fauxAssistantMessage("了解1"),
-			errorStep("fetch failed"),
-			fauxAssistantMessage("要約本文"),
-			fauxAssistantMessage("了解2"),
+			capture(requests, "了解1"),
+			capture(requests, "了解2"),
+			capture(requests, "了解3"),
 		]);
 		const session = runtime.open(spec());
 
 		await session.run([input(bigText("A"))]);
-		const result = await session.run([input(bigText("C"))]);
+		await session.run([input(bigText("B"))]);
+		await session.run([input(bigText("C"))]);
 
-		expect(result).toEqual({ status: "completed", finalText: "了解2" });
-		expect(session.status().retries).toBe(1);
+		const userTexts = texts(requests[2]?.context.messages ?? [], "user");
+		expect(userTexts).toHaveLength(2);
+		expect(userTexts[0]?.match(/Complete record:/gu)).toHaveLength(1);
+		for (const expected of ["A:あいう", "[you] 了解1", "B:あいう", "[you] 了解2"]) {
+			expect(userTexts[0]).toContain(expected);
+		}
+		expect(userTexts[1]).toContain("C:あいう");
+	});
+
+	it("まだ読んでいない入力は、直近に残す量を超えても引き継ぎに回さない", async () => {
+		const { runtime, faux } = await setup({
+			models: [{ id: "faux-1", contextWindow: 1_000 }],
+			reserveTokens: 200,
+			keepRecentTokens: 50,
+		});
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([capture(requests, "了解1"), capture(requests, "了解2")]);
+		const session = runtime.open(spec());
+
+		await session.run([input(bigText("A"))]);
+		await session.run([input(bigText("B")), input(bigText("C"))]);
+
+		const [handoff, ...rest] = texts(requests[1]?.context.messages ?? [], "user");
+		expect(handoff).not.toContain("B:あいう");
+		expect(rest.map((text) => text.split("\n").at(-2)?.slice(0, 2))).toEqual(["B:", "C:"]);
+	});
+
+	it("切れる位置がなければ警告を残し、そのまま送る", async () => {
+		const { runtime, faux, logger } = await setup({
+			models: [{ id: "faux-1", contextWindow: 1_000 }],
+			reserveTokens: 200,
+			keepRecentTokens: 100_000,
+		});
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([capture(requests, "了解1"), capture(requests, "了解2")]);
+		const session = runtime.open(spec());
+
+		await session.run([input(bigText("A"))]);
+		await session.run([input("B")]);
+
+		expect(texts(requests[1]?.context.messages ?? [], "user")[0]).toContain("\nA:あいう");
+		expect(logger.entries.map((entry) => entry.event)).toContain("agent.pi.compaction_skipped");
 	});
 });
 
@@ -1276,7 +1302,7 @@ describe("記録からの再開", () => {
 		expect(toolResults(sent).map((message) => message.toolCallId)).toEqual(["call-1"]);
 	});
 
-	it("圧縮の要約を引き継ぎ、開き直しを重ねても切り口の位置がずれない", async () => {
+	it("圧縮の引き継ぎを作り直し、開き直しを重ねても切り口の位置がずれない", async () => {
 		const bigText = (label: string) => `${label}:${"あいうえお".repeat(800)}`;
 		const { runtime, faux } = await setup({
 			models: [{ id: "faux-1", contextWindow: 1_000 }],
@@ -1286,8 +1312,7 @@ describe("記録からの再開", () => {
 		const requests: { context: TranscriptContext; model: string }[] = [];
 		faux.setResponses([
 			fauxAssistantMessage("了解1"),
-			fauxAssistantMessage("要約本文"),
-			fauxAssistantMessage("了解2"),
+			capture(requests, "了解2"),
 			fauxAssistantMessage("了解3"),
 			capture(requests, "了解4"),
 		]);
@@ -1302,15 +1327,11 @@ describe("記録からの再開", () => {
 		const third = await runtime.restore(spec(), first.id);
 		await third?.run([input("E")]);
 
-		const userTexts = texts(requests[0]?.context.messages ?? [], "user");
-		expect(userTexts[0]).toContain("<summary>\n要約本文\n</summary>");
-		expect(userTexts.join("\n")).not.toContain("A:あいう");
-		expect(userTexts.map((text) => text.split("\n").at(-2)?.slice(0, 2))).toEqual([
-			"要約",
-			"C:",
-			"D",
-			"E",
-		]);
+		const beforeRestore = texts(requests[0]?.context.messages ?? [], "user");
+		const [handoff, ...rest] = texts(requests[1]?.context.messages ?? [], "user");
+		expect(handoff).toContain(`${first.id}.jsonl\n`);
+		expect(handoff).toBe(beforeRestore[0]);
+		expect(rest.map((text) => text.split("\n").at(-2)?.slice(0, 2))).toEqual(["C:", "D", "E"]);
 	});
 
 	it("形式に合わない記録は例外にする", async () => {

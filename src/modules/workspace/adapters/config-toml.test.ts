@@ -244,7 +244,6 @@ tts_voice = "luna"
 		expect(source).toContain("allowed_channel_ids = []");
 		expect(source).toContain("transcript_cleanup_enabled = true");
 		expect(source).toContain("transcript_retention_ms = 604800000");
-		expect(source).toContain('model = "openai-codex/gpt-6.1-terra"');
 		expect(source).toContain('maintenance_cron = "0 4 * * *"');
 		expect(parseWorkspaceConfig(source)).toEqual(DEFAULT_WORKSPACE_CONFIG);
 	});

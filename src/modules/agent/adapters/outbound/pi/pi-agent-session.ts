@@ -9,7 +9,7 @@ import type {
 } from "@earendil-works/pi-agent-core";
 import { cleanupSessionResources } from "@earendil-works/pi-ai";
 import type { Api, Message, Model, Models } from "@earendil-works/pi-ai";
-import { generateSummaryWithUsage, shouldCompact } from "@earendil-works/pi-coding-agent";
+import { shouldCompact } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 
 import type { LoggerPort } from "../../../../observability/ports/logger-port";
@@ -28,7 +28,7 @@ import {
 	applyCompaction,
 	createCompactionState,
 	findLastPromptUsage,
-	selectSummarizationTarget,
+	selectCutIndex,
 } from "./pi-compaction";
 import type { CompactionState } from "./pi-compaction";
 import {
@@ -45,7 +45,6 @@ const FAST_SERVICE_TIER = "priority";
 const RequestPayloadSchema = z.looseObject({});
 
 export type PiCompactionSettings = Readonly<{
-	model: ModelSelection;
 	reserveTokens: number;
 	keepRecentTokens: number;
 }>;
@@ -127,7 +126,7 @@ export class PiAgentSession implements AgentSession {
 	#backgroundWaiters: Array<(arrived: boolean) => void> = [];
 	#closed = false;
 	#compaction: CompactionState | undefined;
-	// 要約した後も直前の assistant の usage は大きいままなので、同じ usage で二度要約しないよう覚えておく。
+	// 圧縮した後も直前の assistant の usage は大きいままなので、同じ usage で二度圧縮しないよう覚えておく。
 	#compactionCheckedUsage: AgentMessage | undefined;
 	#modelSelection: ModelSelection;
 	// 実行していない間に届いた完了通知。次の run の入力の前に入れる。
@@ -162,7 +161,7 @@ export class PiAgentSession implements AgentSession {
 			convertToLlm: toLlmMessages,
 			transformContext: (messages) => Promise.resolve(this.#transformContext(messages)),
 			streamFn: this.#streamFn,
-			prepareRequest: (request, signal) => this.#prepareRequest(request, signal),
+			prepareRequest: (request) => Promise.resolve(this.#prepareRequest(request)),
 			steeringMode: "all",
 			followUpMode: "all",
 			// openai-codex では prompt_cache_key と WebSocket の接続キーを兼ねるため、セッションの間は変えない。
@@ -188,9 +187,9 @@ export class PiAgentSession implements AgentSession {
 			this.#agent.state.messages = [...this.#agent.state.messages, ...input.restored.messages];
 			const compaction = input.restored.compaction;
 			if (compaction !== undefined) {
-				this.#compaction = createCompactionState(
+				this.#compaction = this.#createCompaction(
+					this.#agent.state.messages,
 					compaction.firstKeptMessage,
-					compaction.summary,
 					compaction.at,
 				);
 			}
@@ -451,41 +450,35 @@ export class PiAgentSession implements AgentSession {
 		});
 	};
 
-	async #prepareRequest(
-		request: PrepareRequestContext,
-		signal: AbortSignal | undefined,
-	): Promise<AgentRequestUpdate> {
-		await this.#compactIfNeeded(request.context.messages, signal);
+	#prepareRequest(request: PrepareRequestContext): AgentRequestUpdate {
+		this.#compactIfNeeded(request.context.messages);
 		return { model: this.#agent.state.model, thinkingLevel: this.#agent.state.thinkingLevel };
 	}
 
-	// 要約もリクエストを1回投げるので、失敗を run のエラーとして分類・再試行できるよう prepareRequest で行う。
-	// transformContext は送るたびに呼ばれるため、そこでは保持した結果で置き換えるだけにする。
-	async #compactIfNeeded(
-		messages: readonly AgentMessage[],
-		signal: AbortSignal | undefined,
-	): Promise<void> {
+	// 圧縮を重ねても引き継ぎが劣化しないよう、前回の引き継ぎではなく元のメッセージから毎回作り直す。
+	#compactIfNeeded(messages: readonly AgentMessage[]): void {
 		const usage = findLastPromptUsage(messages);
 		if (usage === undefined) {
 			return;
 		}
 		const usageMessage = messages[usage.index];
-		const model = this.#agent.state.model;
-		const settings = {
-			enabled: true,
-			reserveTokens: this.#compactionSettings.reserveTokens,
-			keepRecentTokens: this.#compactionSettings.keepRecentTokens,
-		};
 		if (
 			usageMessage === this.#compactionCheckedUsage ||
-			!shouldCompact(usage.tokens, model.contextWindow, settings)
+			!shouldCompact(usage.tokens, this.#agent.state.model.contextWindow, {
+				enabled: true,
+				...this.#compactionSettings,
+			})
 		) {
 			return;
 		}
-		const target = selectSummarizationTarget(messages, this.#compaction, settings.keepRecentTokens);
-		const firstKeptMessage = target === undefined ? undefined : messages[target.cutIndex];
-		if (target === undefined || firstKeptMessage === undefined) {
-			this.#compactionCheckedUsage = usageMessage;
+		this.#compactionCheckedUsage = usageMessage;
+		const cutIndex = selectCutIndex(
+			messages,
+			this.#compaction,
+			this.#compactionSettings.keepRecentTokens,
+		);
+		const firstKeptMessage = cutIndex === undefined ? undefined : messages[cutIndex];
+		if (cutIndex === undefined || firstKeptMessage === undefined) {
 			this.#logger.warn("agent.pi.compaction_skipped", {
 				sessionId: this.id,
 				tokens: usage.tokens,
@@ -493,39 +486,32 @@ export class PiAgentSession implements AgentSession {
 			return;
 		}
 
-		this.#setPhase("compacting");
-		try {
-			const summaryModel = resolveModel(this.#models, this.#compactionSettings.model);
-			const { text } = await generateSummaryWithUsage(
-				target.messages,
-				summaryModel,
-				settings.reserveTokens,
-				undefined,
-				undefined,
-				signal,
-				undefined,
-				this.#compaction?.summary,
-				this.#compactionSettings.model.thinking,
-				this.#streamFn,
-			);
-			const at = this.#input.now();
-			this.#compaction = createCompactionState(firstKeptMessage, text, at.getTime());
-			this.#compactionCheckedUsage = usageMessage;
-			this.#transcript.append({
-				type: "compaction",
-				at: at.toISOString(),
-				firstKeptIndex: target.cutIndex,
-				tokensBefore: usage.tokens,
-				summary: text,
-			});
-			this.#logger.info("agent.pi.compaction_completed", {
-				firstKeptIndex: target.cutIndex,
-				sessionId: this.id,
-				tokensBefore: usage.tokens,
-			});
-		} finally {
-			this.#setPhase("running");
-		}
+		const at = this.#input.now();
+		this.#compaction = this.#createCompaction(messages, firstKeptMessage, at.getTime());
+		this.#transcript.append({
+			type: "compaction",
+			at: at.toISOString(),
+			firstKeptIndex: cutIndex,
+			tokensBefore: usage.tokens,
+		});
+		this.#logger.info("agent.pi.compaction_completed", {
+			firstKeptIndex: cutIndex,
+			sessionId: this.id,
+			tokensBefore: usage.tokens,
+		});
+	}
+
+	#createCompaction(
+		messages: readonly AgentMessage[],
+		firstKeptMessage: AgentMessage,
+		timestamp: number,
+	): CompactionState {
+		return createCompactionState({
+			messages,
+			firstKeptMessage,
+			transcriptPath: this.#transcript.filePath,
+			timestamp,
+		});
 	}
 
 	#transformContext(messages: AgentMessage[]): AgentMessage[] {
