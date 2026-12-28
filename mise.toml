@@ -1,6 +1,6 @@
 [tools]
 "github:github/gh-actions-lock" = { version = "0.5.1", bin = "gh-actions-lock" }
-jactionlint = "2.7.2"
+jactionlint = "3.1.0"
 node = "24.24.0"
 pnpm = "12.22.0"
 shellcheck = "0.12.0"
