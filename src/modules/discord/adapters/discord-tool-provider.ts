@@ -30,7 +30,7 @@ const historyInputSchema = z
 			[input.beforeMessageId, input.afterMessageId, input.aroundMessageId].filter(
 				(value) => value !== undefined,
 			).length <= 1,
-		{ message: "Only one Discord history cursor may be specified" },
+		{ error: "Only one Discord history cursor may be specified" },
 	);
 const queryInputSchema = z.string().trim().min(1).optional();
 const listChannelsInputSchema = z.strictObject({

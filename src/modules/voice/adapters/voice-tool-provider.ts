@@ -12,7 +12,7 @@ const joinInputSchema = z
 		mode: z.enum(["text", "voice"]),
 	})
 	.refine((input) => (input.channel_id === undefined) !== (input.user_id === undefined), {
-		message: "Give exactly one of channel_id or user_id.",
+		error: "Give exactly one of channel_id or user_id.",
 	});
 const leaveInputSchema = z.strictObject({});
 const reportInputSchema = z.strictObject({ text: z.string().trim().min(1).max(2000) });

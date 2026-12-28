@@ -41,7 +41,7 @@ const workerSettingSchema = z
 		),
 	})
 	.refine((worker) => Object.hasOwn(worker.choices, worker.default), {
-		message: "models.worker.default must name one of models.worker.choices.",
+		error: "models.worker.default must name one of models.worker.choices.",
 		path: ["default"],
 	});
 
@@ -96,7 +96,7 @@ const WorkspaceConfigTomlSchema = z
 		memory: z.strictObject({
 			enabled: z.boolean(),
 			maintenance_cron: z.string().refine(isValidFiveFieldCron, {
-				message: "memory.maintenance_cron must be a valid five-field cron expression.",
+				error: "memory.maintenance_cron must be a valid five-field cron expression.",
 			}),
 		}),
 		models: z
