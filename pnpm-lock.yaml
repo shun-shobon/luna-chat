@@ -207,8 +207,8 @@ importers:
         specifier: 0.2.2
         version: 0.2.2
       cron:
-        specifier: 4.4.2
-        version: 4.4.2
+        specifier: 5.0.1
+        version: 5.0.1
       discord.js:
         specifier: 14.29.0
         version: 14.29.0
@@ -1998,8 +1998,8 @@ packages:
   confbox@0.3.2:
     resolution: {integrity: sha512-ZUAKhKlkCOrIGKc8cj7zek9s9z1mveHif/25nUshI2BzCRzF7KH7KHa+Lnh2ubq+e1tIlaFuP763mzW4qVoehg==}
 
-  cron@4.4.2:
-    resolution: {integrity: sha512-sXlg/D5CdX7M4q3isDCbBD3XCHXExr3yBFwfZ1xaSe/IUVd3DmsnVzeSRjLlJeohbK+j4UtdKmY9k735RMl5XQ==}
+  cron@5.0.1:
+    resolution: {integrity: sha512-egn1Nv5+iyg513+12gPIWUTBN2iuB22P2kBDIWWKui4fQseWUnqHTFvy2sndT5eXqtMgwmh9QHS/1jkojnlIwA==}
     engines: {node: '>=18.x'}
 
   cross-spawn@7.1.2:
@@ -4296,7 +4296,7 @@ snapshots:
 
   confbox@0.3.2: {}
 
-  cron@4.4.2:
+  cron@5.0.1:
     dependencies:
       '@types/luxon': 3.7.6
       luxon: 3.7.2
