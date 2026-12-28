@@ -32,6 +32,10 @@ import {
 import { DiscordConversationController } from "../modules/discord/adapters/discord-conversation-controller";
 import { DiscordConversationDelegation } from "../modules/discord/adapters/discord-conversation-delegation";
 import { DiscordConversationHistory } from "../modules/discord/adapters/discord-conversation-history";
+import {
+	createDiscordNameClient,
+	DiscordConversationNames,
+} from "../modules/discord/adapters/discord-conversation-names";
 import { DiscordGatewayAdapter } from "../modules/discord/adapters/discord-gateway-adapter";
 import {
 	createDiscordReadClient,
@@ -235,6 +239,11 @@ export async function startLunaApplication(
 				});
 	const readAdapter = new DiscordReadAdapter(createDiscordReadClient(client));
 	const discordHistory = new DiscordConversationHistory(readAdapter);
+	const conversationNames = new DiscordConversationNames({
+		client: createDiscordNameClient(client),
+		logger,
+		now: () => new Date(),
+	});
 	const sessionProfiles = createSessionProfiles({
 		conversationModel: () => config.current.models.conversation,
 		eventModel: () => config.current.models.event,
@@ -557,6 +566,7 @@ export async function startLunaApplication(
 					homeAssistant: () => homeAssistant?.watcher.status() ?? null,
 					automation: () => automation.snapshot(),
 					workspace: () => trash.status(),
+					conversationName: (sessionKey) => conversationNames.nameOf(sessionKey),
 					conversations: () => coordinator.snapshot(),
 					events: () => executor.snapshot(),
 					tasks: () => taskService.snapshot(),

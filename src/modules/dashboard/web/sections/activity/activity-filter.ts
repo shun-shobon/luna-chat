@@ -1,4 +1,5 @@
-import type { ActivityRecord } from "../../api/snapshot-types";
+import type { ActivityRecord, ConversationNames } from "../../api/snapshot-types";
+import { sessionLabel } from "../../labels/session-label";
 
 export type LevelFilter = "all" | "warn" | "error";
 
@@ -23,10 +24,11 @@ const MINIMUM_RANK = {
 	error: 2,
 } as const satisfies Record<LevelFilter, number>;
 
-// 本文やIDで探せるよう、イベント名・文脈・詳細・本文をまとめて検索対象にする。
-function searchableText(record: ActivityRecord): string {
+// 表示している会話の名前でも、本文やIDでも探せるよう、まとめて検索対象にする。
+function searchableText(record: ActivityRecord, names: ConversationNames): string {
 	const parts = [
 		record.event,
+		contextSummary(record, names),
 		JSON.stringify(record.context),
 		record.details ?? "",
 		record.payload ?? "",
@@ -34,7 +36,12 @@ function searchableText(record: ActivityRecord): string {
 	return parts.join(" ").toLowerCase();
 }
 
-function matches(record: ActivityRecord, filter: ActivityFilter, query: string): boolean {
+function matches(
+	record: ActivityRecord,
+	filter: ActivityFilter,
+	query: string,
+	names: ConversationNames,
+): boolean {
 	if (LEVEL_RANK[record.level] < MINIMUM_RANK[filter.level]) {
 		return false;
 	}
@@ -43,7 +50,7 @@ function matches(record: ActivityRecord, filter: ActivityFilter, query: string):
 		return false;
 	}
 
-	if (query !== "" && !searchableText(record).includes(query)) {
+	if (query !== "" && !searchableText(record, names).includes(query)) {
 		return false;
 	}
 
@@ -54,19 +61,20 @@ function matches(record: ActivityRecord, filter: ActivityFilter, query: string):
 export function filterActivity(
 	records: readonly ActivityRecord[],
 	filter: ActivityFilter,
+	names: ConversationNames,
 ): ActivityRecord[] {
 	const query = filter.text.toLowerCase();
 
-	return records.filter((record) => matches(record, filter, query)).toReversed();
+	return records.filter((record) => matches(record, filter, query, names)).toReversed();
 }
 
-// 一覧の見出しに添える識別子。長いIDは先頭8文字だけ見せる。
-export function contextSummary(record: ActivityRecord): string {
+// 一覧の見出しに添える会話の名前と識別子。長いIDは先頭8文字だけ見せる。
+export function contextSummary(record: ActivityRecord, names: ConversationNames): string {
 	const { conversationSession, taskId, jobId, eventId } = record.context;
 	const parts: string[] = [];
 
 	if (conversationSession !== undefined) {
-		parts.push(conversationSession);
+		parts.push(sessionLabel(conversationSession, null, names));
 	}
 	if (taskId !== undefined) {
 		parts.push(`task ${taskId.slice(0, 8)}`);

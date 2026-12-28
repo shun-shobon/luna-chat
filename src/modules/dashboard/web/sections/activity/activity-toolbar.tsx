@@ -52,7 +52,7 @@ export function ActivityToolbar(props: ActivityToolbarProps) {
 
 			<input
 				type="search"
-				placeholder="絞り込み（本文・ID）"
+				placeholder="絞り込み（本文・会話名・ID）"
 				aria-label="絞り込み"
 				value={filter.text}
 				onChange={(event) => {

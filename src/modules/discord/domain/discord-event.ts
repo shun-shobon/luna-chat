@@ -1,6 +1,10 @@
 import type { ConversationSession } from "../../conversation/domain/conversation-session";
 import type { LunaEvent } from "../../event/domain/luna-event";
-import { conversationScopeKey, conversationScopeSchema } from "./conversation-scope";
+import {
+	conversationScopeKey,
+	conversationScopeSchema,
+	parseConversationScopeKey,
+} from "./conversation-scope";
 import type { ConversationScope } from "./conversation-scope";
 import type { DiscordMessage, DiscordReactionEmoji } from "./discord-message";
 
@@ -12,12 +16,22 @@ export const DISCORD_REACTION_ADDED_EVENT_TYPE = "discord.reaction.added.v1";
 export const DISCORD_REACTION_REMOVED_EVENT_TYPE = "discord.reaction.removed.v1";
 export const DISCORD_CONVERSATION_DELEGATED_EVENT_TYPE = "discord.conversation.delegated.v1";
 
+const SESSION_KEY_PREFIX = "discord:";
+
 export function createDiscordConversationSession(scope: ConversationScope): ConversationSession {
 	return {
-		key: `discord:${conversationScopeKey(scope)}`,
+		key: `${SESSION_KEY_PREFIX}${conversationScopeKey(scope)}`,
 		source: DISCORD_EVENT_SOURCE,
 		context: scope,
 	};
+}
+
+// Discordの会話セッションのキーでなければ null を返す。
+export function parseDiscordConversationKey(sessionKey: string): ConversationScope | null {
+	if (!sessionKey.startsWith(SESSION_KEY_PREFIX)) {
+		return null;
+	}
+	return parseConversationScopeKey(sessionKey.slice(SESSION_KEY_PREFIX.length));
 }
 
 export function createDiscordMessageEvent(

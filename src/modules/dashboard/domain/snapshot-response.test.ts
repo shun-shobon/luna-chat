@@ -50,6 +50,7 @@ const SERVER_SNAPSHOT = {
 		memoryMaintenance: { cron: "0 4 * * *", enabled: true, nextFireAt: null },
 		schedule: [],
 	},
+	conversationNames: { "discord:dm:1": { kind: "dm", userName: "しゅん" } },
 	conversations: [CONVERSATION],
 	events: [],
 	generatedAt: "2026-12-01T00:00:00.000Z",

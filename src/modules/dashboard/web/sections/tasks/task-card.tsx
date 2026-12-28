@@ -1,4 +1,4 @@
-import type { Task } from "../../api/snapshot-types";
+import type { ConversationNames, Task } from "../../api/snapshot-types";
 import { Fact, Facts } from "../../components/card";
 import { PhaseBadge, StatusBadge } from "../../components/status-badge";
 import { Elapsed } from "../../components/time-text";
@@ -23,8 +23,10 @@ function LatestReport({ task }: Readonly<{ task: Task }>) {
 	);
 }
 
-// 一覧では要点だけを見せ、開くと指示・結末・報告・追加指示の全文を見せる。
-export function TaskCard({ task }: Readonly<{ task: Task }>) {
+type TaskCardProps = Readonly<{ task: Task; names: ConversationNames }>;
+
+// 一覧では要点だけを見せ、開くとやり取りの全文を見せる。
+export function TaskCard({ task, names }: TaskCardProps) {
 	const undeliveredMessages = task.messages.filter((message) => message.deliveredAt == null);
 
 	return (
@@ -36,7 +38,7 @@ export function TaskCard({ task }: Readonly<{ task: Task }>) {
 				</div>
 
 				<Facts>
-					<Fact label="依頼元">{taskOriginLabel(task.origin)}</Fact>
+					<Fact label="依頼元">{taskOriginLabel(task.origin, names)}</Fact>
 					<Fact label="ワーカー">{task.worker.name}</Fact>
 					<Fact label="試行">{String(task.attempts)}</Fact>
 					<Fact label="更新">

@@ -1,4 +1,4 @@
-import type { Conversation } from "../../api/snapshot-types";
+import type { Conversation, ConversationNames } from "../../api/snapshot-types";
 import { Card, CardTop, Fact, Facts, MonoLine } from "../../components/card";
 import { PhaseBadge } from "../../components/status-badge";
 import { Elapsed, Remaining } from "../../components/time-text";
@@ -7,17 +7,18 @@ import { conversationStatus } from "./conversation-state";
 
 type ConversationCardProps = Readonly<{
 	conversation: Conversation;
+	names: ConversationNames;
 	onShowActivity: (sessionKey: string) => void;
 }>;
 
-export function ConversationCard({ conversation, onShowActivity }: ConversationCardProps) {
+export function ConversationCard({ conversation, names, onShowActivity }: ConversationCardProps) {
 	const { modelSettings, sessionId } = conversation;
 	const identifiers =
 		sessionId == null ? conversation.key : `${conversation.key} · session ${sessionId}`;
 
 	return (
 		<Card>
-			<CardTop title={sessionLabel(conversation.key, conversation.context)}>
+			<CardTop title={sessionLabel(conversation.key, conversation.context, names)}>
 				<PhaseBadge status={conversationStatus(conversation)} />
 				<button
 					type="button"
