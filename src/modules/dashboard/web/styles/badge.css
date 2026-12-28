@@ -44,6 +44,11 @@
 	background: var(--idle-soft);
 }
 
+.tone-accent {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
 .badge.pulse::before {
 	animation: pulse 1.4s ease-in-out infinite;
 }

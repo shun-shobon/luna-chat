@@ -97,6 +97,7 @@ function task(status: Task["status"]): Task {
 		private: false,
 		status,
 		attempts: 0,
+		createdAt: "2026-12-01T00:00:00.000Z",
 		updatedAt: "2026-12-01T00:00:00.000Z",
 		reports: [],
 		messages: [],

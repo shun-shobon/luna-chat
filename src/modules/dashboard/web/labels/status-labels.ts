@@ -10,7 +10,7 @@ import type {
 } from "../api/snapshot-types";
 
 // バッジの色の種類。styles/badge.css の .tone-* と対応する。
-type Tone = "ok" | "busy" | "wait" | "bad" | "idle";
+type Tone = "ok" | "busy" | "wait" | "bad" | "idle" | "accent";
 
 export type StatusLabel = Readonly<{ label: string; tone: Tone }>;
 
@@ -45,6 +45,11 @@ export const TASK_STATUS_LABELS = {
 	completed: { label: "完了", tone: "ok" },
 	cancelled: { label: "取消", tone: "idle" },
 } as const satisfies Record<Task["status"], StatusLabel>;
+
+export const REQUEST_KIND_LABELS = {
+	instructions: { label: "指示", tone: "accent" },
+	message: { label: "追加指示", tone: "accent" },
+} as const satisfies Record<string, StatusLabel>;
 
 export const REPORT_KIND_LABELS = {
 	progress: { label: "進捗", tone: "idle" },

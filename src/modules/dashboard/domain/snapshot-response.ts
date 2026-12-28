@@ -116,6 +116,7 @@ const taskSchema = z.object({
 	private: z.boolean(),
 	status: z.enum(["queued", "running", "waiting_input", "completed", "failed", "cancelled"]),
 	attempts: z.number(),
+	createdAt: z.string(),
 	updatedAt: z.string(),
 	reports: z.array(taskReportSchema).readonly(),
 	messages: z.array(taskMessageSchema).readonly(),
