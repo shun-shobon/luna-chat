@@ -108,7 +108,7 @@ jobs:
       - name: Run | Build
         run: pnpm run build
 
-  jactionlint:
+  arbitre:
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
@@ -120,8 +120,8 @@ jobs:
       - name: Setup | Development environment
         uses: $/.github/actions/setup
 
-      - name: Run | jactionlint
-        run: jactionlint
+      - name: Run | arbitre
+        run: arbitre
 
   zizmor:
     runs-on: ubuntu-slim
@@ -141,7 +141,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   status-check:
-    needs: [format, lint, knip, typecheck, test, build, jactionlint, zizmor]
+    needs: [format, lint, knip, typecheck, test, build, arbitre, zizmor]
     if: ${{ always() }}
     runs-on: ubuntu-slim
     timeout-minutes: 5

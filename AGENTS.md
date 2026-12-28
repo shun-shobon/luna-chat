@@ -47,7 +47,7 @@ pnpm run knip
 pnpm run typecheck
 pnpm run test
 pnpm run build
-jactionlint
+arbitre
 zizmor .
 docker build .
 ```
