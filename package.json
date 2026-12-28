@@ -30,7 +30,7 @@
 		"@hono/node-server": "2.2.0",
 		"chokidar": "6.0.1",
 		"citty": "0.2.2",
-		"cron": "4.4.2",
+		"cron": "5.0.1",
 		"discord.js": "14.29.0",
 		"hono": "4.13.28",
 		"opusscript": "0.1.1",
