@@ -32,7 +32,7 @@ const RuntimeEnvironmentSchema = z
 			(environment.HOME_ASSISTANT_URL === undefined) ===
 			(environment.HOME_ASSISTANT_TOKEN === undefined),
 		{
-			message: "HOME_ASSISTANT_URL and HOME_ASSISTANT_TOKEN must be set together",
+			error: "HOME_ASSISTANT_URL and HOME_ASSISTANT_TOKEN must be set together",
 			path: ["HOME_ASSISTANT_URL"],
 		},
 	);

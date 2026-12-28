@@ -20,7 +20,7 @@ const RecurringScheduleJobSchema = ScheduleJobBaseSchema.extend({
 		.refine((value) => value.trim().length > 0, "check must not be blank")
 		.optional(),
 	cron: z.string().min(1).refine(isValidFiveFieldCron, {
-		message: "cron must be a valid five-field cron expression.",
+		error: "cron must be a valid five-field cron expression.",
 	}),
 	kind: z.literal("recurring"),
 });
