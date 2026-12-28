@@ -101,7 +101,6 @@ const WorkspaceConfigTomlSchema = z
 		}),
 		models: z
 			.strictObject({
-				compaction: modelSettingSchema(DEFAULT_WORKSPACE_CONFIG.models.compaction),
 				conversation: modelSettingSchema(DEFAULT_WORKSPACE_CONFIG.models.conversation),
 				event: modelSettingSchema(DEFAULT_WORKSPACE_CONFIG.models.event),
 				voice: modelSettingSchema(DEFAULT_WORKSPACE_CONFIG.models.voice),
@@ -204,7 +203,6 @@ function toWorkspaceConfig(config: WorkspaceConfigToml): WorkspaceConfig {
 			maintenanceCron: config.memory.maintenance_cron,
 		},
 		models: {
-			compaction: toModelSetting(config.models.compaction),
 			conversation: toModelSetting(config.models.conversation),
 			event: toModelSetting(config.models.event),
 			voice: toModelSetting(config.models.voice),
@@ -240,7 +238,6 @@ function toWorkspaceConfigToml(config: WorkspaceConfig): WorkspaceConfigToml {
 			maintenance_cron: config.memory.maintenanceCron,
 		},
 		models: {
-			compaction: toModelSettingToml(config.models.compaction),
 			conversation: toModelSettingToml(config.models.conversation),
 			event: toModelSettingToml(config.models.event),
 			voice: toModelSettingToml(config.models.voice),

@@ -35,7 +35,6 @@ export type WorkspaceConfig = {
 		maintenanceCron: string;
 	};
 	models: {
-		compaction: ModelSetting;
 		conversation: ModelSetting;
 		event: ModelSetting;
 		// 音声モードで声の返事を担う速いモデル（表）。
@@ -87,7 +86,6 @@ export const DEFAULT_WORKSPACE_CONFIG: WorkspaceConfig = {
 		maintenanceCron: "0 4 * * *",
 	},
 	models: {
-		compaction: { provider: "openai-codex", model: "gpt-6.1-terra", thinking: "low" },
 		conversation: DEFAULT_MODEL,
 		event: DEFAULT_MODEL,
 		voice: { provider: "claude-code", model: "claude-haiku-5-5", thinking: "off" },
