@@ -1067,8 +1067,6 @@ describe("ConversationCoordinator", () => {
 			]);
 			harness.sessions[0]?.setPhase("retry_wait", 2);
 			expect(harness.coordinator.snapshot()).toMatchObject([{ phase: "retry_wait", retries: 2 }]);
-			harness.sessions[0]?.setPhase("compacting", 0);
-			expect(harness.coordinator.snapshot()).toMatchObject([{ phase: "compacting" }]);
 
 			harness.finishRun(0);
 			await harness.flush();

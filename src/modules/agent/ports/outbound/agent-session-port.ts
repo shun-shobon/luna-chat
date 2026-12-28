@@ -74,7 +74,7 @@ export type AgentRunResult =
 	  }>
 	| Readonly<{ status: "aborted" }>;
 
-export type AgentSessionPhase = "idle" | "running" | "retry_wait" | "compacting" | "closed";
+export type AgentSessionPhase = "idle" | "running" | "retry_wait" | "closed";
 
 export type AgentSessionStatus = Readonly<{
 	id: string;

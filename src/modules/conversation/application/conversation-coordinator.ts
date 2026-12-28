@@ -199,9 +199,7 @@ class ConversationActor {
 		if (this.#phase === "closed") return undefined;
 		const agent = this.#opened?.session.status();
 		const phase =
-			this.#phase === "running" && (agent?.phase === "retry_wait" || agent?.phase === "compacting")
-				? agent.phase
-				: this.#phase;
+			this.#phase === "running" && agent?.phase === "retry_wait" ? agent.phase : this.#phase;
 		return {
 			context: this.session.context,
 			idleDeadlineAt:

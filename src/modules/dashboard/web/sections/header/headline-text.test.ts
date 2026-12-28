@@ -14,7 +14,7 @@ describe("describeCurrentActivity", () => {
 				auth: "auth_required",
 				conversations: [
 					conversation({ key: "a", phase: "running", purpose: "conversation" }),
-					conversation({ key: "b", phase: "compacting", purpose: "session_memory" }),
+					conversation({ key: "b", phase: "running", purpose: "session_memory" }),
 					conversation({ key: "c", phase: "collecting", purpose: null }),
 					conversation({ key: "d", phase: "idle", purpose: null }),
 					conversation({ key: "e", phase: "running", purpose: "memory_checkpoint" }),

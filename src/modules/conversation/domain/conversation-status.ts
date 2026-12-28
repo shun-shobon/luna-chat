@@ -5,7 +5,6 @@ export type ConversationPhase =
 	| "opening"
 	| "running"
 	| "retry_wait"
-	| "compacting"
 	| "idle"
 	| "closing"
 	| "closed";
