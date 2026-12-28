@@ -150,6 +150,7 @@ const SNAPSHOT: DashboardSnapshot = {
 		memoryMaintenance: { cron: "0 4 * * *", enabled: true, nextFireAt: null },
 		schedule: [],
 	},
+	conversationNames: {},
 	conversations: [],
 	events: [],
 	generatedAt: "2026-10-20T00:00:00.000Z",

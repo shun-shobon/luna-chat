@@ -59,6 +59,7 @@ function snapshot(input: SnapshotInput): Snapshot {
 	return {
 		startedAt: "2026-12-01T00:00:00.000Z",
 		agent: { auth: input.auth ?? "ready", usage: [], lastFailure: null },
+		conversationNames: {},
 		conversations: input.conversations ?? [],
 		events: input.events ?? [],
 		tasks: { running: 0, tasks: input.tasks ?? [] },
@@ -96,6 +97,7 @@ function task(status: Task["status"]): Task {
 		private: false,
 		status,
 		attempts: 0,
+		createdAt: "2026-12-01T00:00:00.000Z",
 		updatedAt: "2026-12-01T00:00:00.000Z",
 		reports: [],
 		messages: [],

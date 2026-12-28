@@ -58,10 +58,25 @@
 	font-size: 12px;
 }
 
-.report {
+.timeline {
 	display: flex;
 	flex-direction: column;
-	gap: 3px;
+	gap: 12px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.timeline-entry {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding-left: 10px;
+	border-left: 3px solid var(--border);
+}
+
+.timeline-entry.from-requester {
+	border-left-color: var(--accent);
 }
 
 .schedule-row {

@@ -1,4 +1,4 @@
-import type { ActivityRecord } from "../../api/snapshot-types";
+import type { ActivityRecord, ConversationNames } from "../../api/snapshot-types";
 import { MonoLine } from "../../components/card";
 import { CodeBlock, SubLabel } from "../../components/text-block";
 import { Clock } from "../../components/time-text";
@@ -11,8 +11,10 @@ function hasContext(record: ActivityRecord): boolean {
 	return Object.keys(record.context).length > 0;
 }
 
+type ActivityEntryProps = Readonly<{ record: ActivityRecord; names: ConversationNames }>;
+
 // 1件の出来事。閉じているときは要約を、開くと文脈・詳細・本文の全文を見せる。
-export function ActivityEntry({ record }: Readonly<{ record: ActivityRecord }>) {
+export function ActivityEntry({ record, names }: ActivityEntryProps) {
 	return (
 		<details className="log">
 			<summary>
@@ -23,7 +25,7 @@ export function ActivityEntry({ record }: Readonly<{ record: ActivityRecord }>) 
 				<div className="log-what">
 					<div>
 						<span className="log-name">{logEventLabel(record.event)}</span>
-						<span className="log-context">{contextSummary(record)}</span>
+						<span className="log-context">{contextSummary(record, names)}</span>
 					</div>
 					<div className="log-snippet">{logSnippet(record)}</div>
 				</div>

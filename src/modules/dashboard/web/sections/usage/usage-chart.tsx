@@ -1,26 +1,17 @@
-import { barY, colorLegend, defineChart } from "@tanstack/charts";
-import type { ChartPoint } from "@tanstack/charts";
+import { barY, colorLegend, colorLegendItems, defineChart } from "@tanstack/charts";
 import { Chart } from "@tanstack/charts/react";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { tooltip } from "@tanstack/charts/tooltip";
 import { useMemo } from "react";
 
-import { TOKEN_FIELDS } from "../../../domain/token-usage";
-import type { TokenField } from "../../../domain/token-usage";
-import { formatTokenCount, formatTokensCompact } from "../../format/tokens";
+import { formatTokensCompact } from "../../format/tokens";
 import { toChartRows } from "./usage-aggregation";
-import type { DailyTotal, UsageChartRow } from "./usage-aggregation";
+import type { UsageChartRow, UsageSummary } from "./usage-aggregation";
+import type { UsageSeries } from "./usage-breakdown";
+import { describeDay } from "./usage-tooltip";
 
 const CHART_HEIGHT_PX = 260;
-
-// 項目ごとの色。ライトとダークの値は styles/usage.css で定める。
-const FIELD_COLORS = {
-	input: "var(--usage-input)",
-	output: "var(--usage-output)",
-	cacheRead: "var(--usage-cache-read)",
-	cacheWrite: "var(--usage-cache-write)",
-} as const satisfies Record<TokenField, string>;
 
 // 横軸は「11/30」のように月日だけを見せる。
 function formatMonthDay(date: string): string {
@@ -28,29 +19,23 @@ function formatMonthDay(date: string): string {
 	return `${String(Number(month))}/${String(Number(day))}`;
 }
 
-// ツールチップは、その日の4項目と合計を整数で並べる。
-function describeDay(points: readonly ChartPoint<UsageChartRow>[]): string {
-	const first = points[0];
-	if (first === undefined) {
-		return "";
-	}
+function createUsageChart(rows: readonly UsageChartRow[], series: readonly UsageSeries[]) {
+	const labels = new Map(series.map(({ key, label }) => [key, label]));
+	const labelOf = (key: string): string => {
+		const label = labels.get(key);
+		if (label === undefined) {
+			throw new Error(`Unknown usage series: ${key}.`);
+		}
+		return label;
+	};
 
-	const lines = points.map(
-		(point) => `${point.datum.field}: ${formatTokenCount(point.datum.tokens)}`,
-	);
-	const total = points.reduce((sum, point) => sum + point.datum.tokens, 0);
-
-	return [first.datum.date, ...lines, `合計: ${formatTokenCount(total)}`].join("\n");
-}
-
-function createUsageChart(rows: readonly UsageChartRow[]) {
 	return defineChart({
 		marks: [
 			// 同じ日付の行は暗黙に積み上がる。
 			barY(rows, {
 				x: "date",
 				y: "tokens",
-				color: "field",
+				color: "series",
 			}),
 		],
 		scales: {
@@ -66,21 +51,30 @@ function createUsageChart(rows: readonly UsageChartRow[]) {
 			},
 		},
 		color: {
-			domain: TOKEN_FIELDS,
-			range: TOKEN_FIELDS.map((field) => FIELD_COLORS[field]),
-			legend: colorLegend(),
+			domain: series.map(({ key }) => key),
+			range: series.map(({ color }) => color),
+			legend: colorLegend<string>({
+				items: colorLegendItems({ justify: "start", gap: 16, label: { format: labelOf } }),
+			}),
 		},
 		focus: "group-x",
 		tooltip: {
 			use: tooltip,
 			sort: "color-domain",
-			formatGroup: describeDay,
+			formatGroup: (points) =>
+				describeDay(
+					points.map((point) => point.datum),
+					labelOf,
+				),
 		},
 	});
 }
 
-export function UsageChart({ totals }: Readonly<{ totals: readonly DailyTotal[] }>) {
-	const definition = useMemo(() => createUsageChart(toChartRows(totals)), [totals]);
+export function UsageChart({ summary }: Readonly<{ summary: UsageSummary }>) {
+	const definition = useMemo(() => {
+		const series = summary.totals.map((total) => total.series);
+		return createUsageChart(toChartRows(summary.days), series);
+	}, [summary]);
 
 	return (
 		<Chart

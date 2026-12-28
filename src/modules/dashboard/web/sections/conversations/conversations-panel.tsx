@@ -1,4 +1,4 @@
-import type { Conversation } from "../../api/snapshot-types";
+import type { Conversation, ConversationNames } from "../../api/snapshot-types";
 import { CardList } from "../../components/card";
 import { EmptyState } from "../../components/empty-state";
 import { Panel } from "../../components/panel";
@@ -7,10 +7,12 @@ import { sortConversations } from "./conversation-state";
 
 type ConversationsPanelProps = Readonly<{
 	conversations: readonly Conversation[];
+	names: ConversationNames;
 	onShowActivity: (sessionKey: string) => void;
 }>;
 
-export function ConversationsPanel({ conversations, onShowActivity }: ConversationsPanelProps) {
+export function ConversationsPanel(props: ConversationsPanelProps) {
+	const { conversations, names, onShowActivity } = props;
 	const sorted = sortConversations(conversations);
 
 	return (
@@ -21,6 +23,7 @@ export function ConversationsPanel({ conversations, onShowActivity }: Conversati
 					<ConversationCard
 						key={conversation.key}
 						conversation={conversation}
+						names={names}
 						onShowActivity={onShowActivity}
 					/>
 				))}

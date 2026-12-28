@@ -46,6 +46,17 @@ const agentSchema = z.object({
 	lastFailure: errorRecordSchema.nullable(),
 });
 
+const conversationNameSchema = z.discriminatedUnion("kind", [
+	z.object({ kind: z.literal("guild_channel"), guildName: z.string(), channelName: z.string() }),
+	z.object({
+		kind: z.literal("guild_thread"),
+		guildName: z.string(),
+		parentChannelName: z.string().nullable(),
+		threadName: z.string(),
+	}),
+	z.object({ kind: z.literal("dm"), userName: z.string() }),
+]);
+
 const conversationSchema = z.object({
 	key: z.string(),
 	context: z.json(),
@@ -105,6 +116,7 @@ const taskSchema = z.object({
 	private: z.boolean(),
 	status: z.enum(["queued", "running", "waiting_input", "completed", "failed", "cancelled"]),
 	attempts: z.number(),
+	createdAt: z.string(),
 	updatedAt: z.string(),
 	reports: z.array(taskReportSchema).readonly(),
 	messages: z.array(taskMessageSchema).readonly(),
@@ -196,6 +208,8 @@ const activityRecordSchema = z.object({
 export const snapshotResponseSchema = z.object({
 	startedAt: z.string(),
 	agent: agentSchema,
+	// 会話セッションのキーごとの名前。名前が分からない会話は含まない。
+	conversationNames: z.record(z.string(), conversationNameSchema),
 	conversations: z.array(conversationSchema).readonly(),
 	events: z.array(eventSchema).readonly(),
 	tasks: z.object({

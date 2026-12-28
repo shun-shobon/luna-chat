@@ -1,6 +1,7 @@
 import type { AgentRuntimeStatus } from "../../agent/ports/outbound/agent-session-port";
 import type { AutomationStatus } from "../../automation/ports/automation-status";
 import type { ConversationStatus } from "../../conversation/domain/conversation-status";
+import type { DiscordConversationName } from "../../discord/domain/conversation-name";
 import type { EventExecutionStatus } from "../../event/ports/event-execution-port";
 import type { HomeAssistantStatus } from "../../home-assistant/domain/home-assistant-status";
 import type { RecentLogRecord } from "../../observability/ports/logger-port";
@@ -11,6 +12,8 @@ export interface DashboardSourcePort {
 	activity(): readonly RecentLogRecord[];
 	agent(): AgentRuntimeStatus;
 	automation(): AutomationStatus;
+	// Discordの会話でない場合と、名前をまだ取得できていない場合は null を返す。
+	conversationName(sessionKey: string): DiscordConversationName | null;
 	conversations(): readonly ConversationStatus[];
 	events(): readonly EventExecutionStatus[];
 	homeAssistant(): HomeAssistantStatus | null;

@@ -40,6 +40,7 @@ function TabContent(props: TabContentProps) {
 					<div className="grid">
 						<ConversationsPanel
 							conversations={snapshot.conversations}
+							names={snapshot.conversationNames}
 							onShowActivity={(sessionKey) => {
 								onActivitySessionChange(sessionKey);
 								openTab("activity");
@@ -50,7 +51,7 @@ function TabContent(props: TabContentProps) {
 				</>
 			);
 		case "tasks":
-			return <TasksPanel board={snapshot.tasks} />;
+			return <TasksPanel board={snapshot.tasks} names={snapshot.conversationNames} />;
 		case "automation":
 			return <AutomationPanel automation={snapshot.automation} events={snapshot.events} />;
 		case "usage":
@@ -64,6 +65,7 @@ function TabContent(props: TabContentProps) {
 			return (
 				<ActivityPanel
 					records={snapshot.activity}
+					names={snapshot.conversationNames}
 					sessionKey={activitySession}
 					onSessionKeyChange={onActivitySessionChange}
 				/>

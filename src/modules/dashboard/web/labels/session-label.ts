@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "../../../../shared/json";
+import type { ConversationName, ConversationNames } from "../api/snapshot-types";
 
 const HTTP_PREFIX = "http:";
 const ASSIST_PREFIX = "home_assistant:assist:";
@@ -17,11 +18,28 @@ function withIdentifier(label: string, identifier: string | undefined): string |
 	return identifier === undefined ? undefined : `${label} ${identifier}`;
 }
 
-// Discordの会話は文脈（DM・スレッド・チャンネル）から名前を付ける。
-function discordLabel(context: JsonObject): string | undefined {
+function conversationNameLabel(name: ConversationName): string {
+	switch (name.kind) {
+		case "guild_channel":
+			return `#${name.channelName}（${name.guildName}）`;
+		case "guild_thread": {
+			const parent = name.parentChannelName == null ? "スレッド" : `#${name.parentChannelName} ›`;
+			return `${parent} ${name.threadName}（${name.guildName}）`;
+		}
+		case "dm":
+			return `DM ${name.userName}`;
+		default: {
+			const unexpected: never = name;
+			throw new Error(`Unexpected conversation name: ${JSON.stringify(unexpected)}.`);
+		}
+	}
+}
+
+// 名前が分からないDiscordの会話は、文脈（DM・スレッド・チャンネル）のIDで表す。
+function discordIdLabel(context: JsonObject): string | undefined {
 	switch (readString(context, "kind")) {
 		case "dm":
-			return "DM";
+			return withIdentifier("DM", readString(context, "userId"));
 		case "guild_thread":
 			return withIdentifier("スレッド", readString(context, "threadId"));
 		case "guild_channel":
@@ -39,10 +57,16 @@ function assistLabel(key: string, context: JsonObject | undefined): string {
 }
 
 // 会話セッションのキーと文脈から、人が読める名前を作る。どれにも当たらなければキーをそのまま返す。
-export function sessionLabel(key: string, context: JsonValue): string {
+// 出来事のように文脈が分からない場合は、context に null を渡す。
+export function sessionLabel(key: string, context: JsonValue, names: ConversationNames): string {
+	const name = names[key];
+	if (name !== undefined) {
+		return conversationNameLabel(name);
+	}
+
 	const contextObject = isJsonObject(context) ? context : undefined;
 
-	const discord = contextObject === undefined ? undefined : discordLabel(contextObject);
+	const discord = contextObject === undefined ? undefined : discordIdLabel(contextObject);
 	if (discord !== undefined) {
 		return discord;
 	}

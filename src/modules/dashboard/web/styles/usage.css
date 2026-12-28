@@ -1,10 +1,21 @@
-/* 日別トークン使用量。棒グラフの色は usage-chart.tsx から CSS 変数で参照する。 */
+/* 日別トークン使用量。棒グラフの色は usage-breakdown.ts から CSS 変数で参照する。
+   series-1〜8 は色覚の違いがあっても隣どうしを見分けられる並びなので、順番を入れ替えない。 */
 
 :root {
 	--usage-input: #4653bc;
 	--usage-output: #21836c;
 	--usage-cache-read: #b77619;
 	--usage-cache-write: #ad5488;
+
+	--usage-series-1: #257de0;
+	--usage-series-2: #f47230;
+	--usage-series-3: #00b894;
+	--usage-series-4: #f2a600;
+	--usage-series-5: #ee7fac;
+	--usage-series-6: #008a17;
+	--usage-series-7: #6a4ce2;
+	--usage-series-8: #ec4647;
+	--usage-series-other: #8a8f9e;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -13,6 +24,16 @@
 		--usage-output: #5cc9a7;
 		--usage-cache-read: #e6a84f;
 		--usage-cache-write: #e08ab8;
+
+		--usage-series-1: #338ced;
+		--usage-series-2: #e76624;
+		--usage-series-3: #00a888;
+		--usage-series-4: #d28e05;
+		--usage-series-5: #e24d8b;
+		--usage-series-6: #0aac23;
+		--usage-series-7: #9887ef;
+		--usage-series-8: #eb6263;
+		--usage-series-other: #747b8c;
 	}
 }
 
@@ -33,6 +54,40 @@
 	gap: 8px 16px;
 	margin-bottom: 10px;
 	font-size: 12px;
+}
+
+.usage-breakdown {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 10px;
+	padding: 0;
+	border: 0;
+	font-size: 12px;
+}
+
+/* legend は通常の流れでは枠の上に置かれるため、float でボタンと同じ行に並べる。 */
+.usage-breakdown legend {
+	float: left;
+	padding: 0;
+}
+
+.usage-breakdown button {
+	padding: 2px 10px;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: none;
+	color: var(--muted);
+	cursor: pointer;
+	font: inherit;
+}
+
+.usage-breakdown button[aria-pressed="true"] {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-weight: 600;
 }
 
 .usage-totals {
@@ -67,12 +122,20 @@
 	font-size: 12px;
 }
 
+.usage-table-scroll {
+	overflow-x: auto;
+}
+
 .usage-table table {
 	width: 100%;
 	margin-top: 6px;
 	border-collapse: collapse;
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
+}
+
+.usage-table td {
+	white-space: nowrap;
 }
 
 .usage-table th,

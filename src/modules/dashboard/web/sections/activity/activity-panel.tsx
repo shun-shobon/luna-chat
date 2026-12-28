@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { ActivityRecord } from "../../api/snapshot-types";
+import type { ActivityRecord, ConversationNames } from "../../api/snapshot-types";
 import { EmptyState } from "../../components/empty-state";
 import { Panel } from "../../components/panel";
 import { sessionLabel } from "../../labels/session-label";
@@ -14,19 +14,21 @@ const DISPLAY_LIMIT = 200;
 
 type ActivityPanelProps = Readonly<{
 	records: readonly ActivityRecord[];
+	names: ConversationNames;
 	// 会話セッションのカードから選ばれたセッション。null なら絞り込まない。
 	sessionKey: string | null;
 	onSessionKeyChange: (sessionKey: string | null) => void;
 }>;
 
-export function ActivityPanel({ records, sessionKey, onSessionKeyChange }: ActivityPanelProps) {
+export function ActivityPanel(props: ActivityPanelProps) {
+	const { records, names, sessionKey, onSessionKeyChange } = props;
 	const [level, setLevel] = useState<LevelFilter>("all");
 	const [text, setText] = useState("");
 
 	const filter = { level, text, sessionKey };
-	const matched = filterActivity(records, filter);
+	const matched = filterActivity(records, filter, names);
 	const visible = matched.slice(0, DISPLAY_LIMIT);
-	const sessionName = sessionKey == null ? null : sessionLabel(sessionKey, null);
+	const sessionName = sessionKey == null ? null : sessionLabel(sessionKey, null, names);
 
 	const toolbar = (
 		<ActivityToolbar
@@ -49,7 +51,7 @@ export function ActivityPanel({ records, sessionKey, onSessionKeyChange }: Activ
 		>
 			{visible.length === 0 ? <EmptyState message="該当する出来事はありません" /> : null}
 			{visible.map((record) => (
-				<ActivityEntry key={record.seq} record={record} />
+				<ActivityEntry key={record.seq} record={record} names={names} />
 			))}
 		</Panel>
 	);
