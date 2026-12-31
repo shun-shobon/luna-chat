@@ -5,7 +5,7 @@ runs:
   using: composite
   steps:
     - name: Setup | mise
-      uses: jdx/mise-action@v5.7.0 # zizmor: ignore[unpinned-uses] 呼び出し元ワークフローのactions.lockで固定される
+      uses: jdx/mise-action@v5.7.1 # zizmor: ignore[unpinned-uses] 呼び出し元ワークフローのactions.lockで固定される
 
     - name: Setup | Resolve pnpm store
       id: pnpm-store
