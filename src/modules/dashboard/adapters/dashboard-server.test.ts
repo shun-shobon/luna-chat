@@ -156,7 +156,7 @@ const SNAPSHOT: DashboardSnapshot = {
 	generatedAt: "2026-10-20T00:00:00.000Z",
 	homeAssistant: null,
 	startedAt: "2026-10-19T23:00:00.000Z",
-	tasks: { running: 0, tasks: [] },
+	workers: { running: 0, workers: [] },
 	skills: { skills: [], problems: [] },
 	workspace: {
 		disk: { totalBytes: 100, freeBytes: 40 },

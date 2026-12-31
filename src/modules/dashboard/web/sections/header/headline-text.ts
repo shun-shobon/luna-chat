@@ -31,15 +31,8 @@ function eventParts(snapshot: Snapshot): string[] {
 	return [`${labels}を実行中`];
 }
 
-function taskParts(snapshot: Snapshot): string[] {
-	const tasks = snapshot.tasks.tasks;
-	const countByStatus = (status: string) => tasks.filter((task) => task.status === status).length;
-
-	return [
-		...countLabel(countByStatus("running"), (count) => `タスク${count}件を作業中`),
-		...countLabel(countByStatus("waiting_input"), (count) => `タスク${count}件で返答待ち`),
-		...countLabel(countByStatus("queued"), (count) => `タスク${count}件が順番待ち`),
-	];
+function workerParts(snapshot: Snapshot): string[] {
+	return countLabel(snapshot.workers.running, (count) => `作業エージェント${count}件が動作中`);
 }
 
 // ページ上部に出す「いま何をしているか」の1文。
@@ -51,7 +44,7 @@ export function describeCurrentActivity(snapshot: Snapshot): string {
 		parts.push(`${auth}のため、新しい思考を始められません`);
 	}
 
-	parts.push(...conversationParts(snapshot), ...eventParts(snapshot), ...taskParts(snapshot));
+	parts.push(...conversationParts(snapshot), ...eventParts(snapshot), ...workerParts(snapshot));
 
 	if (parts.length === 0) {
 		return "いま: 静かに待機しています。";

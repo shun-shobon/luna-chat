@@ -26,6 +26,7 @@ import { createRecordingLogger } from "../../../../observability/testing/recordi
 import type { RecordingLogger } from "../../../../observability/testing/recording-logger";
 import type {
 	AgentSession,
+	AgentSessionActivity,
 	AgentSessionSpec,
 	AgentTool,
 	AgentToolResult,
@@ -599,6 +600,32 @@ describe("バックグラウンド実行", () => {
 		const waitingClose = closed.waitForBackground();
 		await closed.close();
 		await expect(waitingClose).resolves.toBe(false);
+	});
+});
+
+describe("動きの観測", () => {
+	it("ツールの呼び出しとバックグラウンド実行の終了を、起きた順に知らせる", async () => {
+		const { runtime, faux, harnessContexts } = await setup();
+		const finishing = tool("finish_tool", async () => {
+			harnessContexts[0]?.background.exited(input("{}", "background_exit"));
+			return { text: "ok", images: [], isError: false };
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("finish_tool", { value: "x" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("見た"),
+		]);
+		const session = runtime.open(spec({ tools: [finishing] }));
+		const activities: AgentSessionActivity[] = [];
+		session.observe((activity) => activities.push(activity));
+
+		await session.run([input("始めて")]);
+
+		expect(activities).toEqual([
+			{ kind: "tool_call", toolName: "finish_tool" },
+			{ kind: "background_exit" },
+		]);
 	});
 });
 
@@ -1260,13 +1287,13 @@ describe("記録からの再開", () => {
 		at: NOW.toISOString(),
 		sessionId: "old",
 		kind: "worker",
-		label: "task:1",
+		label: "worker:1",
 		model: { provider: "faux", model: "faux-1", thinking: "off" },
 	};
 	const oldSystem = { role: "system", content: "古い指示", timestamp: 1 };
 	const lunaInput = (text: string) => ({
 		role: "luna_input",
-		kind: "task_assignment",
+		kind: "worker_assignment",
 		text,
 		timestamp: 2,
 	});
@@ -1397,7 +1424,7 @@ describe("記録からの再開", () => {
 		]);
 
 		const session = await runtime.restore(spec(), "old");
-		await session?.run([input("再開", "task_resume")]);
+		await session?.run([input("再開", "worker_resume")]);
 
 		const sent = requests[0]?.context.messages ?? [];
 		expect(sent.map((message) => message.role)).toEqual([

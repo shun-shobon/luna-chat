@@ -3,7 +3,7 @@
 
 使い方: python3 runs.py [日数=7] > runs.jsonl
 各行は {"ref": "<セッションID>:<run番号>", "label", "at", "inputs": [...], "luna": [...]}。
-inputs は人の発言を「名前: 本文」に、luna はエージェントの投稿・リアクション・タスク作成を短くしたもの。
+inputs は人の発言を「名前: 本文」に、luna はエージェントの投稿・リアクション・ほかのセッションへの依頼を短くしたもの。
 """
 import json
 import os
@@ -13,7 +13,7 @@ from pathlib import Path
 
 LUNA_HOME = Path(os.environ.get("LUNA_HOME", Path.home() / ".luna"))
 SESSIONS = LUNA_HOME / "sessions"
-POST_TOOLS = {"send_message", "reply_message", "add_reaction", "task_create", "open_conversation"}
+POST_TOOLS = {"send_message", "reply_message", "add_reaction", "session_start", "session_message"}
 
 
 def load_runs(path):
@@ -36,7 +36,7 @@ def load_runs(path):
 
 
 def describe_input(item):
-    if item["kind"] in ("discord_message", "delegated_conversation", "task_report"):
+    if item["kind"] in ("discord_message", "session_message", "session_stopped"):
         try:
             event = json.loads(item["text"])
         except json.JSONDecodeError:
@@ -56,7 +56,7 @@ def describe_luna(run):
         for block in message.get("content", []):
             if block.get("type") == "toolCall" and block.get("name") in POST_TOOLS:
                 arguments = block.get("arguments", {})
-                body = arguments.get("content") or arguments.get("emoji") or arguments.get("title") or arguments.get("brief")
+                body = arguments.get("content") or arguments.get("emoji") or arguments.get("title") or arguments.get("text")
                 out.append(f"{block['name']}: {json.dumps(body, ensure_ascii=False)[:500]}")
     return out
 
@@ -71,7 +71,7 @@ def main():
         for index, run in enumerate(runs):
             if datetime.fromisoformat(run["at"].replace("Z", "+00:00")) < since:
                 continue
-            inputs = [describe_input(item) for item in run["inputs"] if item["kind"] not in ("task_board", "history")]
+            inputs = [describe_input(item) for item in run["inputs"] if item["kind"] not in ("worker_board", "history")]
             print(json.dumps({
                 "ref": f"{path.stem}:{index}",
                 "label": head.get("label"),

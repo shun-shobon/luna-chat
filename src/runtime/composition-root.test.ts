@@ -67,12 +67,12 @@ describe("application composition lifecycle", () => {
 				calls.push("http.failPending");
 			},
 			logger: { ...createRecordingLogger(), flush: vi.fn(async () => undefined) },
-			tasks: {
+			workers: {
 				stopIntake: vi.fn(() => {
-					calls.push("tasks.stopIntake");
+					calls.push("workers.stopIntake");
 				}),
 				drain: vi.fn(async () => {
-					calls.push("tasks.drain");
+					calls.push("workers.drain");
 				}),
 			},
 			usageStop: async () => {
@@ -93,13 +93,13 @@ describe("application composition lifecycle", () => {
 				"config.close",
 				"http.stopIntake",
 				"homeAssistant.stopIntake",
-				"tasks.stopIntake",
+				"workers.stopIntake",
 				"events.stopBackground",
 				"voice.stop",
 				"conversation.drain",
 				"automation.drain",
 				"http.drain",
-				"tasks.drain",
+				"workers.drain",
 				"http.failPending",
 				"homeAssistant.failPending",
 				"homeAssistant.stop",

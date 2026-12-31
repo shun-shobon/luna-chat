@@ -23,13 +23,13 @@ thinking = "xhigh"
 description = "Hard work that needs deep reasoning, such as complex implementation, debugging, or design."
 ```
 
-会話・イベント実行は、それぞれ `[models]` で指定したモデルと推論強度を使う。会話は `/luna model` でセッションごとに変更できる。作業エージェントは依頼元が `task_create` で選んだもの（[tasks.md](./tasks.md)）、音声モードの返事は `[models.voice]` を使う。
+会話・イベント実行は、それぞれ `[models]` で指定したモデルと推論強度を使う。会話は `/luna model` でセッションごとに変更できる。作業エージェントは `session_start` で選んだもの（[sessions.md](./sessions.md)）、音声モードの返事は `[models.voice]` を使う。
 
 ## システムプロンプト
 
 エージェントのセッションを開くたびに、固定の開発者指示、そのセッションの一時ディレクトリのパス、skill一覧（[skills.md](./skills.md)）、`LUNA.md` と `MEMORY.md` の全文をこの順に連結してシステムプロンプトとする。
 
-- 作業エージェントは `LUNA.md` と `MEMORY.md` を読み込まず、タスクに必要な時に自分で読む。
+- 作業エージェントは `LUNA.md` と `MEMORY.md` を読み込まず、作業に必要な時に自分で読む。
 - 開いた後に変わったskill一覧は、会話の途中のsystemメッセージで渡し直す。`LUNA.md` と `MEMORY.md` は開いた時の版のままとし、会話セッションへは `memory_changed` で変化を渡す（[SPEC.md](./SPEC.md)）。
 - skillの本文、日次記憶 `memory/YYYY-MM-DD.md`、トピック記憶 `memory/topics/*.md` は事前に読み込まず、エージェントが必要な時に読む。
 - 開発者指示は実行元の区分（[tools.md](./tools.md)）ごとに固定で、`src/runtime/session-instructions.ts` が組み立てる。会話とイベント実行で指示を分け、その区分に渡すツールの使い方だけを書く。Home Assistantの接続や `[voice]` を設定した場合は、その使い方を加える。
@@ -58,7 +58,7 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 
 ## 記録からの再開
 
-閉じたセッションを、セッションIDを指定して記録から開き直せる。作業エージェントの続きの実行（[tasks.md](./tasks.md)）で使う。
+閉じたセッションを、セッションIDを指定して記録から開き直せる。停止した作業エージェントを続ける時（[sessions.md](./sessions.md)）に使う。
 
 - 記録は `LUNA_HOME/sessions/` の日付のディレクトリから `<セッションID>.jsonl` を探す。見つからなければ再開できない。同じIDのセッションが開いている場合、記録が読めない場合、形式に合わない行がある場合は再開の失敗とする。
 - システムプロンプト・ツール・モデルは開き直す時に渡したものを使い、記録からは会話（入力、モデルの応答、ツールの結果、途中のsystemメッセージ）と最後の圧縮の位置を戻し、引き継ぎはそこから作り直す。参照で書かれた画像は、保存した画像を読み込んで戻す（WebPに変換したものは、見た時のPNGではなくWebPになる）。参照先の画像がなければ再開の失敗とする。エラーで終わった応答は戻さない。開き直す時点で記録の末尾にある、中断した応答（中断で終わった応答と、結果のないツール呼び出しを含む応答以降）も戻さない。
@@ -85,7 +85,7 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 - 場面ファイルはJSONの配列で、各場面は `{ id, note?, inputs: [{ kind, text }] }`。`inputs` は会話の記録の `luna_input` と同じ形で、1回の実行に渡す入力の列とする。
 - 位置引数の指示の組（`<名前>=<ディレクトリ>`）ごとに、そのディレクトリの `LUNA.md` と `MEMORY.md` を、Discordの会話と同じ開発者指示と現在のskill一覧に連結してシステムプロンプトとする。指示の組は1つ以上、名前は重複不可。
 - モデルは `[models.conversation]`、リクエストのタイムアウトは `request_timeout_ms` を使う。資格情報は通常の実行と同じものを使う。
-- ツールはDiscordの会話と同じものを渡すが、外へ作用させない。Discordへの投稿・編集・削除・リアクション、会話の委任、タスクの作成・指示・取消は呼び出しを記録して成功を返す。タスクの検索は記録して空の一覧を返し、タスクの閲覧は記録して失敗を返す。Home Assistantのツールは渡さない。`exec_command`・`write_stdin`・`stop_background`・`edit`・`write`・`image_gen` は実行せずに記録して成功を返す。`read`・`view_image`・`web_run` は実際に実行する。Discordの履歴の読み取りは空を返す。
+- ツールはDiscordの会話と同じものを渡すが、外へ作用させない。Discordへの投稿・編集・削除・リアクション、`session_message`・`session_start`・`session_stop` は呼び出しを記録して成功を返す。`session_list` は記録して空の一覧を返し、`session_show` は記録して失敗を返す。Home Assistantのツールは渡さない。`exec_command`・`write_stdin`・`stop_background`・`edit`・`write`・`image_gen` は実行せずに記録して成功を返す。`read`・`view_image`・`web_run` は実際に実行する。Discordの履歴の読み取りは空を返す。
 - 1つの場面でツール呼び出しが12回に達したら、その場面の実行を打ち切る。
 - 出力先に、全結果の `results.json`（場面・指示の組・終了状態・ツール呼び出しの列）、場面ごとに候補の並びを無作為に入れ替えて A, B… と名付けた `blind.json`、その対応の `blind-key.json` を書く。再生の会話記録は残さない。
 

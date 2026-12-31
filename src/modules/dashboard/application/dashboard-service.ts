@@ -14,7 +14,7 @@ export type DashboardSnapshot = Readonly<{
 	homeAssistant: ReturnType<DashboardSourcePort["homeAssistant"]>;
 	skills: ReturnType<DashboardSourcePort["skills"]>;
 	startedAt: string;
-	tasks: ReturnType<DashboardSourcePort["tasks"]>;
+	workers: ReturnType<DashboardSourcePort["workers"]>;
 	workspace: ReturnType<DashboardSourcePort["workspace"]>;
 }>;
 
@@ -31,14 +31,15 @@ export class DashboardService {
 		const { now, sources, startedAt } = this.dependencies;
 		const activity = sources.activity();
 		const conversations = sources.conversations();
-		const tasks = sources.tasks();
+		const workers = sources.workers();
 
-		// 閉じた会話もタスクの依頼元や出来事に残るため、開いている会話だけでなく全体から集める。
+		// 閉じた会話も作業エージェントとのメッセージや出来事に残るため、開いている会話だけでなく全体から集める。
 		const sessionKeys = new Set([
 			...conversations.map((conversation) => conversation.key),
-			...tasks.tasks.flatMap(({ origin }) =>
-				origin.kind === "conversation" ? [origin.session.key] : [],
-			),
+			...workers.workers.flatMap(({ startedBy, messages }) => [
+				startedBy.label,
+				...messages.flatMap(({ from, to }) => [from.label, to.label]),
+			]),
 			...activity.flatMap(({ context }) => context.conversationSession ?? []),
 		]);
 
@@ -53,7 +54,7 @@ export class DashboardService {
 			homeAssistant: sources.homeAssistant(),
 			skills: sources.skills(),
 			startedAt: startedAt.toISOString(),
-			tasks,
+			workers,
 			workspace: sources.workspace(),
 		};
 	}

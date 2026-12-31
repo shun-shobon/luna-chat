@@ -7,7 +7,7 @@ describe("tabFromHash", () => {
 		expect(tabFromHash(tabHref(id))).toBe(id);
 	});
 
-	it.each(["", "#", "#unknown", "tasks"])("%j なら概要を開く", (hash) => {
+	it.each(["", "#", "#unknown", "workers"])("%j なら概要を開く", (hash) => {
 		expect(tabFromHash(hash)).toBe("overview");
 	});
 });

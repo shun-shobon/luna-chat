@@ -13,17 +13,18 @@ import type {
 	ModelSelection,
 } from "../modules/agent/ports/outbound/agent-session-port";
 import {
-	createConversationDelegationToolProvider,
 	createDiscordReadToolProvider,
 	createDiscordWriteToolProvider,
 } from "../modules/discord/adapters/discord-tool-provider";
+import { createSessionMessageToolProvider } from "../modules/messaging/adapters/session-message-tool-provider";
+import { noReplyParty } from "../modules/messaging/domain/session-address";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
 import { createLoadSkillTool } from "../modules/skill/adapters/load-skill-tool";
 import type { SkillCatalog } from "../modules/skill/adapters/skill-catalog";
 import { formatSkillList } from "../modules/skill/domain/skill";
-import { createTaskBoardToolProvider } from "../modules/task/adapters/task-tool-provider";
-import type { WorkerCatalog } from "../modules/task/domain/task";
 import { createToolSet } from "../modules/tool/application/tool-set";
+import { createWorkerToolProvider } from "../modules/worker/adapters/worker-tool-provider";
+import type { WorkerCatalog } from "../modules/worker/domain/worker";
 import { readWorkspaceConfig } from "../modules/workspace/adapters/config-toml";
 import { resolveLunaHome } from "../modules/workspace/adapters/initialize-workspace";
 import { readWorkspaceBaseInstructions } from "../modules/workspace/application/workspace-instructions";
@@ -76,7 +77,6 @@ const REPLAY_ORIGIN = {
 	eventType: "replay",
 	eventSource: "replay",
 } as const;
-const REPLAY_SCOPE = { kind: "guild_channel", guildId: "0", channelId: "0" } as const;
 
 export async function runReplay(input: {
 	backend: ChatGptBackend;
@@ -293,41 +293,27 @@ function createRecordingToolSet(
 						detail: { messageId: "0" },
 					}),
 			}),
-			createConversationDelegationToolProvider({
-				delegate: async (target, brief) =>
-					await recorded("open_conversation", { target, brief }, REPLAY_SCOPE),
-			}),
-			createTaskBoardToolProvider(
-				{
-					create: async (_origin, taskInput) =>
-						await recorded("task_create", taskInput, {
-							version: 3,
-							id: "replay",
-							title: taskInput.title,
-							instructions: taskInput.instructions,
-							worker: { name: taskInput.worker.name, ...taskInput.worker.model },
-							origin: { kind: "event", eventId: "replay", eventType: "replay" },
-							replyTo: { kind: "event", eventId: "replay", eventType: "replay" },
-							private: false,
-							status: "queued",
-							attempts: 0,
-							createdAt: new Date().toISOString(),
-							updatedAt: new Date().toISOString(),
-							reports: [],
-							messages: [],
-							outcome: null,
-							sessionId: null,
-						}),
-					message: async (_origin, taskId, text) =>
-						await recorded("task_message", { taskId, text }, "running"),
-					cancel: async (_origin, taskId, reason) =>
-						await recorded("task_cancel", { taskId, reason }, "cancelled"),
-					report: async (_origin, reportInput) => await unavailable("task_report", reportInput),
-					search: async (_origin, search) => await recorded("task_list", search, []),
-					show: async (_origin, taskId) => await unavailable("task_show", { taskId }),
+			createSessionMessageToolProvider({
+				send: async (_caller, to, text) => {
+					await recorded("session_message", { to, text }, undefined);
 				},
-				() => workers,
-			),
+			}),
+			createWorkerToolProvider({
+				tools: {
+					begin: async (_caller, _startedBy, startInput) =>
+						await recorded("session_start", startInput, {
+							id: "replay",
+							worker: { name: startInput.worker.name },
+						}),
+					stop: async (_caller, _by, workerId, reason) => {
+						await recorded("session_stop", { workerId, reason }, undefined);
+					},
+					search: async (search) => await recorded("session_list", search, []),
+					show: async (workerId) => await unavailable("session_show", { workerId }),
+				},
+				partyOf: () => noReplyParty("replay"),
+				catalog: () => workers,
+			}),
 		],
 		silentLogger,
 	);

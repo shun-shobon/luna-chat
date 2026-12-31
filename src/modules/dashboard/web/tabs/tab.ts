@@ -1,6 +1,6 @@
 export const TABS = [
 	{ id: "overview", label: "概要" },
-	{ id: "tasks", label: "タスク" },
+	{ id: "workers", label: "作業" },
 	{ id: "automation", label: "予定" },
 	{ id: "skills", label: "スキル" },
 	{ id: "usage", label: "使用量" },

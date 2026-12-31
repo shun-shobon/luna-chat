@@ -5,7 +5,6 @@ import { defineTool } from "../../tool/ports/tool-provider";
 import type { ToolDefinition, ToolProvider } from "../../tool/ports/tool-provider";
 import {
 	deleteMessageInputSchema,
-	discordTargetSchema,
 	editMessageInputSchema,
 	reactionInputSchema,
 	replyMessageInputSchema,
@@ -14,7 +13,6 @@ import {
 import type { DiscordAction, DiscordTarget } from "../domain/discord-action";
 import { discordIdSchema } from "../domain/discord-id";
 import type { DiscordActionPort } from "../ports/discord-action-port";
-import type { DiscordConversationDelegationPort } from "../ports/discord-conversation-delegation-port";
 import type { DiscordReadPort } from "../ports/discord-read-port";
 
 const historyInputSchema = z
@@ -42,10 +40,6 @@ const listGuildEmojisInputSchema = z.strictObject({
 	guildId: discordIdSchema,
 	query: queryInputSchema,
 });
-const openConversationInputSchema = z.strictObject({
-	target: discordTargetSchema,
-	brief: z.string().trim().min(1),
-});
 
 export function createDiscordReadToolProvider(read: DiscordReadPort): ToolProvider {
 	return Object.freeze({
@@ -57,27 +51,6 @@ export function createDiscordReadToolProvider(read: DiscordReadPort): ToolProvid
 export function createDiscordWriteToolProvider(actions: DiscordActionPort): ToolProvider {
 	return Object.freeze({
 		definitions: writeDefinitions(actions),
-		release: async () => {},
-	});
-}
-
-export function createConversationDelegationToolProvider(
-	delegation: DiscordConversationDelegationPort,
-): ToolProvider {
-	return Object.freeze({
-		definitions: Object.freeze([
-			defineTool({
-				name: "open_conversation",
-				description:
-					"Hand a topic to the conversation of the target channel or DM. That conversation posts there with this brief as its background and handles the replies. Use it whenever something should be said in a Discord location other than the current conversation.",
-				inputSchema: openConversationInputSchema,
-				parseInput: (input) => input,
-				execute: async (input) => ({
-					scope: await delegation.delegate(input.target, input.brief),
-				}),
-				describeTarget: (input) => input.target,
-			}),
-		]),
 		release: async () => {},
 	});
 }

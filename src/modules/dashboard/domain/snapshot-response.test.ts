@@ -68,6 +68,6 @@ const SERVER_SNAPSHOT = {
 		problems: [],
 	},
 	startedAt: "2026-11-30T23:00:00.000Z",
-	tasks: { running: 0, tasks: [] },
+	workers: { running: 0, workers: [] },
 	workspace: { disk: { totalBytes: 100, freeBytes: 40 }, trash: [] },
 };

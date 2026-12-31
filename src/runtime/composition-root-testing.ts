@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { ChannelType } from "discord.js";
 import { onTestFinished, vi } from "vitest";
 
 import { createDiscordGatewayClient } from "../modules/discord/adapters/discord-gateway-adapter";
@@ -101,6 +102,8 @@ function createFakeDiscord() {
 	const send = vi.fn(() => Promise.resolve({ id: "500" }));
 	const channel = {
 		id: "200",
+		guildId: "300",
+		type: ChannelType.GuildText,
 		isSendable: () => true,
 		isTextBased: () => true,
 		messages: { fetch: () => Promise.resolve(new Map()) },

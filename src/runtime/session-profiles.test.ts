@@ -18,7 +18,7 @@ describe("createSessionProfiles", () => {
 	it("区分ごとに、その区分で使うツールだけを渡す", () => {
 		const { profiles } = create(providers({ homeAssistant: true, voice: true }));
 
-		const shared = ["discord_read", "open_conversation", "task_create", "wait", "ha_get_state"];
+		const shared = ["discord_read", "session_message", "session_start", "wait", "ha_get_state"];
 		expect({
 			conversationDiscord: toolNames(profiles.conversation.discord),
 			conversationHttp: toolNames(profiles.conversation.http),
@@ -34,7 +34,7 @@ describe("createSessionProfiles", () => {
 			conversationOther: shared,
 			eventHttp: [...shared, "http_respond"],
 			eventOther: shared,
-			worker: ["discord_read", "task_report", "wait", "ha_get_state"],
+			worker: shared,
 		});
 	});
 
@@ -43,8 +43,8 @@ describe("createSessionProfiles", () => {
 
 		expect(toolNames(profiles.conversation.discord)).toEqual([
 			"discord_read",
-			"open_conversation",
-			"task_create",
+			"session_message",
+			"session_start",
 			"wait",
 			"send_message",
 		]);
@@ -121,9 +121,8 @@ function providers(options: Readonly<{ homeAssistant: boolean; voice: boolean }>
 	return {
 		discordRead: provider("discord_read"),
 		discordWrite: provider("send_message"),
-		conversationDelegation: provider("open_conversation"),
-		taskBoard: provider("task_create"),
-		taskReport: provider("task_report"),
+		sessionMessage: provider("session_message"),
+		workers: provider("session_start"),
 		wait: provider("wait"),
 		httpResponse: provider("http_respond"),
 		assistResponse: provider("assist_respond"),

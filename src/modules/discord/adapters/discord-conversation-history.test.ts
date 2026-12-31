@@ -4,7 +4,7 @@ import { ZodError } from "zod";
 
 import {
 	createDiscordConversationSession,
-	createDiscordDelegatedEvent,
+	createDiscordMessageDeletedEvent,
 	createDiscordMessageEvent,
 } from "../domain/discord-event";
 import type { DiscordMessage } from "../domain/discord-message";
@@ -55,7 +55,11 @@ describe("DiscordConversationHistory", () => {
 
 		const result = await history.fetchBefore(
 			createDiscordConversationSession(scope),
-			createDiscordDelegatedEvent({ id: "delegation-1", scope, brief: "brief", occurredAt }),
+			createDiscordMessageDeletedEvent(createDiscordConversationSession(scope), {
+				id: "event-1",
+				messageId: "102",
+				occurredAt,
+			}),
 			20,
 		);
 
@@ -89,8 +93,8 @@ describe("DiscordConversationHistory", () => {
 			createDiscordConversationSession(scope),
 			{
 				id: "event-1",
-				type: "luna.task.reported.v1",
-				source: "luna/task",
+				type: "luna.session.message.v1",
+				source: "luna/session",
 				occurredAt,
 				data: null,
 			},

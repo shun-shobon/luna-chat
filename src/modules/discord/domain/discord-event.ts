@@ -14,7 +14,6 @@ export const DISCORD_MESSAGE_EDITED_EVENT_TYPE = "discord.message.edited.v1";
 export const DISCORD_MESSAGE_DELETED_EVENT_TYPE = "discord.message.deleted.v1";
 export const DISCORD_REACTION_ADDED_EVENT_TYPE = "discord.reaction.added.v1";
 export const DISCORD_REACTION_REMOVED_EVENT_TYPE = "discord.reaction.removed.v1";
-export const DISCORD_CONVERSATION_DELEGATED_EVENT_TYPE = "discord.conversation.delegated.v1";
 
 const SESSION_KEY_PREFIX = "discord:";
 
@@ -105,20 +104,6 @@ export function createDiscordReactionEvent(
 	};
 }
 
-export function createDiscordDelegatedEvent(
-	input: Readonly<{ id: string; scope: ConversationScope; brief: string; occurredAt: Date }>,
-): LunaEvent {
-	const session = createDiscordConversationSession(input.scope);
-	return {
-		id: input.id,
-		type: DISCORD_CONVERSATION_DELEGATED_EVENT_TYPE,
-		source: DISCORD_EVENT_SOURCE,
-		subject: session.key,
-		occurredAt: input.occurredAt.toISOString(),
-		data: { scope: session.context, brief: input.brief },
-	};
-}
-
 export function isDiscordConversationSession(
 	session: Pick<ConversationSession, "context" | "source">,
 ): boolean {
@@ -126,12 +111,4 @@ export function isDiscordConversationSession(
 		session.source === DISCORD_EVENT_SOURCE &&
 		conversationScopeSchema.safeParse(session.context).success
 	);
-}
-
-export function isDiscordGuildSession(
-	session: Pick<ConversationSession, "context" | "source">,
-): boolean {
-	if (session.source !== DISCORD_EVENT_SOURCE) return false;
-	const scope = conversationScopeSchema.safeParse(session.context);
-	return scope.success && scope.data.kind !== "dm";
 }

@@ -33,7 +33,7 @@ type InitializedWorkspace = {
 	config: WorkspaceConfig;
 	configPath: string;
 	cronPath: string;
-	tasksDir: string;
+	workersDir: string;
 	lunaHomeDir: string;
 	schedule: WorkspaceSchedule;
 	workspaceDir: string;
@@ -52,7 +52,7 @@ export async function initializeWorkspace(input: {
 }): Promise<InitializedWorkspace> {
 	const lunaHomeDir = resolveLunaHome(input.lunaHome);
 	const workspaceDir = resolve(lunaHomeDir, "workspace");
-	const tasksDir = resolve(lunaHomeDir, "tasks");
+	const workersDir = resolve(lunaHomeDir, "workers");
 	const templatesDir = resolve(input.templatesDir);
 	const configPath = resolve(lunaHomeDir, "config.toml");
 	const cronPath = resolve(workspaceDir, "cron.toml");
@@ -61,7 +61,7 @@ export async function initializeWorkspace(input: {
 		const isNewWorkspace = !(await exists(workspaceDir));
 		await Promise.all([
 			mkdir(workspaceDir, { recursive: true }),
-			mkdir(tasksDir, { recursive: true }),
+			mkdir(workersDir, { recursive: true }),
 		]);
 		await createIfMissing(async () => {
 			await createWorkspaceConfigFile(configPath);
@@ -86,7 +86,7 @@ export async function initializeWorkspace(input: {
 			cronPath,
 			lunaHomeDir,
 			schedule,
-			tasksDir,
+			workersDir,
 			workspaceDir,
 		};
 	} catch (error: unknown) {

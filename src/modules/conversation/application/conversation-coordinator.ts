@@ -24,7 +24,7 @@ import type {
 import type { ConversationHistoryPort } from "../ports/conversation-history-port";
 import type { ConversationIntentPort } from "../ports/conversation-intent-port";
 import type { ConversationMemoryPort } from "../ports/conversation-memory-port";
-import type { ConversationTaskBoardPort } from "../ports/conversation-task-board-port";
+import type { ConversationWorkerBoardPort } from "../ports/conversation-worker-board-port";
 
 type ConversationSettings = Readonly<{
 	debounceMs: number;
@@ -53,7 +53,7 @@ type ConversationDependencies = Readonly<{
 	onBatchSettled(eventIds: readonly string[], succeeded: boolean): void;
 	openSession: OpenAgentSession;
 	releaseTools: (ownerId: string) => Promise<void>;
-	tasks: ConversationTaskBoardPort;
+	workers: ConversationWorkerBoardPort;
 }>;
 
 type ScheduledTimeout = Readonly<{ cancel(): void }>;
@@ -363,7 +363,7 @@ class ConversationActor {
 				return;
 			case "background":
 				if (command.token !== this.#idleToken || this.#phase !== "idle") return;
-				if (command.arrived) this.#startRun([this.#taskBoardMessage()], "conversation");
+				if (command.arrived) this.#startRun([this.#workerBoardMessage()], "conversation");
 				else this.#resetIdleTimer();
 				return;
 			case "session_ready":
@@ -532,14 +532,14 @@ class ConversationActor {
 		return [
 			...batch.map(toEventMessage),
 			...this.dependencies.intents.match(batch),
-			this.#taskBoardMessage(),
+			this.#workerBoardMessage(),
 		];
 	}
 
-	#taskBoardMessage(): AgentInputMessage {
+	#workerBoardMessage(): AgentInputMessage {
 		return {
-			kind: "task_board",
-			text: JSON.stringify(this.dependencies.tasks.listFor(this.session)),
+			kind: "worker_board",
+			text: JSON.stringify(this.dependencies.workers.recent()),
 		};
 	}
 

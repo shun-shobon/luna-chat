@@ -44,7 +44,7 @@ describe("filterActivity", () => {
 	it("イベント名・文脈・詳細・本文を大文字小文字を区別せずに探す", () => {
 		const records = [
 			record({ seq: 1, event: "tool.FAILED" }),
-			record({ seq: 2, context: { taskId: "task-failed" } }),
+			record({ seq: 2, context: { workerId: "worker-failed" } }),
 			record({ seq: 3, details: '{"reason":"Failed"}' }),
 			record({ seq: 4, payload: '"failed again"' }),
 			record({ seq: 5, payload: '"ok"' }),
@@ -74,12 +74,12 @@ describe("contextSummary", () => {
 		expect(contextSummary(target, NAMES)).toBe("DM しゅん");
 	});
 
-	it("会話・タスク・ジョブ・イベントの識別子を並べ、長いIDは先頭8文字にする", () => {
+	it("会話・作業エージェント・ジョブ・イベントの識別子を並べ、長いIDは先頭8文字にする", () => {
 		const summary = contextSummary(
 			record({
 				context: {
 					conversationSession: "discord:a",
-					taskId: "0123456789abcdef",
+					workerId: "0123456789abcdef",
 					jobId: "morning",
 					eventId: "fedcba9876543210",
 				},
@@ -87,7 +87,7 @@ describe("contextSummary", () => {
 			{},
 		);
 
-		expect(summary).toBe("discord:a · task 01234567 · job morning · event fedcba98");
+		expect(summary).toBe("discord:a · worker 01234567 · job morning · event fedcba98");
 	});
 });
 

@@ -285,7 +285,7 @@ describe("VoiceChannelService", () => {
 					eventSource: "system/heartbeat",
 				},
 			],
-			["作業エージェント", { kind: "task", taskId: "t1" }],
+			["作業エージェント", { kind: "worker", workerId: "w1" }],
 			[
 				"Discord以外の会話",
 				{

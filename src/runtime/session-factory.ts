@@ -35,7 +35,7 @@ export type SessionProfile = Readonly<{
 	developerInstructions: readonly string[];
 	// 作業エージェントは依頼文だけで動けるため、人格と記憶は必要な時に自分で読ませる。
 	includeWorkspaceInstructions: boolean;
-	// 作業エージェントのモデルはタスクごとに決まるため、プロファイルには持たせない。
+	// 作業エージェントのモデルは1つごとに決まるため、プロファイルには持たせない。
 	model: (() => ModelSelection) | undefined;
 	tools: ToolSet;
 }>;
@@ -141,5 +141,5 @@ function profileOf(profiles: SessionProfiles, audience: SessionAudience): Sessio
 function describeOrigin(origin: ToolOrigin): string {
 	if (origin.kind === "conversation") return origin.session.key;
 	if (origin.kind === "event") return origin.eventType;
-	return `task:${origin.taskId}`;
+	return `worker:${origin.workerId}`;
 }

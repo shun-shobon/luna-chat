@@ -6,10 +6,8 @@ import { createRecordingLogger } from "../../observability/testing/recording-log
 import { createToolSet } from "../../tool/application/tool-set";
 import type { ToolProvider } from "../../tool/ports/tool-provider";
 import type { DiscordActionPort } from "../ports/discord-action-port";
-import type { DiscordConversationDelegationPort } from "../ports/discord-conversation-delegation-port";
 import type { DiscordReadPort } from "../ports/discord-read-port";
 import {
-	createConversationDelegationToolProvider,
 	createDiscordReadToolProvider,
 	createDiscordWriteToolProvider,
 } from "./discord-tool-provider";
@@ -25,16 +23,15 @@ const WRITE_TOOLS = [
 ];
 
 describe("Discord tool provider", () => {
-	it("読み取り・書き込み・会話委譲を別々のプロバイダーで公開する", async () => {
+	it("読み取りと書き込みを別々のプロバイダーで公開する", async () => {
 		const providers = [
 			createDiscordReadToolProvider(createReadPort()),
 			createDiscordWriteToolProvider(createActionPort()),
-			createConversationDelegationToolProvider({ delegate: vi.fn() }),
 		];
 
 		expect(
 			providers.map((provider) => provider.definitions.map((definition) => definition.name)),
-		).toEqual([READ_TOOLS, WRITE_TOOLS, ["open_conversation"]]);
+		).toEqual([READ_TOOLS, WRITE_TOOLS]);
 		await Promise.all(
 			providers.map(async (provider) => {
 				await expect(provider.release("owner-1")).resolves.toBeUndefined();
@@ -230,51 +227,17 @@ describe("Discord tool provider", () => {
 			),
 		).resolves.toMatchObject({ text: "Missing Permissions", isError: true });
 	});
-
-	it("open_conversationをtargetとbriefで委譲し、解決したscopeを返す", async () => {
-		const scope = { kind: "dm", channelId: "500", userId: "100" } as const;
-		const delegation = {
-			delegate: vi.fn<DiscordConversationDelegationPort["delegate"]>(async () => scope),
-		};
-		const tools = bind(createProviders({ delegation }));
-
-		const result = await call(tools, "open_conversation", {
-			target: { kind: "dm_user", userId: "100" },
-			brief: "帰宅したので夕飯の相談をしたい",
-		});
-
-		expect(JSON.parse(result.text)).toEqual({ scope });
-		expect(delegation.delegate).toHaveBeenCalledWith(
-			{ kind: "dm_user", userId: "100" },
-			"帰宅したので夕飯の相談をしたい",
-		);
-	});
-
-	it.each([
-		["空のbrief", { target: { kind: "channel", channelId: "200" }, brief: "  " }],
-		["未知のfield", { target: { kind: "channel", channelId: "200" }, brief: "x", content: "hi" }],
-	])("open_conversationの%sを拒否する", async (_label, input) => {
-		const delegation = { delegate: vi.fn<DiscordConversationDelegationPort["delegate"]>() };
-		const tools = bind(createProviders({ delegation }));
-
-		await expect(
-			tool(tools, "open_conversation").execute(input, new AbortController().signal),
-		).resolves.toMatchObject({ isError: true });
-		expect(delegation.delegate).not.toHaveBeenCalled();
-	});
 });
 
 function createProviders(
 	overrides: Partial<{
 		actions: DiscordActionPort;
-		delegation: DiscordConversationDelegationPort;
 		read: DiscordReadPort;
 	}> = {},
 ): readonly ToolProvider[] {
 	return [
 		createDiscordReadToolProvider(overrides.read ?? createReadPort()),
 		createDiscordWriteToolProvider(overrides.actions ?? createActionPort()),
-		createConversationDelegationToolProvider(overrides.delegation ?? { delegate: vi.fn() }),
 	];
 }
 

@@ -37,12 +37,11 @@ describe("application startup", () => {
 			"read_message_history",
 			"list_channels",
 			"list_guild_emojis",
-			"open_conversation",
-			"task_create",
-			"task_message",
-			"task_cancel",
-			"task_list",
-			"task_show",
+			"session_message",
+			"session_start",
+			"session_stop",
+			"session_list",
+			"session_show",
 			"wait",
 		];
 		const discordWrite = [
@@ -58,7 +57,7 @@ describe("application startup", () => {
 			[...shared, "http_respond"],
 			[...shared, "assist_respond"],
 			shared,
-			["read_message_history", "list_channels", "list_guild_emojis", "task_report", "wait"],
+			shared,
 		]);
 
 		await application.shutdown();

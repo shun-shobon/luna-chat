@@ -5,7 +5,7 @@ export type LogContext = Readonly<{
 	conversationSession?: string | undefined;
 	eventId?: string | undefined;
 	jobId?: string | undefined;
-	taskId?: string | undefined;
+	workerId?: string | undefined;
 }>;
 
 export type LogDetails = Readonly<Record<string, unknown>>;

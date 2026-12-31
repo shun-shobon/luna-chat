@@ -47,16 +47,16 @@ describe("sessionAudienceOf", () => {
 			{ kind: "event", audience: "other" },
 		],
 		[
-			"タスクの報告",
+			"スケジュール",
 			{
 				kind: "event",
 				eventId: "e1",
-				eventType: "luna.task.reported.v1",
-				eventSource: "luna/task",
+				eventType: "system.schedule.fired.v1",
+				eventSource: "system/schedule",
 			},
 			{ kind: "event", audience: "other" },
 		],
-		["タスクの試行", { kind: "task", taskId: "t1" }, { kind: "worker" }],
+		["作業エージェント", { kind: "worker", workerId: "w1" }, { kind: "worker" }],
 	])("%sの区分を決める", (_label, origin, expected) => {
 		expect(sessionAudienceOf(origin)).toEqual(expected);
 	});

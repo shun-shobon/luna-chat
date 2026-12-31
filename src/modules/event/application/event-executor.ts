@@ -13,7 +13,7 @@ import type {
 	EventExecutionStatus,
 } from "../ports/event-execution-port";
 import { toEventMessage } from "../ports/event-message";
-import type { EventTaskBoardPort } from "../ports/event-task-board-port";
+import type { EventWorkerBoardPort } from "../ports/event-worker-board-port";
 
 type RunningExecution = {
 	readonly event: LunaEvent;
@@ -31,7 +31,7 @@ export class EventExecutor implements EventExecutionPort {
 			now: () => Date;
 			openSession: OpenAgentSession;
 			releaseTools: (ownerId: string) => Promise<void>;
-			tasks: EventTaskBoardPort;
+			workers: EventWorkerBoardPort;
 		}>,
 	) {}
 
@@ -95,7 +95,7 @@ export class EventExecutor implements EventExecutionPort {
 				eventSource: event.source,
 			});
 			running.opened = opened;
-			const run = opened.session.run([toEventMessage(event), this.#taskBoardMessage()]);
+			const run = opened.session.run([toEventMessage(event), this.#workerBoardMessage()]);
 			try {
 				await hooks?.afterRunStarted?.();
 			} catch (error: unknown) {
@@ -107,7 +107,7 @@ export class EventExecutor implements EventExecutionPort {
 			if (completed.status !== "completed") throw new Error(describeRunFailure(completed));
 			settleFirstRun({ status: "completed" });
 			while (!this.#stoppingBackground && (await opened.session.waitForBackground())) {
-				const continued = await opened.session.run([this.#taskBoardMessage()]);
+				const continued = await opened.session.run([this.#workerBoardMessage()]);
 				if (continued.status !== "completed") throw new Error(describeRunFailure(continued));
 			}
 			result = { status: "completed" };
@@ -127,8 +127,8 @@ export class EventExecutor implements EventExecutionPort {
 		return result;
 	}
 
-	#taskBoardMessage(): AgentInputMessage {
-		return { kind: "task_board", text: JSON.stringify(this.dependencies.tasks.listAll()) };
+	#workerBoardMessage(): AgentInputMessage {
+		return { kind: "worker_board", text: JSON.stringify(this.dependencies.workers.recent()) };
 	}
 
 	async #close(opened: OpenedAgentSession, logger: LoggerPort): Promise<void> {

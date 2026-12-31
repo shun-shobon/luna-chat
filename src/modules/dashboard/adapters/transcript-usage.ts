@@ -11,7 +11,7 @@ const modelSelectionSchema = z.object({
 // セッション記録の行のうち、使用量の集計に使う3種類だけを読む。それ以外の行は検証に失敗させて飛ばす。
 const transcriptEntrySchema = z.discriminatedUnion("type", [
 	z.object({
-		// 終わったタスクの続きは、同じファイルに session_restore を追記して再開する。
+		// 止まった作業エージェントの続きは、同じファイルに session_restore を追記して再開する。
 		type: z.enum(["session_open", "session_restore"]),
 		kind: z.string().min(1),
 		model: modelSelectionSchema,

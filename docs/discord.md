@@ -78,6 +78,6 @@ Guildチャンネル、Guildスレッド、DMはそれぞれ独立した会話�
 
 - Gatewayは `messageCreate`・`messageUpdate`・`messageDelete`・`messageReactionAdd`・`messageReactionRemove`・`typingStart` を購読する。初回コンテキストの過去ログはキャッシュせずに取得するため、`Partials.Message` と `Partials.Reaction` を有効にし、キャッシュにないメッセージの変更も受け取る。
 - `DiscordConversationController` は、Luna自身の投稿を `remember` で、他の人による編集・削除・リアクションを対象メッセージIDつきの `acceptFollowUp` で `ConversationCoordinator` へ渡す。どのメッセージを知っているかの判定はコーディネーターに任せる（[ARCHITECTURE.md](./ARCHITECTURE.md) の会話セッションの状態遷移）。
-- Discordツールは読み取り・書き込み・会話委譲を別々のツールプロバイダにし、区分ごとに必要なものを組み合わせる。
-- 会話委譲は、Discordの会話以外の実行がDiscordで発言する唯一の方法で、Discordの会話が別のスコープで話す時にも使う。自分で投稿せず、対象スコープの会話セッションへイベントを渡して対話を任せる。
+- Discordツールは読み取りと書き込みを別々のツールプロバイダにし、区分ごとに必要なものを組み合わせる。
+- `session_message`（[sessions.md](./sessions.md)）は、Discordの会話以外の実行がDiscordで発言する唯一の方法で、Discordの会話が別のスコープで話す時にも使う。自分で投稿せず、対象スコープの会話セッションへメッセージを渡して対話を任せる。
 - `list_channels` と `list_guild_emojis` は、Discordから全件を取ってからアダプターで絞り込む。

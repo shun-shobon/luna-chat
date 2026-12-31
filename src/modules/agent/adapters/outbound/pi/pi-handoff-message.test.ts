@@ -18,7 +18,7 @@ describe("createHandoffMessage", () => {
 	it("最初の入力と、それ以降の発言・ツールの呼び出し・結果を分けて載せる", () => {
 		const text = handoffText([
 			{ role: "system", content: "指示", timestamp: TIMESTAMP },
-			input("task_assignment", "調べて"),
+			input("worker_assignment", "調べて"),
 			fauxAssistantMessage([
 				{ type: "thinking", thinking: "考え中" },
 				{ type: "text", text: "見てみる" },
@@ -37,7 +37,7 @@ describe("createHandoffMessage", () => {
 		]);
 
 		expect(section(text, "session_opening")).toBe(
-			"[input task_assignment 2026-11-14 12:00 JST（土）] 調べて",
+			"[input worker_assignment 2026-11-14 12:00 JST（土）] 調べて",
 		);
 		expect(section(text, "recent_log")).toBe(
 			[
@@ -51,9 +51,9 @@ describe("createHandoffMessage", () => {
 
 	it("直近のログが上限を超えたら古い方から外し、最初の入力と最後の入力は残す", () => {
 		const text = handoffText([
-			input("task_assignment", "最初の依頼"),
+			input("worker_assignment", "最初の依頼"),
 			fauxAssistantMessage("最初の返事"),
-			input("task_message", "追加の依頼"),
+			input("session_message", "追加の依頼"),
 			...Array.from({ length: 100 }, (_, index) =>
 				fauxAssistantMessage(`作業${String(index)}:${"あ".repeat(1_000)}`),
 			),
@@ -101,7 +101,7 @@ describe("createHandoffMessage", () => {
 
 	it("長い発言とツールの結果は先頭と末尾を残し、作業の依頼は切り詰めない", () => {
 		const text = handoffText([
-			input("task_assignment", "依".repeat(20_000)),
+			input("worker_assignment", "依".repeat(20_000)),
 			fauxAssistantMessage(`${"前".repeat(2_500)}${"後".repeat(2_500)}`),
 			toolResult("read", `${"前".repeat(2_500)}${"後".repeat(2_500)}`),
 		]);
