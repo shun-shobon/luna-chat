@@ -53,7 +53,13 @@ function TabContent(props: TabContentProps) {
 		case "workers":
 			return <WorkersPanel board={snapshot.workers} names={snapshot.conversationNames} />;
 		case "automation":
-			return <AutomationPanel automation={snapshot.automation} events={snapshot.events} />;
+			return (
+				<AutomationPanel
+					automation={snapshot.automation}
+					events={snapshot.events}
+					triggers={snapshot.triggers}
+				/>
+			);
 		case "skills":
 			return <SkillsPanel library={snapshot.skills} />;
 		case "usage":

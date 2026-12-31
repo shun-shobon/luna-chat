@@ -97,7 +97,7 @@ export async function createApplicationHarness(
 
 // 本物の Client のうち、Discord と通信する部分だけを差し替える。
 function createFakeDiscord() {
-	const client = createDiscordGatewayClient({ voice: false });
+	const client = createDiscordGatewayClient();
 	const createCommand = vi.fn(() => Promise.resolve());
 	const send = vi.fn(() => Promise.resolve({ id: "500" }));
 	const channel = {

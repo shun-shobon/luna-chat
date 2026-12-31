@@ -87,7 +87,7 @@ class WorkerError extends Error {
 
 export class WorkerService implements WorkerMailboxPort {
 	readonly #background = new ActiveExecutionSet();
-	// 停止の通知は配送し直さないため、保存せずに次の入力まで持つ。
+	// メッセージに数えない知らせは配送し直さないため、保存せずに次の入力まで持つ。
 	readonly #notices = new Map<string, AgentInputMessage[]>();
 	readonly #runs = new Map<string, ActiveRun>();
 	readonly #workers = new Map<string, Worker>();
@@ -181,7 +181,7 @@ export class WorkerService implements WorkerMailboxPort {
 		await this.#persist(workerId);
 	}
 
-	receiveStopped(workerId: string, event: LunaEvent): void {
+	receiveEvent(workerId: string, event: LunaEvent): void {
 		this.#assertAccepting();
 		this.#require(workerId);
 		const input = toEventMessage(event);

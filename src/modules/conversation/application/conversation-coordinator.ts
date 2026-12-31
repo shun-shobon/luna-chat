@@ -22,7 +22,6 @@ import type {
 	ConversationStatus,
 } from "../domain/conversation-status";
 import type { ConversationHistoryPort } from "../ports/conversation-history-port";
-import type { ConversationIntentPort } from "../ports/conversation-intent-port";
 import type { ConversationMemoryPort } from "../ports/conversation-memory-port";
 import type { ConversationWorkerBoardPort } from "../ports/conversation-worker-board-port";
 
@@ -46,7 +45,6 @@ type ConversationCoordinatorOptions = Readonly<{
 
 type ConversationDependencies = Readonly<{
 	history: ConversationHistoryPort;
-	intents: ConversationIntentPort;
 	logger: LoggerPort;
 	memory: ConversationMemoryPort;
 	now: () => Date;
@@ -434,9 +432,6 @@ class ConversationActor {
 			this.#activeEventIds.add(event.id);
 			for (const message of this.#memoryChanges(this.#opened)) this.#opened.session.steer(message);
 			this.#opened.session.steer(toEventMessage(event));
-			for (const intent of this.dependencies.intents.match([event])) {
-				this.#opened.session.steer(intent);
-			}
 			return;
 		}
 		this.#queue.push(event);
@@ -529,11 +524,7 @@ class ConversationActor {
 	}
 
 	#batchMessages(batch: readonly LunaEvent[]): readonly AgentInputMessage[] {
-		return [
-			...batch.map(toEventMessage),
-			...this.dependencies.intents.match(batch),
-			this.#workerBoardMessage(),
-		];
+		return [...batch.map(toEventMessage), this.#workerBoardMessage()];
 	}
 
 	#workerBoardMessage(): AgentInputMessage {

@@ -63,6 +63,58 @@ describe("application flow", () => {
 		expect(destroy).toHaveBeenCalledOnce();
 	});
 
+	it("投稿がtriggerの条件に合うと、同じ会話の1回の実行に投稿とtriggerを続けて渡す", async () => {
+		const { handle, harness } = await createFlowHarness();
+		await writeFile(
+			join(harness.workspaceDir, "triggers.toml"),
+			`[[triggers]]
+id = "ask-trip"
+on = "discord.message.created.v1"
+where = { author_id = "100", content = { contains = "旅行" } }
+memo = "感想を聞く"
+once = true
+expires_at = "2099-01-01T00:00:00Z"
+`,
+		);
+		const { client, send } = harness.discord;
+		const sent = Promise.withResolvers<undefined>();
+		send.mockImplementationOnce(async () => {
+			sent.resolve(undefined);
+			return { id: "500" };
+		});
+		handle.setResponses([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("send_message", {
+						target: { kind: "channel", channelId: "200" },
+						content: "どうだった？",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("聞いた")]),
+			fauxAssistantMessage([fauxText("残すことはない")]),
+		]);
+
+		const application = await harness.start();
+		const gateway: EventEmitter = client;
+		gateway.emit("messageCreate", { ...discordMessage(), content: "旅行から帰った" });
+		await sent.promise;
+		await application.shutdown();
+
+		expect(handle.state.callCount).toBe(3);
+		const [transcript] = await readTranscripts(join(harness.lunaHome, "sessions"));
+		const kinds = [...(transcript ?? "").matchAll(/"kind":"(discord_message|trigger)"/gu)];
+		expect(kinds.map((match) => match[1])).toEqual(["discord_message", "trigger"]);
+		const state: unknown = JSON.parse(
+			await readFile(join(harness.lunaHome, "state", "triggers.json"), "utf8"),
+		);
+		expect(state).toMatchObject({
+			error: null,
+			triggers: [{ id: "ask-trip", status: "done", fires: 1 }],
+		});
+	});
+
 	it("会話が始めた作業エージェントの報告を、同じ会話が受け取ってDiscordへ投稿する", async () => {
 		const { handle, harness } = await createFlowHarness();
 		const { client, send } = harness.discord;

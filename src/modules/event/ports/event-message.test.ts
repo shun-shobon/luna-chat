@@ -15,7 +15,7 @@ describe("toEventMessage", () => {
 		["system.heartbeat.fired.v1", "luna/system", "heartbeat"],
 		["system.schedule.fired.v1", "luna/system", "schedule"],
 		["system.memory_maintenance.fired.v1", "luna/system", "memory_maintenance"],
-		["home_assistant.state_changed.v1", "home_assistant", "home_assistant_state"],
+		["luna.trigger.fired.v1", "luna/trigger", "trigger"],
 		["home_assistant.assist.requested.v1", "home_assistant", "assist_request"],
 		["discord.voice.utterance.v1", "discord/voice", "voice_utterance"],
 		["discord.voice.delegated.v1", "discord/voice", "voice_delegation"],

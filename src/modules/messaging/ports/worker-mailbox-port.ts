@@ -16,6 +16,7 @@ export interface WorkerMailboxPort {
 	// 今の実行からの呼び出しでなければ例外にし、そうならタイトルを返す。
 	titleOfCaller(caller: WorkerCaller): string;
 	receive(workerId: string, mail: SessionMail): Promise<void>;
-	receiveStopped(workerId: string, event: LunaEvent): void;
+	// 停止の通知や trigger のように、メッセージに数えない知らせを受け取る。
+	receiveEvent(workerId: string, event: LunaEvent): void;
 	recordSent(caller: WorkerCaller, sent: SessionMail & Readonly<{ to: SessionParty }>): void;
 }

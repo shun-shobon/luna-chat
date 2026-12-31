@@ -136,18 +136,23 @@ const automationSchema = z.object({
 		.readonly(),
 });
 
-const watchConfigSchema = z.discriminatedUnion("status", [
-	z.object({ status: z.literal("missing") }),
-	z.object({
-		status: z.literal("valid"),
-		config: z.object({
-			watch: z.array(z.string()).readonly(),
-			ignore: z.array(z.string()).readonly(),
-			cooldownSeconds: z.number(),
-		}),
-	}),
-	z.object({ status: z.literal("invalid"), error: z.string() }),
-]);
+const triggerBoardSchema = z.object({
+	error: z.string().nullable(),
+	triggers: z
+		.array(
+			z.object({
+				id: z.string(),
+				on: z.string(),
+				memo: z.string(),
+				expiresAt: z.string().nullable(),
+				status: z.enum(["waiting", "done", "expired"]),
+				fires: z.number(),
+				lastFiredAt: z.string().nullable(),
+				definition: z.record(z.string(), z.json()),
+			}),
+		)
+		.readonly(),
+});
 
 const homeAssistantSchema = z.object({
 	connection: z.object({
@@ -155,11 +160,6 @@ const homeAssistantSchema = z.object({
 		phaseSince: z.string(),
 		nextRetryAt: z.string().nullable(),
 		lastError: errorRecordSchema.nullable(),
-	}),
-	watchConfig: watchConfigSchema,
-	triggered: z.object({
-		count: z.number(),
-		lastAt: z.string().nullable(),
 	}),
 });
 
@@ -221,6 +221,7 @@ export const snapshotResponseSchema = z.object({
 		workers: z.array(workerSchema).readonly(),
 	}),
 	automation: automationSchema,
+	triggers: triggerBoardSchema,
 	homeAssistant: homeAssistantSchema.nullable(),
 	skills: skillLibrarySchema,
 	workspace: workspaceSchema,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { TriggerEventPort } from "../../trigger/ports/trigger-event-port";
 import {
 	DISCORD_EVENT_SOURCE,
 	DISCORD_MESSAGE_CREATED_EVENT_TYPE,
@@ -211,6 +212,109 @@ describe("DiscordConversationController", () => {
 		expect(conversation.accept).toHaveBeenCalledOnce();
 	});
 
+	describe("triggerへの通知", () => {
+		it("投稿を会話へ渡した後に、受け付けた会話を添えて知らせる", () => {
+			const conversation = createConversation(false);
+			const publish = vi.fn<TriggerEventPort["publish"]>(() => {
+				expect(conversation.accept).toHaveBeenCalledOnce();
+			});
+
+			createController(conversation, () => false, publish).onMessage(event("200", false));
+
+			expect(publish).toHaveBeenCalledExactlyOnceWith({
+				event: expect.objectContaining({ id: "400", type: DISCORD_MESSAGE_CREATED_EVENT_TYPE }),
+				fields: {
+					content: "hello",
+					author_id: "100",
+					author_kind: "human",
+					guild_id: "300",
+					channel_id: "200",
+					parent_channel_id: null,
+				},
+				receiver: expect.objectContaining({ key: "discord:guild_channel:300:200" }),
+			});
+		});
+
+		it("会話が受け付けない投稿も、受け付けた会話なしで知らせる", () => {
+			const publish = vi.fn<TriggerEventPort["publish"]>();
+			const controller = createController(createConversation(false), () => false, publish);
+
+			controller.onMessage(event("202", false));
+
+			expect(publish.mock.calls[0]?.[0].receiver).toBeUndefined();
+		});
+
+		it("リアクションは付いた時だけ知らせる", () => {
+			const publish = vi.fn<TriggerEventPort["publish"]>();
+			const controller = createController(createConversation(false), () => false, publish);
+			const reaction = {
+				emoji: { kind: "custom", id: "1", name: "luna", animated: false },
+				messageId: "402",
+				scope: { kind: "guild_thread", guildId: "300", parentChannelId: "200", threadId: "210" },
+				user: { id: "100", username: "alice", displayName: null },
+			} as const;
+
+			controller.onReaction({ ...reaction, action: "added" });
+			controller.onReaction({ ...reaction, action: "removed" });
+
+			expect(publish.mock.calls.map(([published]) => published.fields)).toEqual([
+				{
+					emoji: "luna",
+					user_id: "100",
+					message_id: "402",
+					guild_id: "300",
+					channel_id: "210",
+					parent_channel_id: "200",
+				},
+			]);
+		});
+
+		it("ボイスチャンネルの移動を、出た・入ったの順に知らせる", () => {
+			const publish = vi.fn<TriggerEventPort["publish"]>();
+			const controller = createController(createConversation(false), () => false, publish);
+
+			controller.onVoiceMove({
+				userId: "100",
+				guildId: "300",
+				fromChannelId: "1",
+				toChannelId: "2",
+			});
+
+			expect(
+				publish.mock.calls.map(([{ event: published, fields }]) => [
+					published.type,
+					fields["channel_id"],
+				]),
+			).toEqual([
+				["discord.voice.left.v1", "1"],
+				["discord.voice.joined.v1", "2"],
+			]);
+		});
+
+		it("Luna自身の投稿・リアクション・入退室は知らせない", () => {
+			const publish = vi.fn<TriggerEventPort["publish"]>();
+			const controller = createController(createConversation(true), () => false, publish);
+			const own = event("200", false, "999");
+
+			controller.onMessage(own);
+			controller.onReaction({
+				action: "added",
+				emoji: { kind: "unicode", value: "🌙" },
+				messageId: "402",
+				scope: own.scope,
+				user: { id: "999", username: "luna", displayName: null },
+			});
+			controller.onVoiceMove({
+				userId: "999",
+				guildId: "300",
+				fromChannelId: null,
+				toChannelId: "2",
+			});
+
+			expect(publish).not.toHaveBeenCalled();
+		});
+	});
+
 	it("許可の設定が変わると次の投稿から反映する", () => {
 		const conversation = createConversation(false);
 		let ids = new Set<string>();
@@ -222,6 +326,7 @@ describe("DiscordConversationController", () => {
 			isVoiceBound: () => false,
 			onAccepted: vi.fn(),
 			onError: vi.fn(),
+			triggers: { publish: vi.fn() },
 		});
 
 		controller.onMessage(event("200", false));
@@ -240,6 +345,7 @@ const NOW = new Date("2026-07-23T00:10:00.000Z");
 function createController(
 	conversation: ReturnType<typeof createConversation>,
 	isVoiceBound: (sessionKey: string) => boolean = () => false,
+	publish: TriggerEventPort["publish"] = vi.fn(),
 ) {
 	return new DiscordConversationController(conversation, "999", {
 		allowDm: () => true,
@@ -249,6 +355,7 @@ function createController(
 		isVoiceBound,
 		onAccepted: vi.fn(),
 		onError: vi.fn(),
+		triggers: { publish },
 	});
 }
 

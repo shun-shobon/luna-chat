@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
 	ASSIST_INSTRUCTIONS,
 	HOME_ASSISTANT_TOOL_INSTRUCTIONS,
-	HOME_ASSISTANT_WATCH_INSTRUCTIONS,
 } from "./home-assistant-instructions";
 
 describe("Home Assistantの開発者指示", () => {
@@ -11,7 +10,6 @@ describe("Home Assistantの開発者指示", () => {
 		expect({
 			ASSIST_INSTRUCTIONS,
 			HOME_ASSISTANT_TOOL_INSTRUCTIONS,
-			HOME_ASSISTANT_WATCH_INSTRUCTIONS,
 		}).toMatchSnapshot();
 	});
 });

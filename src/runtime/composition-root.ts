@@ -51,6 +51,7 @@ import {
 	isDiscordConversationSession,
 } from "../modules/discord/domain/discord-event";
 import { discordIdSchema } from "../modules/discord/domain/discord-id";
+import { DISCORD_TRIGGER_EVENTS } from "../modules/discord/domain/discord-trigger-event";
 import { EventExecutor } from "../modules/event/application/event-executor";
 import { registerAssistRoute } from "../modules/home-assistant/adapters/assist-route";
 import { createAssistToolProvider } from "../modules/home-assistant/adapters/assist-tool-provider";
@@ -61,20 +62,18 @@ import {
 import { HomeAssistantRegistry } from "../modules/home-assistant/adapters/home-assistant-registry";
 import { HomeAssistantRestClient } from "../modules/home-assistant/adapters/home-assistant-rest-client";
 import { createHomeAssistantToolProvider } from "../modules/home-assistant/adapters/home-assistant-tool-provider";
-import { WatchConfigFile } from "../modules/home-assistant/adapters/watch-config-file";
 import { AssistResponseRegistry } from "../modules/home-assistant/application/assist-response-registry";
 import { AssistService } from "../modules/home-assistant/application/assist-service";
-import { StateChangeWatcher } from "../modules/home-assistant/application/state-change-watcher";
+import { StateChangeSource } from "../modules/home-assistant/application/state-change-source";
 import {
 	HOME_ASSISTANT_EVENT_SOURCE,
 	ASSIST_REQUESTED_EVENT_TYPE,
 } from "../modules/home-assistant/domain/home-assistant-event";
+import { STATE_CHANGED_TRIGGER_EVENT } from "../modules/home-assistant/domain/state-change";
 import { createHttpResponseToolProvider } from "../modules/http/adapters/http-response-tool-provider";
 import { HttpEventService } from "../modules/http/application/http-event-service";
 import { HttpResponseRegistry } from "../modules/http/application/http-response-registry";
 import { HTTP_EVENT_SOURCE } from "../modules/http/domain/http-event";
-import { IntentFileStore } from "../modules/intent/adapters/intent-file-store";
-import { IntentMatcher } from "../modules/intent/application/intent-matcher";
 import { createSessionMessageToolProvider } from "../modules/messaging/adapters/session-message-tool-provider";
 import { SessionMessenger } from "../modules/messaging/application/session-messenger";
 import { createPinoLogger } from "../modules/observability/adapters/pino-logger";
@@ -85,6 +84,10 @@ import { SkillLibrary } from "../modules/skill/adapters/skill-library";
 import { SkillUsageStore } from "../modules/skill/adapters/skill-usage-store";
 import { formatSkillList } from "../modules/skill/domain/skill";
 import { createWaitToolProvider } from "../modules/tool/adapters/wait-tool-provider";
+import { TriggerDefinitionFile } from "../modules/trigger/adapters/trigger-definition-file";
+import { TriggerStateFile } from "../modules/trigger/adapters/trigger-state-file";
+import { TriggerService } from "../modules/trigger/application/trigger-service";
+import type { TriggerEventPort } from "../modules/trigger/ports/trigger-event-port";
 import { DiscordVoiceGateway } from "../modules/voice/adapters/discord-voice-gateway";
 import { PiVoiceClassifier } from "../modules/voice/adapters/pi-voice-classifier";
 import {
@@ -144,6 +147,7 @@ const SCHEDULE_CHECK_KILL_GRACE_MS = 5_000;
 const RECENT_LOG_CAPACITY = 500;
 const TRASH_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const RECENT_LOG_MAX_FIELD_LENGTH = 4_000;
+const TRIGGER_RELOAD_DEBOUNCE_MS = 250;
 const VOICE_EMPTY_JOIN_WAIT_MS = 60_000;
 // 声の返事は待てないので、会話のリクエストより短く打ち切る。
 const VOICE_FRONT_TIMEOUT_MS = 30_000;
@@ -190,10 +194,12 @@ export async function startLunaApplication(
 		reloadDebounceMs: CONFIG_RELOAD_DEBOUNCE_MS,
 		watcher: adapters.createFileWatcher(workspace.configPath),
 	});
+	const triggersPath = resolve(workspace.workspaceDir, "triggers.toml");
 	const allowedChannels = new AllowedChannelSettings(config);
-	const client = adapters.createDiscordClient({ voice: workspace.config.voice !== undefined });
+	const client = adapters.createDiscordClient();
 	const actionAdapter = new DiscordActionAdapter(client, resolveSendFile);
 	let conversation: ConversationCoordinator | undefined;
+	let triggers: TriggerService | undefined;
 	const httpResponses = new HttpResponseRegistry();
 	const assistResponses = new AssistResponseRegistry();
 	const homeAssistant =
@@ -201,9 +207,8 @@ export async function startLunaApplication(
 			? undefined
 			: createHomeAssistant({
 					...environment.homeAssistant,
-					accept: (input) => conversation?.accept(input) ?? false,
 					logger,
-					watchConfigPath: resolve(workspace.workspaceDir, "home-assistant.toml"),
+					triggers: { publish: (event) => triggers?.publish(event) },
 				});
 	let workers: WorkerService | undefined;
 	const messenger = new SessionMessenger({
@@ -214,7 +219,7 @@ export async function startLunaApplication(
 		workers: {
 			titleOfCaller: (caller) => requireWorkers(workers).titleOfCaller(caller),
 			receive: async (workerId, mail) => await requireWorkers(workers).receive(workerId, mail),
-			receiveStopped: (workerId, event) => requireWorkers(workers).receiveStopped(workerId, event),
+			receiveEvent: (workerId, event) => requireWorkers(workers).receiveEvent(workerId, event),
 			recordSent: (caller, sent) => requireWorkers(workers).recordSent(caller, sent),
 		},
 	});
@@ -348,17 +353,8 @@ export async function startLunaApplication(
 			}),
 		});
 		workers = workerService;
-		const intentMatcher = new IntentMatcher(
-			new IntentFileStore(
-				resolve(workspace.workspaceDir, "intents.toml"),
-				resolve(workspace.lunaHomeDir, "state", "intents-state.json"),
-			),
-			logger,
-			() => new Date(),
-		);
 		const coordinator = new ConversationCoordinator(
 			{
-				intents: intentMatcher,
 				history: {
 					fetchBefore: async (session, beforeEvent, limit) => {
 						if (session.source === HTTP_EVENT_SOURCE) return [];
@@ -428,9 +424,6 @@ export async function startLunaApplication(
 			responses: assistResponses,
 		});
 		startupCleanups.push(() => assistService.stopIntake());
-		if (homeAssistant !== undefined) {
-			startupCleanups.push(() => homeAssistant.watcher.stopIntake());
-		}
 		const scheduleTimer = adapters.createScheduleTimer();
 		const heartbeat = new HeartbeatController({
 			clock,
@@ -497,6 +490,24 @@ export async function startLunaApplication(
 			() => workerService.stopIntake(),
 		);
 		await workerService.start();
+		const triggerService = new TriggerService({
+			clock,
+			conversation: coordinator,
+			createId: randomUUID,
+			definitions: new TriggerDefinitionFile(triggersPath, [
+				...DISCORD_TRIGGER_EVENTS,
+				STATE_CHANGED_TRIGGER_EVENT,
+			]),
+			executor,
+			logger,
+			reloadDebounceMs: TRIGGER_RELOAD_DEBOUNCE_MS,
+			sessions: messenger,
+			states: new TriggerStateFile(resolve(workspace.lunaHomeDir, "state", "triggers.json")),
+			watcher: adapters.createFileWatcher(triggersPath),
+		});
+		triggers = triggerService;
+		startupCleanups.push(async () => await triggerService.drain());
+		await triggerService.start();
 		await automation.startAutomation(workspace.schedule);
 		startupCleanups.push(async () => await config.close());
 		await config.start({
@@ -535,6 +546,7 @@ export async function startLunaApplication(
 			onError: (error, event) => {
 				logger.error("discord.gateway_event_failed", { error, event });
 			},
+			triggers: triggerService,
 		});
 		const commands = new DiscordCommandAdapter(
 			createDiscordCommandClient(client),
@@ -563,13 +575,15 @@ export async function startLunaApplication(
 				sources: {
 					activity: () => recentLogs.list(),
 					agent: () => agent.status(),
-					homeAssistant: () => homeAssistant?.watcher.status() ?? null,
+					homeAssistant: () =>
+						homeAssistant === undefined ? null : { connection: homeAssistant.connection.status() },
 					automation: () => automation.snapshot(),
 					skills: () => skillLibrary.status(),
 					workspace: () => trash.status(),
 					conversationName: (sessionKey) => conversationNames.nameOf(sessionKey),
 					conversations: () => coordinator.snapshot(),
 					events: () => executor.snapshot(),
+					triggers: () => triggerService.snapshot(),
 					workers: () => workerService.snapshot(),
 				},
 				startedAt,
@@ -610,10 +624,7 @@ export async function startLunaApplication(
 						},
 					},
 					homeAssistant: {
-						stopIntake: () => {
-							assistService.stopIntake();
-							homeAssistant?.watcher.stopIntake();
-						},
+						stopIntake: () => assistService.stopIntake(),
 						failPending: () => assistResponses.failAll(),
 						stop: () => homeAssistant?.connection.stop(),
 					},
@@ -622,6 +633,7 @@ export async function startLunaApplication(
 					httpFailPending: () => httpResponses.failAll(),
 					logger,
 					workers: workerService,
+					triggers: triggerService,
 					usageStop: stopUsagePollers,
 					voiceStop: async () => await voice?.stop(),
 				});
@@ -652,6 +664,7 @@ export async function shutdownApplication(input: {
 	httpFailPending(): void;
 	logger: LoggerPort & Readonly<{ flush(): Promise<void> }>;
 	workers: Pick<WorkerService, "drain" | "stopIntake">;
+	triggers: Pick<TriggerService, "drain" | "stopIntake">;
 	usageStop(): Promise<void>;
 	voiceStop(): Promise<void>;
 }): Promise<void> {
@@ -663,6 +676,7 @@ export async function shutdownApplication(input: {
 			runCleanup(() => input.conversation.stopIntake()),
 			runCleanup(() => input.http.stopIntake()),
 			runCleanup(() => input.homeAssistant.stopIntake()),
+			runCleanup(() => input.triggers.stopIntake()),
 			runCleanup(() => input.workers.stopIntake()),
 			input.automation.stopIntake(),
 			input.configClose(),
@@ -676,6 +690,7 @@ export async function shutdownApplication(input: {
 			input.conversation.drain(),
 			input.automation.drain(),
 			input.http.drain(),
+			input.triggers.drain(),
 			input.workers.drain(),
 		],
 		failures,
@@ -826,13 +841,12 @@ function createHomeAssistant(
 	input: Readonly<{
 		url: URL;
 		token: string;
-		accept(input: AcceptedConversationEvent): boolean;
 		logger: LoggerPort;
-		watchConfigPath: string;
+		triggers: TriggerEventPort;
 	}>,
 ) {
 	const clock = new SystemAutomationClock();
-	let watcher: StateChangeWatcher | undefined;
+	const source = new StateChangeSource(input.triggers, randomUUID);
 	const connection = new HomeAssistantConnection({
 		url: input.url,
 		token: input.token,
@@ -840,19 +854,11 @@ function createHomeAssistant(
 		logger: input.logger,
 		now: () => clock.now(),
 		setTimer: (delayMs, callback) => clock.setTimer(delayMs, callback),
-		onStateChanged: (change) => watcher?.handle(change),
-	});
-	watcher = new StateChangeWatcher({
-		config: new WatchConfigFile(input.watchConfigPath, input.logger),
-		conversation: { accept: input.accept },
-		connectionStatus: () => connection.status(),
-		createId: randomUUID,
-		logger: input.logger,
-		now: () => clock.now(),
+		onStateChanged: (change) => source.handle(change),
 	});
 	const tools = createHomeAssistantToolProvider({
 		rest: new HomeAssistantRestClient({ baseUrl: input.url, token: input.token, fetch }),
 		registry: new HomeAssistantRegistry({ connection, now: () => clock.now() }),
 	});
-	return { connection, tools, watcher };
+	return { connection, tools };
 }

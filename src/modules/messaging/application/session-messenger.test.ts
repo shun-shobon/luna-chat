@@ -171,7 +171,7 @@ describe("SessionMessenger", () => {
 				data: stopped,
 			},
 		});
-		expect(harness.workers.receiveStopped).toHaveBeenCalledExactlyOnceWith(
+		expect(harness.workers.receiveEvent).toHaveBeenCalledExactlyOnceWith(
 			"w1",
 			expect.objectContaining({ id: "id-2", data: stopped }),
 		);
@@ -186,7 +186,7 @@ function createHarness() {
 	const workers = {
 		titleOfCaller: vi.fn<WorkerMailboxPort["titleOfCaller"]>(() => "調査"),
 		receive: vi.fn<WorkerMailboxPort["receive"]>(async () => undefined),
-		receiveStopped: vi.fn<WorkerMailboxPort["receiveStopped"]>(),
+		receiveEvent: vi.fn<WorkerMailboxPort["receiveEvent"]>(),
 		recordSent: vi.fn<WorkerMailboxPort["recordSent"]>(),
 	};
 	let idCount = 0;

@@ -1,6 +1,13 @@
-import type { LunaEvent } from "../../event/domain/luna-event";
-import { matchesAnyEntityPattern } from "./entity-pattern";
-import { HOME_ASSISTANT_EVENT_SOURCE, STATE_CHANGED_EVENT_TYPE } from "./home-assistant-event";
+import type { TriggerEvent, TriggerEventType } from "../../trigger/domain/trigger-event";
+import { HOME_ASSISTANT_EVENT_SOURCE } from "./home-assistant-event";
+
+const STATE_CHANGED_EVENT_TYPE = "home_assistant.state_changed.v1";
+
+export const STATE_CHANGED_TRIGGER_EVENT: TriggerEventType = {
+	type: STATE_CHANGED_EVENT_TYPE,
+	fields: ["entity_id", "friendly_name", "old_state", "new_state", "unit", "device_class"],
+	hasReceiver: false,
+};
 
 export type HomeAssistantState = Readonly<{
 	entityId: string;
@@ -16,56 +23,28 @@ export type StateChange = Readonly<{
 	newState: HomeAssistantState | null;
 }>;
 
-export type WatchConfig = Readonly<{
-	watch: readonly string[];
-	ignore: readonly string[];
-	cooldownSeconds: number;
-}>;
-
-export type StateChangeTrigger = Readonly<{
-	entityId: string;
-	oldState: HomeAssistantState;
-	newState: HomeAssistantState;
-}>;
-
-export function findStateChangeTrigger(
-	input: Readonly<{
-		change: StateChange;
-		config: WatchConfig;
-		lastTriggeredAt: Date | undefined;
-		now: Date;
-	}>,
-): StateChangeTrigger | undefined {
-	const { change, config } = input;
-	if (change.oldState == null || change.newState == null) return undefined;
-	if (change.oldState.state === change.newState.state) return undefined;
-	if (!matchesAnyEntityPattern(config.watch, change.entityId)) return undefined;
-	if (matchesAnyEntityPattern(config.ignore, change.entityId)) return undefined;
-	if (
-		input.lastTriggeredAt !== undefined &&
-		input.now.getTime() - input.lastTriggeredAt.getTime() < config.cooldownSeconds * 1000
-	) {
-		return undefined;
-	}
-	return { entityId: change.entityId, oldState: change.oldState, newState: change.newState };
-}
-
-export function createStateChangedEvent(trigger: StateChangeTrigger, id: string): LunaEvent {
-	const attributes = trigger.newState.attributes;
+// エンティティの追加・削除と、属性だけの変化はイベントにしない。
+export function createStateChangedEvent(change: StateChange, id: string): TriggerEvent | undefined {
+	const { entityId, oldState, newState } = change;
+	if (oldState == null || newState == null || oldState.state === newState.state) return undefined;
+	const fields = {
+		entity_id: entityId,
+		friendly_name: stringAttribute(newState.attributes, "friendly_name"),
+		old_state: oldState.state,
+		new_state: newState.state,
+		unit: stringAttribute(newState.attributes, "unit_of_measurement"),
+		device_class: stringAttribute(newState.attributes, "device_class"),
+	};
 	return {
-		id,
-		type: STATE_CHANGED_EVENT_TYPE,
-		source: HOME_ASSISTANT_EVENT_SOURCE,
-		subject: trigger.entityId,
-		occurredAt: trigger.newState.lastChanged,
-		data: {
-			entity_id: trigger.entityId,
-			friendly_name: stringAttribute(attributes, "friendly_name"),
-			old_state: trigger.oldState.state,
-			new_state: trigger.newState.state,
-			unit: stringAttribute(attributes, "unit_of_measurement"),
-			device_class: stringAttribute(attributes, "device_class"),
+		event: {
+			id,
+			type: STATE_CHANGED_EVENT_TYPE,
+			source: HOME_ASSISTANT_EVENT_SOURCE,
+			subject: entityId,
+			occurredAt: newState.lastChanged,
+			data: fields,
 		},
+		fields,
 	};
 }
 

@@ -1,4 +1,4 @@
-import type { Automation, EventExecution } from "../../api/snapshot-types";
+import type { Automation, EventExecution, TriggerBoard } from "../../api/snapshot-types";
 import { Card, CardGrid, CardTop, Fact, Facts } from "../../components/card";
 import { NextFire } from "../../components/next-fire";
 import { Panel } from "../../components/panel";
@@ -6,6 +6,7 @@ import { PhaseBadge } from "../../components/status-badge";
 import { HEARTBEAT_EVENT_TYPE, MEMORY_MAINTENANCE_EVENT_TYPE } from "../../labels/event-label";
 import { RUNNING_LABEL } from "../../labels/status-labels";
 import { ScheduleCard } from "./schedule-card";
+import { TriggerCard } from "./trigger-card";
 
 function RunningBadge({ running }: Readonly<{ running: boolean }>) {
 	return running ? <PhaseBadge status={RUNNING_LABEL} /> : null;
@@ -42,9 +43,10 @@ function MemoryMaintenanceFacts({
 type AutomationPanelProps = Readonly<{
 	automation: Automation;
 	events: readonly EventExecution[];
+	triggers: TriggerBoard;
 }>;
 
-export function AutomationPanel({ automation, events }: AutomationPanelProps) {
+export function AutomationPanel({ automation, events, triggers }: AutomationPanelProps) {
 	const isRunning = (eventType: string) => events.some((event) => event.eventType === eventType);
 
 	return (
@@ -69,6 +71,8 @@ export function AutomationPanel({ automation, events }: AutomationPanelProps) {
 				</Card>
 
 				<ScheduleCard jobs={automation.schedule} events={events} />
+
+				<TriggerCard board={triggers} />
 			</CardGrid>
 		</Panel>
 	);

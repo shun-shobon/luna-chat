@@ -27,7 +27,7 @@ describe("application startup", () => {
 		const application = await harness.start();
 
 		expect(login).toHaveBeenCalledWith("discord-token");
-		expect(listenerCount() - initialListeners).toBe(7);
+		expect(listenerCount() - initialListeners).toBe(8);
 		expect(createCommand).toHaveBeenCalledOnce();
 		expect(harness.recurringCrons).toEqual(INITIAL_CRONS);
 		const toolNames = createToolSet.mock.results.map((result) =>

@@ -365,7 +365,7 @@ describe("WorkerService", () => {
 			await settleMicrotasks();
 			harness.stopped.length = 0;
 
-			harness.service.receiveStopped(worker.id, stoppedEvent());
+			harness.service.receiveEvent(worker.id, stoppedEvent());
 			await harness.waitForRuns(2);
 			expect(kinds(harness.runs[1]?.inputs)).toEqual(["session_stopped", "worker_board"]);
 

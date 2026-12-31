@@ -105,6 +105,7 @@ describe("SkillCatalog", () => {
 			["cron", "builtin"],
 			["heartbeat", "builtin"],
 			["skill-creator", "builtin"],
+			["trigger", "builtin"],
 		]);
 		expect(problems).toEqual([]);
 	});
