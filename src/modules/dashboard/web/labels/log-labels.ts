@@ -21,7 +21,9 @@ const LOG_EVENT_LABELS: Readonly<Record<string, string>> = {
 	"home_assistant.ws.connected": "Home Assistantに接続",
 	"home_assistant.ws.disconnected": "Home Assistantから切断",
 	"home_assistant.ws.auth_failed": "Home Assistantの認証に失敗",
-	"home_assistant.state_change_triggered": "Home Assistantの状態変化",
+	"trigger.fired": "triggerの発火",
+	"trigger.delivery_failed": "triggerを届けられない",
+	"trigger.config_invalid": "triggers.tomlが不正",
 };
 
 export function logEventLabel(event: string): string {

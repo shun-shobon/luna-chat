@@ -1,5 +1,3 @@
-import type { WatchConfig } from "./state-change";
-
 export type HomeAssistantConnectionPhase = "connecting" | "connected" | "waiting_retry";
 
 export type HomeAssistantConnectionStatus = Readonly<{
@@ -9,13 +7,4 @@ export type HomeAssistantConnectionStatus = Readonly<{
 	lastError: Readonly<{ message: string; at: string }> | null;
 }>;
 
-export type WatchConfigState =
-	| Readonly<{ status: "missing" }>
-	| Readonly<{ status: "valid"; config: WatchConfig }>
-	| Readonly<{ status: "invalid"; error: string }>;
-
-export type HomeAssistantStatus = Readonly<{
-	connection: HomeAssistantConnectionStatus;
-	watchConfig: WatchConfigState;
-	triggered: Readonly<{ count: number; lastAt: string | null }>;
-}>;
+export type HomeAssistantStatus = Readonly<{ connection: HomeAssistantConnectionStatus }>;

@@ -27,24 +27,9 @@ describe("sessionAudienceOf", () => {
 			{ kind: "conversation", audience: "assist" },
 		],
 		[
-			"HAの状態変化の会話",
-			conversation("home_assistant:state_changes", "home_assistant"),
-			{ kind: "conversation", audience: "other" },
-		],
-		[
 			"HTTPのワンショット実行",
 			{ kind: "event", eventId: "e1", eventType: "site.visit.v1", eventSource: "http" },
 			{ kind: "event", audience: "http" },
-		],
-		[
-			"スケジュール",
-			{
-				kind: "event",
-				eventId: "e1",
-				eventType: "system.schedule.fired.v1",
-				eventSource: "system/schedule",
-			},
-			{ kind: "event", audience: "other" },
 		],
 		[
 			"スケジュール",
@@ -63,7 +48,7 @@ describe("sessionAudienceOf", () => {
 
 	it.each([
 		["送信元を知らない会話", conversation("slack:channel:1", "slack/main")],
-		["Assistでも状態変化でもないHAの会話", conversation("home_assistant:other", "home_assistant")],
+		["AssistでないHAの会話", conversation("home_assistant:other", "home_assistant")],
 	])("%sは区分を推測せずに失敗する", (_label, origin) => {
 		expect(() => sessionAudienceOf(origin)).toThrow("Unknown conversation session");
 	});

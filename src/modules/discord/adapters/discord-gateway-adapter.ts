@@ -7,6 +7,7 @@ import {
 	toDiscordGatewayMessageEdit,
 	toDiscordGatewayReaction,
 	toDiscordGatewayTyping,
+	toDiscordGatewayVoiceMove,
 } from "./discord-message-adapter";
 
 type DiscordGatewayListener = (...payload: unknown[]) => void;
@@ -16,7 +17,7 @@ export type DiscordGatewayEventClient = Readonly<{
 	off(event: DiscordGatewayEventName, listener: DiscordGatewayListener): unknown;
 }>;
 
-export function createDiscordGatewayClient(options: Readonly<{ voice: boolean }>): Client {
+export function createDiscordGatewayClient(): Client {
 	return new Client({
 		intents: [
 			GatewayIntentBits.Guilds,
@@ -27,7 +28,7 @@ export function createDiscordGatewayClient(options: Readonly<{ voice: boolean }>
 			GatewayIntentBits.DirectMessageReactions,
 			GatewayIntentBits.DirectMessageTyping,
 			GatewayIntentBits.MessageContent,
-			...(options.voice ? [GatewayIntentBits.GuildVoiceStates] : []),
+			GatewayIntentBits.GuildVoiceStates,
 		],
 		// 初回コンテキストの過去ログはキャッシュしないため、Message と Reaction の partial がないとその編集・削除・リアクションが届かない。
 		partials: [Partials.Channel, Partials.Message, Partials.Reaction],
@@ -88,6 +89,15 @@ export class DiscordGatewayAdapter {
 				(typing) => {
 					this.#dispatch("typingStart", () => {
 						this.port.onTyping(toDiscordGatewayTyping(typing));
+					});
+				},
+			],
+			[
+				"voiceStateUpdate",
+				(oldState, newState) => {
+					this.#dispatch("voiceStateUpdate", () => {
+						const move = toDiscordGatewayVoiceMove(oldState, newState);
+						if (move != null) this.port.onVoiceMove(move);
 					});
 				},
 			],

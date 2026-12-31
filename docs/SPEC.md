@@ -9,10 +9,11 @@
 | [tools.md](./tools.md)                   | ツールの一覧、一時ディレクトリ、バックグラウンド実行、待機                      |
 | [skills.md](./skills.md)                 | スキルの置き場所、一覧の提示、`load_skill`、使用記録                            |
 | [http-api.md](./http-api.md)             | HTTPイベントAPIと `http_respond`                                                |
-| [automation.md](./automation.md)         | ハートビート、日次整理、スケジュール実行、話題をきっかけにする予定              |
+| [automation.md](./automation.md)         | ハートビート、日次整理、スケジュール実行                                        |
+| [triggers.md](./triggers.md)             | 出来事をきっかけに会話や作業エージェントを動かす予定                            |
 | [sessions.md](./sessions.md)             | セッション間メッセージと作業エージェント                                        |
 | [dashboard.md](./dashboard.md)           | 閲覧専用のダッシュボード                                                        |
-| [home-assistant.md](./home-assistant.md) | Home Assistantのツール、状態変化をきっかけにした実行、Assist                    |
+| [home-assistant.md](./home-assistant.md) | Home Assistantのツール、状態変化の取得、Assist                                  |
 | [voice.md](./voice.md)                   | ボイスチャンネル                                                                |
 
 デスクトップ（エージェント専用の画面）はLunaとは別に配備するもので、[deploy/desktop/README.md](../deploy/desktop/README.md) にある。
@@ -29,7 +30,8 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 - 長い作業を作業エージェントへ任せ、会話を止めずに進める。
 - 会話・イベント実行・作業エージェントの間でメッセージを受け渡す。
 - 現在の状態と直近の出来事を、閲覧専用のWebダッシュボードで示す。
-- Home Assistantの状態の取得と操作、状態変化をきっかけにした実行、Assistの会話エージェントとしての応答を行う。
+- Home Assistantの状態の取得と操作、Assistの会話エージェントとしての応答を行う。
+- DiscordやHome Assistantで起きたことをきっかけに、決めておいた会話や作業エージェントを動かす。
 - Discordのボイスチャンネルで、聞き取った発話に文字または声で返事をする。
 
 マルチテナント運用、Windows環境、ダッシュボード以外のWeb UI（操作を伴う画面を含む）、外部公開用CLI、HTTPヘルスチェックエンドポイント、Discord上からの過去セッション再開は対象外とする。
@@ -58,7 +60,7 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 ## 用語定義
 
 - **会話スコープ**: 単一のGuildチャンネル、Guildスレッド、またはDM。
-- **会話セッション**: 会話ごとにメモリ上で保持される状態。メッセージキュー、エージェントのセッション、アイドルタイマーを管理する。Discordの会話スコープのほか、HTTPの `session_id`、Home Assistantの状態変化とAssistにも会話セッションがある。
+- **会話セッション**: 会話ごとにメモリ上で保持される状態。メッセージキュー、エージェントのセッション、アイドルタイマーを管理する。Discordの会話スコープのほか、HTTPの `session_id` とHome AssistantのAssistにも会話セッションがある。
 - **`LunaEvent`**: 入力元に依存しない共通イベントエンベロープ。`id`、`type`、`source`、任意の `subject`、タイムスタンプ `occurredAt`、JSON形式の `data` を保持する。
 - **エージェントのセッション**: 1つの会話、1回のイベント実行、または1つの作業エージェントで使う、モデルとの一連のやりとり。システムプロンプト、ツール、モデル、記録を持つ。
 - **実行**: エージェントのセッションに入力を渡してから、モデルがツール呼び出しを終えて応答を終えるまでの一連の処理。
@@ -84,9 +86,8 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 | `session_message`                                     | `luna.session.message.v1` の `LunaEvent`                                   | 別のセッションからのメッセージ（[sessions.md](./sessions.md)）           |
 | `session_stopped`                                     | `luna.session.stopped.v1` の `LunaEvent`                                   | メッセージを送った作業エージェントの停止（[sessions.md](./sessions.md)） |
 | `heartbeat` / `schedule` / `memory_maintenance`       | 各 `system.*.fired.v1` の `LunaEvent`                                      | オートメーション（[automation.md](./automation.md)）                     |
-| `intent`                                              | `{ id, action, keyword, messageId, firesRemaining }`                       | 話題をきっかけにする予定の発火                                           |
+| `trigger`                                             | `luna.trigger.fired.v1` の `LunaEvent`                                     | trigger の発火と期限切れ（[triggers.md](./triggers.md)）                 |
 | `http_request`                                        | `source: "http"` の `LunaEvent`                                            | HTTPイベント（[http-api.md](./http-api.md)）                             |
-| `home_assistant_state`                                | `home_assistant.state_changed.v1` の `LunaEvent`                           | Home Assistantの状態変化                                                 |
 | `assist_request`                                      | `home_assistant.assist.requested.v1` の `LunaEvent`                        | Assistへの発話                                                           |
 | `voice_utterance`                                     | `discord.voice.utterance.v1` の `LunaEvent`                                | ボイスチャンネルでの発話（[voice.md](./voice.md)）                       |
 | `voice_delegation`                                    | `discord.voice.delegated.v1` の `LunaEvent`                                | 音声モードの表からの依頼                                                 |
@@ -146,7 +147,7 @@ type MemoryFileName = "LUNA.md" | "MEMORY.md" | `memory/${string}.md`;
 - `.agents/skills/self-review/`: 週次の見直し。直近の会話から `LUNA.md`・`MEMORY.md` の変更案を作り、[再生](./agent.md#再生) で現行と比べてから反映する。
 - `.agents/skills/x-status-fetch/`: Xの投稿を取得するskill。
 
-`intents.toml`（[automation.md](./automation.md)）と `home-assistant.toml`（[home-assistant.md](./home-assistant.md)）は任意で、初回には生成しない。同梱のスクリプトはPython 3で実行する。
+`triggers.toml`（[triggers.md](./triggers.md)）は任意で、初回には生成しない。同梱のスクリプトはPython 3で実行する。
 
 エージェントは、要らなくなったものを `.trash/<捨てた日のローカル日付 YYYY-MM-DD>/` へ、ワークスペースでの相対パスのまま移して捨てる。起動時と6時間ごとに、日付から14日経った日になった日付フォルダを中身ごと削除する。日付の形でない名前はwarnログ `workspace.trash.unknown_entry` を記録して残す。削除するまでの間はダッシュボードに表示し、必要なら元の場所へ戻せる。
 
@@ -274,6 +275,7 @@ thinking = "off"
 | セッション記憶保存の失敗     | エラーログを記録してセッションを閉じる。リトライは行わない。                                                                                                          |
 | 日次整理の失敗               | エラーログを記録してセッションを閉じる。次回cron時刻まで待機。                                                                                                        |
 | スケジュールのcheck失敗      | エラーログを記録し、エージェントを起動しない。次回の発火時刻まで待機。                                                                                                |
+| trigger の届け先へ渡せない   | warnログを記録し、発火しなかったものとして扱う（[triggers.md](./triggers.md)）。                                                                                      |
 | 作業エージェントの実行の失敗 | 停止し、メッセージの送り主へ知らせる（[sessions.md](./sessions.md)）。                                                                                                |
 
 SIGINTまたはSIGTERMを受信すると、新規メッセージとHTTPイベントの受付および定期タスクの開始を停止し、受信済みのキューや実行中の処理がすべて自然完了するのを待機してから安全に終了する。実行中のスケジュールのcheckも完了を待ち、エージェントを起動する結果であればその実行の完了まで待つ。正常終了した会話セッションは、終了前に記憶保存を実行する。作業エージェントの実行は中断し、次回の起動時に再開する。バックグラウンド実行は終了を待たずに止め、`background_exit` は渡さない。ボイスチャンネルには受付の停止と同時に出る。

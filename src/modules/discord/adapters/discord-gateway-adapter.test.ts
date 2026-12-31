@@ -52,6 +52,7 @@ describe("DiscordGatewayAdapter", () => {
 		client.emit("messageReactionAdd", {}, createUser());
 		client.emit("messageReactionRemove", {}, createUser());
 		client.emit("typingStart", {});
+		client.emit("voiceStateUpdate", {}, {});
 		expect(onError.mock.calls.map((call) => call[1])).toEqual([
 			"messageCreate",
 			"messageUpdate",
@@ -59,6 +60,7 @@ describe("DiscordGatewayAdapter", () => {
 			"messageReactionAdd",
 			"messageReactionRemove",
 			"typingStart",
+			"voiceStateUpdate",
 		]);
 	});
 
@@ -90,6 +92,23 @@ describe("DiscordGatewayAdapter", () => {
 			message: expect.objectContaining({ id: "100", content: "fixed" }),
 			scope: { kind: "guild_channel", guildId: "200", channelId: "300" },
 		});
+	});
+
+	it("チャンネルが変わったvoiceStateUpdateだけを移動として渡す", () => {
+		const client = new FakeGatewayClient();
+		const port = createPort();
+		new DiscordGatewayAdapter(client, port).start();
+		const state = (channelId: string | null) => ({ id: "400", guild: { id: "200" }, channelId });
+
+		client.emit("voiceStateUpdate", state(null), state("300"));
+		client.emit("voiceStateUpdate", state("300"), state("300"));
+		client.emit("voiceStateUpdate", state("300"), state(null));
+
+		const base = { userId: "400", guildId: "200" };
+		expect(port.onVoiceMove.mock.calls).toEqual([
+			[{ ...base, fromChannelId: null, toChannelId: "300" }],
+			[{ ...base, fromChannelId: "300", toChannelId: null }],
+		]);
 	});
 
 	it("キャッシュにないmessageの削除は投稿者を不明として渡す", () => {
@@ -157,6 +176,7 @@ function createPort() {
 		onMessageDelete: vi.fn<DiscordGatewayPort["onMessageDelete"]>(),
 		onReaction: vi.fn<DiscordGatewayPort["onReaction"]>(),
 		onTyping: vi.fn<DiscordGatewayPort["onTyping"]>(),
+		onVoiceMove: vi.fn<DiscordGatewayPort["onVoiceMove"]>(),
 		onError: vi.fn<DiscordGatewayPort["onError"]>(),
 	};
 }

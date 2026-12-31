@@ -12,6 +12,7 @@ import type {
 	DiscordGatewayMessageEdit,
 	DiscordGatewayReaction,
 	DiscordGatewayTyping,
+	DiscordGatewayVoiceMove,
 } from "../ports/discord-gateway-port";
 
 // discord.js の Collection は Map を継承している。
@@ -127,6 +128,12 @@ const sdkTypingSchema = z.object({
 	user: userSchema,
 });
 
+const sdkVoiceStateSchema = z.object({
+	id: z.string(),
+	guild: z.object({ id: z.string() }),
+	channelId: z.string().nullable(),
+});
+
 export function toDiscordGatewayMessage(message: unknown): DiscordGatewayMessage {
 	const parsed = sdkMessageSchema.parse(message);
 	return {
@@ -188,6 +195,22 @@ export function toDiscordGatewayTyping(typing: unknown): DiscordGatewayTyping {
 		scope: resolveScope({ channel: parsed.channel, guildId: parsed.guild?.id ?? null }),
 		userId: discordIdSchema.parse(parsed.user.id),
 		isHuman: !parsed.user.bot && !parsed.user.system,
+	};
+}
+
+// ミュートや画面共有でも voiceStateUpdate が届くため、チャンネルが変わった更新だけを移動とする。
+export function toDiscordGatewayVoiceMove(
+	oldState: unknown,
+	newState: unknown,
+): DiscordGatewayVoiceMove | null {
+	const previous = sdkVoiceStateSchema.parse(oldState);
+	const current = sdkVoiceStateSchema.parse(newState);
+	if (previous.channelId === current.channelId) return null;
+	return {
+		userId: discordIdSchema.parse(current.id),
+		guildId: discordIdSchema.parse(current.guild.id),
+		fromChannelId: previous.channelId,
+		toChannelId: current.channelId,
 	};
 }
 

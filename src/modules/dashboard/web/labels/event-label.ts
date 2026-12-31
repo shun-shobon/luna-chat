@@ -8,6 +8,7 @@ const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
 	[HEARTBEAT_EVENT_TYPE]: "ハートビート",
 	[SCHEDULE_EVENT_TYPE]: "スケジュール",
 	[MEMORY_MAINTENANCE_EVENT_TYPE]: "日次整理",
+	"luna.trigger.fired.v1": "trigger",
 };
 
 // 名前を付けていない種類は、HTTPから来たものを除いてイベント種別をそのまま見せる。

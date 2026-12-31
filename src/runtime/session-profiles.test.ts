@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import {
-	HOME_ASSISTANT_TOOL_INSTRUCTIONS,
-	HOME_ASSISTANT_WATCH_INSTRUCTIONS,
-} from "../modules/home-assistant/home-assistant-instructions";
+import { HOME_ASSISTANT_TOOL_INSTRUCTIONS } from "../modules/home-assistant/home-assistant-instructions";
 import { createRecordingLogger } from "../modules/observability/testing/recording-logger";
 import { defineTool } from "../modules/tool/ports/tool-provider";
 import type { ToolProvider } from "../modules/tool/ports/tool-provider";
@@ -23,7 +20,6 @@ describe("createSessionProfiles", () => {
 			conversationDiscord: toolNames(profiles.conversation.discord),
 			conversationHttp: toolNames(profiles.conversation.http),
 			conversationAssist: toolNames(profiles.conversation.assist),
-			conversationOther: toolNames(profiles.conversation.other),
 			eventHttp: toolNames(profiles.event.http),
 			eventOther: toolNames(profiles.event.other),
 			worker: toolNames(profiles.worker),
@@ -31,7 +27,6 @@ describe("createSessionProfiles", () => {
 			conversationDiscord: [...shared, "send_message", "voice_join"],
 			conversationHttp: [...shared, "http_respond"],
 			conversationAssist: [...shared, "assist_respond"],
-			conversationOther: shared,
 			eventHttp: [...shared, "http_respond"],
 			eventOther: shared,
 			worker: shared,
@@ -59,7 +54,7 @@ describe("createSessionProfiles", () => {
 
 	it("区分の指示に、設定したHAとVCの使い方を足す", () => {
 		const { profiles } = create(providers({ homeAssistant: true, voice: true }));
-		const homeAssistant = [HOME_ASSISTANT_TOOL_INSTRUCTIONS, HOME_ASSISTANT_WATCH_INSTRUCTIONS];
+		const homeAssistant = [HOME_ASSISTANT_TOOL_INSTRUCTIONS];
 
 		expect(profiles.conversation.discord.developerInstructions).toEqual([
 			...SESSION_DEVELOPER_INSTRUCTIONS.conversation.discord,

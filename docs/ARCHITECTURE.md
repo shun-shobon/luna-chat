@@ -49,8 +49,8 @@ src/
 │   ├── automation/      # ハートビート, スケジュール, 日次整理, 記録の掃除
 │   ├── messaging/       # セッション間メッセージの宛先と配送
 │   ├── worker/          # 作業エージェントの実行と再開, 一覧, 停止の通知
-│   ├── intent/          # 話題をきっかけにする予定の照合と発火の記録
-│   ├── home-assistant/  # HAのツール, WebSocket購読, 状態変化の起動, Assistの会話エージェント
+│   ├── trigger/         # 出来事の条件の照合, 発火と期限切れ, 届け先への受け渡し
+│   ├── home-assistant/  # HAのツール, WebSocket購読, 状態変化のイベント, Assistの会話エージェント
 │   ├── workspace/       # ファイル初期化, 設定読込, cron監視
 │   ├── dashboard/       # 状態スナップショットとトークン使用量の集約, 閲覧用ページ（web/）
 │   ├── voice/           # ボイスチャンネルの参加, 聞き取り, 読み上げ
@@ -74,8 +74,8 @@ src/
 | `automation`     | ハートビート、スケジュール、日次整理のイベント発火、checkの判定、記録の掃除                  | `startAutomation`、`stopIntake`、`drain`                                                                                  | タイマー、cronスケジューラ、ファイル監視、check子プロセス                                         |
 | `messaging`      | メッセージの宛先と送り主の表現、配送先の選択                                                 | `SessionMessenger`（`send`）、`ConversationAddressPort`                                                                   | `session_message` ツール                                                                          |
 | `worker`         | 作業エージェントの動作と停止、実行の続け方と再開、一覧、停止の通知                           | `begin`、`receive`、`stop`、`search`、`show`、`recent`、`start`、`stopIntake`、`drain`                                    | JSONファイルストア、`session_start`・`session_stop`・`session_list`・`session_show` ツール        |
-| `intent`         | 話題をきっかけにする予定の照合、発火回数とcooldown                                           | `match`                                                                                                                   | `intents.toml`、状態のJSONファイル                                                                |
-| `home-assistant` | HAのツール、WebSocketの接続、状態変化の絞り込みとcooldown、Assistの発話と応答待ち            | ツールプロバイダ、`StateChangeWatcher`（`start`・`stop`・`status`）、`AssistService`（`submit`・`stopIntake`）            | fetch（REST）、Node.js標準の `WebSocket`、`home-assistant.toml`、Honoのルート                     |
+| `trigger`        | 条件の照合、発火の回数とcooldown、期限切れ、届け先ごとのまとめ                               | `TriggerService`（`publish`・`start`・`stopIntake`・`drain`・`snapshot`）、`TriggerEventPort`                             | `triggers.toml`、`state/triggers.json`                                                            |
+| `home-assistant` | HAのツール、WebSocketの接続、状態変化のイベント、Assistの発話と応答待ち                      | ツールプロバイダ、`StateChangeSource`、`AssistService`（`submit`・`stopIntake`）                                          | fetch（REST）、Node.js標準の `WebSocket`、Honoのルート                                            |
 | `skill`          | skillの探索と一覧、読み込み、使用記録                                                        | `SkillCatalog`（`scan`）、`SkillLibrary`（`recordLoaded`・`status`）、`load_skill`                                        | pi-coding-agent、ファイルシステム                                                                 |
 | `workspace`      | ディレクトリ初期化、設定ファイル（TOML）の読み書き・監視、ゴミ箱                             | 初期化、プロンプト読み込み、スケジュール読み書き                                                                          | ファイルシステム、`smol-toml`、Zod                                                                |
 | `voice`          | ボイスチャンネルの参加・紐づけ・モード、聞き取りとターン確定、表の返事と割り込み、裏への依頼 | ツールプロバイダ、`VoiceChannelService`（`isBound`・`onBatchSettled`・`stop`）                                            | `@discordjs/voice`、`opusscript`、speech.cpp（WebSocket・HTTP）、pi-ai の `classify`              |
@@ -91,17 +91,18 @@ src/
 - ダッシュボードのページ（`dashboard/web/`）はブラウザで動くため、同じモジュールのdomain層と `shared` にだけ依存する。サーバー側のレイヤーと `node:` の import は `pnpm run lint` がエラーにする。
 
 ```text
-discord      ──► event / tool / messaging（型のみ）
+discord      ──► event / tool / messaging（型のみ） / trigger（型のみ）
 http         ──► conversation / event / tool
-home-assistant ──► conversation（型のみ） / event（型のみ） / tool
+home-assistant ──► conversation（型のみ） / event（型のみ） / tool / trigger（型のみ）
 conversation ──► event / tool / agent（型のみ）
 automation   ──► event / workspace
 event        ──► tool / agent（型のみ）
 messaging    ──► tool / event（型のみ） / conversation（型のみ）
 worker       ──► messaging / event / tool / agent（型のみ）
+trigger      ──► messaging / event / conversation（型のみ）
 tool         ──► agent（型のみ）
 skill        ──► agent（型のみ）
-dashboard    ──► agent / automation / conversation / event / worker / skill / home-assistant / observability（型のみ）
+dashboard    ──► agent / automation / conversation / event / worker / trigger / skill / home-assistant / observability（型のみ）
 voice        ──► tool / agent（型のみ） / conversation（型のみ） / event（型のみ） / workspace（型のみ）
 all          ──► observability
 runtime      ──► 全モジュール (composition root)
@@ -169,20 +170,20 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 
 1. 環境変数の検証
 2. `LUNA_HOME` および初期ワークスペースファイルの作成・検証
-3. `config.toml` と `cron.toml` の読み込み
+3. `config.toml`・`cron.toml`・`triggers.toml` の読み込み
 4. ログ・Discordクライアント・RESTアダプターの初期化
 5. 資格情報ストアとモデルのカタログの準備、`[models]` の検証、エージェントのランタイムの作成、使用枠の取得の開始
 6. Discordへの接続ログイン
 7. 保存済みの作業エージェントの読み込み、未配送のメッセージの再配送、中断した実行の再開（オートメーションのイベントが作業エージェントを開始できるよう先に行う）
 8. 期限切れの記録の削除をバックグラウンドで開始
-9. `config.toml` の監視、Gateway受信、HTTP API（Assistのルートを含む）、ダッシュボード、ハートビート、日次整理、cron監視、HAのWebSocket接続の開始
+9. `config.toml` と `triggers.toml` の監視、期限切れの trigger の処理、Gateway受信、HTTP API（Assistのルートを含む）、ダッシュボード、ハートビート、日次整理、cron監視、HAのWebSocket接続の開始
 
 `config.toml` は `WorkspaceConfigStore` が持ち、各部品へは値ではなく、その時点の設定を返す関数を渡す。読み直しで起動・停止や予約し直しが要るもの（ハートビートの `setEnabled`、日次整理と記録の掃除の `reconfigure`）は、置き換えた時にコンポジションルートが呼ぶ。作業エージェントの選択肢はツールの定義に入るため、ツール集合はセッションを開くたびに定義を組み立てる。
 
 ### 終了
 
 1. SIGINT / SIGTERM を受信
-2. Gatewayからの新規メッセージ、HTTPイベントとAssistの受付、HAの状態変化による起動、新規タイマー発火を停止し、作業エージェントの実行を中断する。イベント実行のバックグラウンド実行を止め、ボイスチャンネルから出る
+2. Gatewayからの新規メッセージ、HTTPイベントとAssistの受付、trigger の照合、新規タイマー発火を停止し、作業エージェントの実行を中断する。イベント実行のバックグラウンド実行を止め、ボイスチャンネルから出る
 3. 受信済みのキュー、実行中のスケジュールのcheck、および実行中の処理がすべて自然完了するのを待機
 4. 正常完了した会話セッションの記憶保存を実行
 5. 完了したセッションを閉じる（記録を確定し、汎用ツールのプロセスを終わらせる）

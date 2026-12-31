@@ -13,7 +13,7 @@
 | Discord | Discordのチャンネル・スレッド・DMの会話セッション                                                     |
 | HTTP    | HTTPの会話セッション（`http:<session_id>`）と、HTTPのワンショット実行（[http-api.md](./http-api.md)） |
 | Assist  | Assistの会話セッション（[home-assistant.md](./home-assistant.md)）                                    |
-| その他  | Home Assistantの状態変化の会話セッションと、ハートビート・日次整理・スケジュールのイベント実行        |
+| その他  | ハートビート・日次整理・スケジュール・trigger のイベント実行                                          |
 | 作業    | 作業エージェント（[sessions.md](./sessions.md)）                                                      |
 
 Discordへ直接書き込めるのはDiscordの会話だけとする。それ以外の実行がDiscordで発言するときは、`session_message` で対象の会話セッションに任せる。
@@ -122,7 +122,7 @@ type BackgroundExit = {
 ```
 
 - 実行元（`ToolOrigin`: 会話セッション、イベント、作業エージェント）と `ownerId` はセッションを開くときにツールへ束ねる。`session_start` や `session_message` は、エージェントの入力ではなくこの実行元で送り主を決める。
-- 区分は実行元から決める。会話はセッションの送信元（Discord・HTTP）とキー（Assist・状態変化）で、イベントは送信元が `http` かどうかで分ける。どれにも当たらない会話セッションは、ツールを推測で選ばずにセッションを開く失敗とする。区分ごとのツール集合と開発者指示はコンポジションルートが組み立てる。
+- 区分は実行元から決める。会話はセッションの送信元（Discord・HTTP）とキー（Assist）で、イベントは送信元が `http` かどうかで分ける。どれにも当たらない会話セッションは、ツールを推測で選ばずにセッションを開く失敗とする。区分ごとのツール集合と開発者指示はコンポジションルートが組み立てる。
 - 長い結果の保存は、アダプターが `spec.tools` を pi のツールへ変換するときに包む。保存先の一時ディレクトリがアダプターの中で決まるため。
 - `defineTool` はzodの入力スキーマで1回だけ検証し、パラメータのJSON Schemaは `z.toJSONSchema` で作る。ツール名は集合の中で一意でなければならない。
 - ツールの失敗（検証エラー・例外）は `isError` の結果としてエージェントへ返し、実行は止めない。成功と失敗は `tool.succeeded`・`tool.failed` としてログに残す。

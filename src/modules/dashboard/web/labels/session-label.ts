@@ -3,7 +3,6 @@ import type { ConversationName, ConversationNames } from "../api/snapshot-types"
 
 const HTTP_PREFIX = "http:";
 const ASSIST_PREFIX = "home_assistant:assist:";
-const STATE_CHANGES_KEY = "home_assistant:state_changes";
 
 function isJsonObject(value: JsonValue): value is JsonObject {
 	return value != null && typeof value === "object" && !Array.isArray(value);
@@ -73,9 +72,6 @@ export function sessionLabel(key: string, context: JsonValue, names: Conversatio
 
 	if (key.startsWith(HTTP_PREFIX)) {
 		return `HTTP ${key.slice(HTTP_PREFIX.length)}`;
-	}
-	if (key === STATE_CHANGES_KEY) {
-		return "Home Assistantの状態変化";
 	}
 	if (key.startsWith(ASSIST_PREFIX)) {
 		return assistLabel(key, contextObject);

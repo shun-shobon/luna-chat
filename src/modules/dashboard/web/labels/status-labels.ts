@@ -5,6 +5,7 @@ import type {
 	HomeAssistant,
 	ProviderUsage,
 	ProviderUsageStatus,
+	TriggerView,
 	WorkerStop,
 } from "../api/snapshot-types";
 
@@ -59,11 +60,13 @@ export const HOME_ASSISTANT_PHASE_LABELS = {
 	waiting_retry: { label: "再接続待ち", tone: "bad" },
 } as const satisfies Record<HomeAssistant["connection"]["phase"], StatusLabel>;
 
-export const WATCH_CONFIG_LABELS = {
-	missing: { label: "home-assistant.toml なし", tone: "idle" },
-	valid: { label: "有効", tone: "ok" },
-	invalid: { label: "不正", tone: "bad" },
-} as const satisfies Record<HomeAssistant["watchConfig"]["status"], StatusLabel>;
+export const TRIGGER_STATUS_LABELS = {
+	waiting: { label: "待機中", tone: "ok" },
+	done: { label: "終わった", tone: "idle" },
+	expired: { label: "期限切れ", tone: "idle" },
+} as const satisfies Record<TriggerView["status"], StatusLabel>;
+
+export const TRIGGER_INVALID_LABEL: StatusLabel = { label: "triggers.toml が不正", tone: "bad" };
 
 export const USAGE_PROVIDER_LABELS = {
 	"claude-code": "Claude Code",

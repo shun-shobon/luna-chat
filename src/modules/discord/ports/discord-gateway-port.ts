@@ -7,7 +7,8 @@ export type DiscordGatewayEventName =
 	| "messageDelete"
 	| "messageReactionAdd"
 	| "messageReactionRemove"
-	| "typingStart";
+	| "typingStart"
+	| "voiceStateUpdate";
 
 export type DiscordGatewayMessage = Readonly<{
 	lunaIsThreadMember: boolean;
@@ -42,11 +43,19 @@ export type DiscordGatewayTyping = Readonly<{
 	isHuman: boolean;
 }>;
 
+export type DiscordGatewayVoiceMove = Readonly<{
+	userId: string;
+	guildId: string;
+	fromChannelId: string | null;
+	toChannelId: string | null;
+}>;
+
 export interface DiscordGatewayPort {
 	onMessage(event: DiscordGatewayMessage): void;
 	onMessageEdit(event: DiscordGatewayMessageEdit): void;
 	onMessageDelete(event: DiscordGatewayMessageDelete): void;
 	onReaction(event: DiscordGatewayReaction): void;
 	onTyping(event: DiscordGatewayTyping): void;
+	onVoiceMove(event: DiscordGatewayVoiceMove): void;
 	onError(error: unknown, event: DiscordGatewayEventName): void;
 }

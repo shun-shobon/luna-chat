@@ -14,7 +14,7 @@ import type { SessionMail, WorkerCaller, WorkerMailboxPort } from "../ports/work
 type Target = Readonly<{
 	party: SessionParty;
 	deliverMail(mail: SessionMail): Promise<void> | void;
-	deliverStopped(event: LunaEvent): void;
+	deliverEvent(event: LunaEvent): void;
 }>;
 
 class SessionMessageError extends Error {
@@ -81,8 +81,8 @@ export class SessionMessenger {
 		worker: SessionParty,
 		stopped: SessionStopped,
 	): Promise<void> {
-		const target = await this.#targetOf(to);
-		target.deliverStopped(
+		await this.deliverEvent(
+			to,
 			createSessionStoppedEvent({
 				id: this.dependencies.createId(),
 				from: worker,
@@ -92,13 +92,19 @@ export class SessionMessenger {
 		);
 	}
 
+	// メッセージに数えない知らせを、メッセージと同じ届き方で渡す。
+	async deliverEvent(to: SessionAddress, event: LunaEvent): Promise<void> {
+		const target = await this.#targetOf(to);
+		target.deliverEvent(event);
+	}
+
 	async #targetOf(to: SessionAddress): Promise<Target> {
 		const { addresses, workers } = this.dependencies;
 		if (to.kind === "worker") {
 			return {
 				party: workerParty(to.workerId),
 				deliverMail: async (mail) => await workers.receive(to.workerId, mail),
-				deliverStopped: (event) => workers.receiveStopped(to.workerId, event),
+				deliverEvent: (event) => workers.receiveEvent(to.workerId, event),
 			};
 		}
 		const session = await addresses.resolve(to);
@@ -106,7 +112,7 @@ export class SessionMessenger {
 			party: { label: session.key, address: to },
 			deliverMail: (mail) =>
 				this.#accept(session, createSessionMessageEvent({ ...mail, occurredAt: mail.sentAt })),
-			deliverStopped: (event) => this.#accept(session, event),
+			deliverEvent: (event) => this.#accept(session, event),
 		};
 	}
 

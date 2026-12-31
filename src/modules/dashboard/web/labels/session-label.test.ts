@@ -8,7 +8,6 @@ describe("sessionLabel", () => {
 		["スレッド", "discord:t", { kind: "guild_thread", threadId: "30" }, "スレッド 30"],
 		["チャンネル", "discord:c", { kind: "guild_channel", channelId: "20" }, "チャンネル 20"],
 		["HTTP", "http:webhook", null, "HTTP webhook"],
-		["HAの状態変化", "home_assistant:state_changes", null, "Home Assistantの状態変化"],
 		["Assistの端末名", "home_assistant:assist:x", { device_name: "居間" }, "Assist 居間"],
 		["Assistのエリア名", "home_assistant:assist:x", { area_name: "寝室" }, "Assist 寝室"],
 		["Assistの名前なし", "home_assistant:assist:kitchen", null, "Assist kitchen"],

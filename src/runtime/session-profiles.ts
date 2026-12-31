@@ -1,8 +1,5 @@
 import type { ModelSelection } from "../modules/agent/ports/outbound/agent-session-port";
-import {
-	HOME_ASSISTANT_TOOL_INSTRUCTIONS,
-	HOME_ASSISTANT_WATCH_INSTRUCTIONS,
-} from "../modules/home-assistant/home-assistant-instructions";
+import { HOME_ASSISTANT_TOOL_INSTRUCTIONS } from "../modules/home-assistant/home-assistant-instructions";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
 import { createToolSet } from "../modules/tool/application/tool-set";
 import type { ToolSet } from "../modules/tool/application/tool-set";
@@ -50,9 +47,7 @@ export function createSessionProfiles(input: {
 		worker: createToolSet(shared, input.logger),
 	};
 	const homeAssistantInstructions =
-		providers.homeAssistant === undefined
-			? []
-			: [HOME_ASSISTANT_TOOL_INSTRUCTIONS, HOME_ASSISTANT_WATCH_INSTRUCTIONS];
+		providers.homeAssistant === undefined ? [] : [HOME_ASSISTANT_TOOL_INSTRUCTIONS];
 	const voiceInstructions = providers.voice === undefined ? [] : [VOICE_INSTRUCTIONS];
 	const conversation = (
 		instructions: readonly string[],
@@ -81,17 +76,13 @@ export function createSessionProfiles(input: {
 				),
 				http: conversation(instructions.conversation.http, toolSets.http, []),
 				assist: conversation(instructions.conversation.assist, toolSets.assist, []),
-				other: conversation(instructions.conversation.other, toolSets.other, []),
 			},
 			event: {
 				http: event(instructions.event.http, toolSets.http),
 				other: event(instructions.event.other, toolSets.other),
 			},
 			worker: {
-				developerInstructions: [
-					...instructions.worker,
-					...(providers.homeAssistant === undefined ? [] : [HOME_ASSISTANT_TOOL_INSTRUCTIONS]),
-				],
+				developerInstructions: [...instructions.worker, ...homeAssistantInstructions],
 				includeWorkspaceInstructions: false,
 				model: undefined,
 				tools: toolSets.worker,

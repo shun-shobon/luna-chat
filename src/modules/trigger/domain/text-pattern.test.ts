@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { matchesAnyEntityPattern, matchesEntityPattern } from "./entity-pattern";
+import { includesText, matchesTextPattern } from "./text-pattern";
 
-describe("matchesEntityPattern", () => {
+describe("matchesTextPattern", () => {
 	it.each([
 		["binary_sensor.front_door", "binary_sensor.front_door", true],
 		["binary_sensor.front_door", "binary_sensor.front_door_2", false],
@@ -17,15 +17,18 @@ describe("matchesEntityPattern", () => {
 		["sensor.a+b", "sensor.a+b", true],
 		["sensor.a+b", "sensor.aab", false],
 		["sensor.(x)", "sensor.(x)", true],
-	])("パターン %s と %s の一致は %s", (pattern, entityId, expected) => {
-		expect(matchesEntityPattern(pattern, entityId)).toBe(expected);
+	])("パターン %s と %s の一致は %s", (pattern, text, expected) => {
+		expect(matchesTextPattern(pattern, text)).toBe(expected);
 	});
 });
 
-describe("matchesAnyEntityPattern", () => {
-	it("いずれかのパターンに一致すれば真、空の一覧なら偽を返す", () => {
-		expect(matchesAnyEntityPattern(["light.*", "switch.fan"], "switch.fan")).toBe(true);
-		expect(matchesAnyEntityPattern(["light.*"], "switch.fan")).toBe(false);
-		expect(matchesAnyEntityPattern([], "switch.fan")).toBe(false);
+describe("includesText", () => {
+	it.each([
+		["福岡の旅行", "旅行", true],
+		["ＡＩの本", "ai", true],
+		["ｵｷﾀ", "オキタ", true],
+		["散歩", "旅行", false],
+	])("%s が %s を含むかは %s", (text, part, expected) => {
+		expect(includesText(text, part)).toBe(expected);
 	});
 });

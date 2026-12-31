@@ -19,7 +19,6 @@ type ProfileName =
 	| "conversation.discord"
 	| "conversation.http"
 	| "conversation.assist"
-	| "conversation.other"
 	| "event.http"
 	| "event.other"
 	| "worker";
@@ -80,13 +79,6 @@ describe("createSessionFactory", () => {
 			"conversation",
 			"conversation.assist",
 			"home_assistant:assist:device:kitchen",
-		],
-		[
-			"状態変化の会話",
-			conversationOrigin("home_assistant:state_changes", "home_assistant"),
-			"conversation",
-			"conversation.other",
-			"home_assistant:state_changes",
 		],
 		[
 			"HTTPのワンショット実行",
@@ -337,7 +329,6 @@ function createHarness(workspaceDir: string) {
 				discord: profile("conversation.discord", "conversation"),
 				http: profile("conversation.http", "conversation"),
 				assist: profile("conversation.assist", "conversation"),
-				other: profile("conversation.other", "conversation"),
 			},
 			event: {
 				http: profile("event.http", "event"),
@@ -389,7 +380,6 @@ function byProfile<T>(create: (name: ProfileName) => T): Record<ProfileName, T> 
 		"conversation.discord": create("conversation.discord"),
 		"conversation.http": create("conversation.http"),
 		"conversation.assist": create("conversation.assist"),
-		"conversation.other": create("conversation.other"),
 		"event.http": create("event.http"),
 		"event.other": create("event.other"),
 		worker: create("worker"),

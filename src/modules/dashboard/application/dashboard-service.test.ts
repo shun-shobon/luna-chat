@@ -27,6 +27,7 @@ describe("DashboardService", () => {
 			homeAssistant: HOME_ASSISTANT_STATUS,
 			skills: { skills: [], problems: ["壊れたskill"] },
 			startedAt: "2026-10-20T00:00:00.000Z",
+			triggers: { loadedAt: null, error: null, triggers: [] },
 			workers: { running: 0, workers: [] },
 			workspace: {
 				disk: { totalBytes: 100, freeBytes: 40 },
@@ -75,8 +76,6 @@ const HOME_ASSISTANT_STATUS = {
 		nextRetryAt: null,
 		lastError: null,
 	},
-	watchConfig: { status: "missing" },
-	triggered: { count: 0, lastAt: null },
 } as const satisfies ReturnType<DashboardSourcePort["homeAssistant"]>;
 
 const SOURCES: DashboardSourcePort = {
@@ -92,6 +91,7 @@ const SOURCES: DashboardSourcePort = {
 	events: () => [],
 	homeAssistant: () => HOME_ASSISTANT_STATUS,
 	skills: () => ({ skills: [], problems: ["壊れたskill"] }),
+	triggers: () => ({ loadedAt: null, error: null, triggers: [] }),
 	workers: () => ({ running: 0, workers: [] }),
 	workspace: () => ({
 		disk: { totalBytes: 100, freeBytes: 40 },
