@@ -62,6 +62,8 @@ type ConversationDependencies = Readonly<{
 	openSession: OpenAgentSession;
 	releaseTools: (ownerId: string) => Promise<void>;
 	restoreSession: RestoreAgentSession;
+	// その入力で発言した人。人ごとのメモを渡すために使う。
+	speakersOf: (event: LunaEvent) => readonly string[];
 	states: Pick<ConversationStatePort, "save">;
 	workers: ConversationWorkerBoardPort;
 }>;
@@ -432,6 +434,7 @@ class ConversationActor {
 						...(command.history.length === 0
 							? []
 							: [{ kind: "history", text: JSON.stringify(command.history) }]),
+						...this.#userNotes(command.opened, command.batch),
 						...this.#batchMessages(command.batch),
 					],
 					"conversation",
@@ -484,7 +487,9 @@ class ConversationActor {
 		this.#cancelIdleTimers();
 		if (this.#phase === "running" && this.#opened !== undefined) {
 			this.#activeEventIds.add(event.id);
-			for (const message of this.#memoryChanges(this.#opened)) this.#opened.session.steer(message);
+			for (const message of this.#contextFor(this.#opened, [event])) {
+				this.#opened.session.steer(message);
+			}
 			this.#opened.session.steer(toEventMessage(event));
 			return;
 		}
@@ -539,7 +544,7 @@ class ConversationActor {
 		for (const event of batch) this.#activeEventIds.add(event.id);
 		if (this.#opened !== undefined) {
 			this.#startRun(
-				[...this.#memoryChanges(this.#opened), ...this.#batchMessages(batch)],
+				[...this.#contextFor(this.#opened, batch), ...this.#batchMessages(batch)],
 				"conversation",
 			);
 			return;
@@ -714,6 +719,28 @@ class ConversationActor {
 			[{ kind: "memory_checkpoint", text: JSON.stringify({ date, sessionId: opened.session.id }) }],
 			"memory_checkpoint",
 		);
+	}
+
+	// 入力の前に添える、記憶の変化と話している人のメモ。
+	#contextFor(
+		opened: OpenedAgentSession,
+		events: readonly LunaEvent[],
+	): readonly AgentInputMessage[] {
+		return [...this.#memoryChanges(opened), ...this.#userNotes(opened, events)];
+	}
+
+	#userNotes(
+		opened: OpenedAgentSession,
+		events: readonly LunaEvent[],
+	): readonly AgentInputMessage[] {
+		try {
+			const speakers = events.flatMap((event) => this.dependencies.speakersOf(event));
+			const notes = this.dependencies.memory.notesFor(opened.session.id, speakers);
+			return notes.length === 0 ? [] : [{ kind: "user_notes", text: JSON.stringify({ notes }) }];
+		} catch (error: unknown) {
+			this.#logError(error, "memory/read_notes");
+			return [];
+		}
 	}
 
 	#memoryChanges(opened: OpenedAgentSession): readonly AgentInputMessage[] {

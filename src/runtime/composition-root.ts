@@ -49,6 +49,7 @@ import {
 import { resolveSendFile } from "../modules/discord/adapters/filesystem-send-file-resolver";
 import {
 	DISCORD_MESSAGE_CREATED_EVENT_TYPE,
+	discordSpeakersOf,
 	createDiscordConversationSession,
 	isDiscordConversationSession,
 } from "../modules/discord/domain/discord-event";
@@ -397,6 +398,7 @@ export async function startLunaApplication(
 				openSession: sessions.open,
 				releaseTools,
 				restoreSession: sessions.restore,
+				speakersOf: discordSpeakersOf,
 				states: conversationStates,
 				workers: workerService,
 			},

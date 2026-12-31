@@ -138,7 +138,8 @@ Lunaは、agyがモデルとの通信に使う未文書のAPIをローカルの�
     ├── MEMORY.md          # 長期記憶
     ├── memory/            # 日次記憶とトピック記憶
     │   └── topics/know-how.md  # * 調べ方・作業のコツ
-    ├── users/README.md    # * 利用者ごとのメモの書き方
+    ├── users/             # 人ごとのメモ（<ユーザーID>.md）。その人が話し始めた時に読み込む
+    │   └── README.md      # * メモの書き方
     ├── HEARTBEAT.md       # ハートビートで確認するチェックリスト
     ├── AGENDA.md          # 続けたいこと・約束・関心の一覧
     ├── .agents/skills/    # エージェントが必要な時に読む手順（自分で書き足す）

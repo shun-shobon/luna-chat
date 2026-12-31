@@ -1,5 +1,5 @@
 import type { EventEmitter } from "node:events";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -25,6 +25,9 @@ describe("application flow", () => {
 		await Promise.all([
 			writeFile(join(harness.workspaceDir, "LUNA.md"), "Luna persona"),
 			writeFile(join(harness.workspaceDir, "MEMORY.md"), "Memory core"),
+			mkdir(join(harness.workspaceDir, "users")).then(async () => {
+				await writeFile(join(harness.workspaceDir, "users/100.md"), "猫が好き");
+			}),
 		]);
 		const { client, destroy, send } = harness.discord;
 		const sent = Promise.withResolvers<undefined>();
@@ -57,7 +60,9 @@ describe("application flow", () => {
 		const transcripts = await readTranscripts(join(harness.lunaHome, "sessions"));
 		expect(transcripts).toHaveLength(1);
 		expect(transcripts[0]).toContain("Luna persona");
-		expect(transcripts[0]).toContain('"kind":"discord_message"');
+		const kinds = [...(transcripts[0] ?? "").matchAll(/"kind":"(user_notes|discord_message)"/gu)];
+		expect(kinds.map((match) => match[1])).toEqual(["user_notes", "discord_message"]);
+		expect(transcripts[0]).toContain("猫が好き");
 		expect(transcripts[0]).not.toContain('"kind":"session_end"');
 		expect(destroy).toHaveBeenCalledOnce();
 	});
