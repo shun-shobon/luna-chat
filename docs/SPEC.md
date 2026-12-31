@@ -81,29 +81,30 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 
 エージェントへの入力は種類（`kind`）付きのメッセージとして渡す。各メッセージはモデルには `<luna_input kind="...">` で包んだuserメッセージとして見え、本文は検証済みのオブジェクトを `JSON.stringify` したものとする。本文の前の1行には、入力がセッションに届いた時刻を `TZ` の現地時刻で `現在 2026-12-04 09:41 JST（金）` の形で添える。イベントの `occurredAt` はUTCのため、会話側が現地時刻へ換算せずに今の時刻や経過時間を読めるようにする。記録（`LUNA_HOME/sessions/`）には添えた行を含めず、届いた時刻だけを残す。
 
-| `kind`                                                | 本文                                                                       | 渡す場面                                                                 |
-| ----------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `discord_message`                                     | `discord.message.created.v1` の `LunaEvent`                                | 会話への投稿                                                             |
-| `discord_message_edited` / `discord_message_deleted`  | `discord.message.edited.v1` / `discord.message.deleted.v1` の `LunaEvent`  | 既知のメッセージの編集・削除（[discord.md](./discord.md)）               |
-| `discord_reaction_added` / `discord_reaction_removed` | `discord.reaction.added.v1` / `discord.reaction.removed.v1` の `LunaEvent` | 既知のメッセージへのリアクションの追加・削除                             |
-| `session_message`                                     | `luna.session.message.v1` の `LunaEvent`                                   | 別のセッションからのメッセージ（[sessions.md](./sessions.md)）           |
-| `session_stopped`                                     | `luna.session.stopped.v1` の `LunaEvent`                                   | メッセージを送った作業エージェントの停止（[sessions.md](./sessions.md)） |
-| `heartbeat` / `schedule` / `memory_maintenance`       | 各 `system.*.fired.v1` の `LunaEvent`                                      | オートメーション（[automation.md](./automation.md)）                     |
-| `trigger`                                             | `luna.trigger.fired.v1` の `LunaEvent`                                     | trigger の発火と期限切れ（[triggers.md](./triggers.md)）                 |
-| `http_request`                                        | `source: "http"` の `LunaEvent`                                            | HTTPイベント（[http-api.md](./http-api.md)）                             |
-| `assist_request`                                      | `home_assistant.assist.requested.v1` の `LunaEvent`                        | Assistへの発話                                                           |
-| `voice_utterance`                                     | `discord.voice.utterance.v1` の `LunaEvent`                                | ボイスチャンネルでの発話（[voice.md](./voice.md)）                       |
-| `voice_delegation`                                    | `discord.voice.delegated.v1` の `LunaEvent`                                | 音声モードの表からの依頼                                                 |
-| `voice_transcript`                                    | `discord.voice.transcript.v1` の `LunaEvent`                               | 音声モードを終えた時の残りの会話記録                                     |
-| `event`                                               | 上記以外の `LunaEvent`                                                     | その他のイベント                                                         |
-| `history`                                             | `LunaEvent[]`                                                              | 会話セッションの最初の実行（初回コンテキストがある場合）                 |
-| `worker_board`                                        | `WorkerSummary[]`（[sessions.md](./sessions.md)）                          | 会話とイベント実行の各実行の開始時と、作業エージェントが動き始めた時     |
-| `session_end`                                         | `{ date: string, sessionId: string }`（ローカル日付、記録のセッションID）  | セッション記憶保存                                                       |
-| `memory_checkpoint`                                   | `{ date: string, sessionId: string }`                                      | 会話の途中の記憶保存                                                     |
-| `conversation_resumed`                                | `luna.conversation.resumed.v1` の `LunaEvent`                              | 再起動の後（[再起動をまたぐ会話](#再起動をまたぐ会話)）                  |
-| `memory_changed`                                      | `{ files: MemoryFileChange[] }`                                            | 記憶ファイルが外で変わった後の最初の入力                                 |
-| `worker_assignment` / `worker_resume`                 | [sessions.md](./sessions.md) を参照                                        | 作業エージェント                                                         |
-| `background_exit`                                     | `BackgroundExit`                                                           | バックグラウンド実行の終了                                               |
+| `kind`                                                | 本文                                                                       | 渡す場面                                                                          |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `discord_message`                                     | `discord.message.created.v1` の `LunaEvent`                                | 会話への投稿                                                                      |
+| `discord_message_edited` / `discord_message_deleted`  | `discord.message.edited.v1` / `discord.message.deleted.v1` の `LunaEvent`  | 既知のメッセージの編集・削除（[discord.md](./discord.md)）                        |
+| `discord_reaction_added` / `discord_reaction_removed` | `discord.reaction.added.v1` / `discord.reaction.removed.v1` の `LunaEvent` | 既知のメッセージへのリアクションの追加・削除                                      |
+| `session_message`                                     | `luna.session.message.v1` の `LunaEvent`                                   | 別のセッションからのメッセージ（[sessions.md](./sessions.md)）                    |
+| `session_stopped`                                     | `luna.session.stopped.v1` の `LunaEvent`                                   | メッセージを送った作業エージェントの停止（[sessions.md](./sessions.md)）          |
+| `heartbeat` / `schedule` / `memory_maintenance`       | 各 `system.*.fired.v1` の `LunaEvent`                                      | オートメーション（[automation.md](./automation.md)）                              |
+| `trigger`                                             | `luna.trigger.fired.v1` の `LunaEvent`                                     | trigger の発火と期限切れ（[triggers.md](./triggers.md)）                          |
+| `http_request`                                        | `source: "http"` の `LunaEvent`                                            | HTTPイベント（[http-api.md](./http-api.md)）                                      |
+| `assist_request`                                      | `home_assistant.assist.requested.v1` の `LunaEvent`                        | Assistへの発話                                                                    |
+| `voice_utterance`                                     | `discord.voice.utterance.v1` の `LunaEvent`                                | ボイスチャンネルでの発話（[voice.md](./voice.md)）                                |
+| `voice_delegation`                                    | `discord.voice.delegated.v1` の `LunaEvent`                                | 音声モードの表からの依頼                                                          |
+| `voice_transcript`                                    | `discord.voice.transcript.v1` の `LunaEvent`                               | 音声モードを終えた時の残りの会話記録                                              |
+| `event`                                               | 上記以外の `LunaEvent`                                                     | その他のイベント                                                                  |
+| `history`                                             | `LunaEvent[]`                                                              | 会話セッションの最初の実行（初回コンテキストがある場合）                          |
+| `worker_board`                                        | `WorkerSummary[]`（[sessions.md](./sessions.md)）                          | 会話とイベント実行の各実行の開始時と、作業エージェントが動き始めた時              |
+| `session_end`                                         | `{ date: string, sessionId: string }`（ローカル日付、記録のセッションID）  | セッション記憶保存                                                                |
+| `memory_checkpoint`                                   | `{ date: string, sessionId: string }`                                      | 会話の途中の記憶保存                                                              |
+| `conversation_resumed`                                | `luna.conversation.resumed.v1` の `LunaEvent`                              | 再起動の後（[再起動をまたぐ会話](#再起動をまたぐ会話)）                           |
+| `user_notes`                                          | `UserNotes`                                                                | メモのある人が会話で初めて発言した時（[話している人のメモ](#話している人のメモ)） |
+| `memory_changed`                                      | `{ files: MemoryFileChange[] }`                                            | 記憶ファイルが外で変わった後の最初の入力                                          |
+| `worker_assignment` / `worker_resume`                 | [sessions.md](./sessions.md) を参照                                        | 作業エージェント                                                                  |
+| `background_exit`                                     | `BackgroundExit`                                                           | バックグラウンド実行の終了                                                        |
 
 添付ファイルはURLやメタデータのみを渡し、ランタイム側でのファイル自動ダウンロードは行わない。
 
@@ -126,16 +127,36 @@ Discordの会話は、Lunaを再起動しても同じセッションとして続
 - 開いていた会話の一覧は、止める時に `LUNA_HOME/state/conversations.json` へ書き、起動した時に読んで消す。強制終了では書かれないため、会話は再開しない。再開した会話がプロセスを落とし続けることもない。ファイルが壊れていたら、エラーログ `conversation.state_invalid` を記録し、再開せずに起動する。
 - HTTPとAssistの会話は、応答を待つ接続が切れるため対象にしない。実行の完了を待ち、記憶を保存して閉じる。
 
+### 話している人のメモ
+
+エージェントは、人ごとに確かめたことをワークスペースの `users/<DiscordのユーザーID>.md` に書く。Discordの会話では、メモのある人がそのセッションで初めて発言した時に、発言の前に `user_notes` 入力で渡す。エージェントが読みに行くのを待つと、メモがあることに気づかないまま話すことが多いためである。
+
+```ts
+type UserNotes = {
+	notes: (
+		| { userId: string; file: string; content: string }
+		| { userId: string; file: string; characters: number } // 長いメモは文字数だけ
+	)[];
+};
+```
+
+- 3000字以内のメモは全文を、それより長いメモはファイルの場所と文字数だけを渡す。長いメモは、エージェントが必要な所を読む。
+- 対象は、会話に届いた投稿（`discord_message`）を書いた人とする。初回コンテキストに出てくるだけの人、リアクションをした人、メモのない人の分は渡さない。
+- 同じ人の分は、1つのセッションで1度だけ渡す。再起動の後に開き直したセッションでは、改めて渡す。
+- 全文を渡したメモがその後に変わったら、記憶ファイルと同じく `memory_changed` で渡す。
+- 話す場所によってメモを出し分けることはしない。メモにはDMだけの話も含まれるため、その場で話してよいかはエージェントが判断する。開発者指示では、DMだけと書かれたことや、DMで聞いた私的なことを、ほかの場所で話さないよう伝える。
+- 読めなかった時（ない場合を除く）は、エラーログを残し、添えずに続ける。
+
 ### 記憶ファイルの変化
 
-会話セッションごとに、最後に見た `LUNA.md`・`MEMORY.md` と、`memory/` 以下のすべての `.md`（日次メモ、トピックなど）の版を覚える。`memory/` のほかのファイル（状態のJSONなど）は見ない。開いた時は、`LUNA.md`・`MEMORY.md` はシステムプロンプトに入れた版、`memory/` はその時の版とする。開いているセッションに入力（新しいバッチの開始か実行中の steer）を渡す時、ファイルが覚えた版から変わっていれば、入力の前に `memory_changed` を添え、今の版を覚え直す。閉じかけのセッションへは押し込まない。
+会話セッションごとに、最後に見た `LUNA.md`・`MEMORY.md` と、`memory/` 以下のすべての `.md`（日次メモ、トピックなど）、`user_notes` で全文を渡した `users/` のメモの版を覚える。`memory/` のほかのファイル（状態のJSONなど）は見ない。開いた時は、`LUNA.md`・`MEMORY.md` はシステムプロンプトに入れた版、`memory/` はその時の版とする。開いているセッションに入力（新しいバッチの開始か実行中の steer）を渡す時、ファイルが覚えた版から変わっていれば、入力の前に `memory_changed` を添え、今の版を覚え直す。閉じかけのセッションへは押し込まない。
 
 ```ts
 type MemoryFileChange =
 	| { file: MemoryFileName; added: string[]; removed: string[] }
 	| { file: MemoryFileName; content: string | null }
 	| { file: MemoryFileName; omitted: { added: number; removed: number } };
-type MemoryFileName = "LUNA.md" | "MEMORY.md" | `memory/${string}.md`;
+type MemoryFileName = "LUNA.md" | "MEMORY.md" | `memory/${string}.md` | `users/${string}.md`;
 ```
 
 - 差分は空行を除いた行の出現回数で比べ、増えた行と消えた行を返す。消えた行があり、増減した行の文字数がファイルの半分を超える書き換えでは全文を渡す。追記だけなら、ファイルが現れた時も増えた行で渡す。消えた時は `content: null` を渡す。渡す本文（全文か増減した行）が1ファイルで8000字を超える時は、本文の代わりに増減した行の数だけを渡す。整理でトピックを移した時などに、開いている会話すべてへ大きな本文を流し込まないため。
