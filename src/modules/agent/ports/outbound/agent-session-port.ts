@@ -89,6 +89,11 @@ export type AgentSessionStatus = Readonly<{
 	retries: number;
 }>;
 
+// セッションの中で起きた、モデルの発言以外の動き。
+export type AgentSessionActivity =
+	| Readonly<{ kind: "tool_call"; toolName: string }>
+	| Readonly<{ kind: "background_exit" }>;
+
 export interface AgentSession {
 	readonly id: string;
 	// アイドルになるまで実行する。実行中に呼ぶと例外になる。
@@ -96,6 +101,8 @@ export interface AgentSession {
 	// 実行中なら次のLLMリクエストの前に入る。アイドルなら次の run の入力の後に入る。
 	steer(message: AgentInputMessage): void;
 	abort(): Promise<void>;
+	// 閉じるまで、動きが起きるたびに呼ぶ。
+	observe(listener: (activity: AgentSessionActivity) => void): void;
 	// 動いているバックグラウンド実行か、まだ run に入れていない完了通知があるか。
 	hasBackground(): boolean;
 	// 完了通知が届けば true、通知なしにすべて止まった（または何もない）なら false で解決する。

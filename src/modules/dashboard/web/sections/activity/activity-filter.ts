@@ -70,14 +70,14 @@ export function filterActivity(
 
 // 一覧の見出しに添える会話の名前と識別子。長いIDは先頭8文字だけ見せる。
 export function contextSummary(record: ActivityRecord, names: ConversationNames): string {
-	const { conversationSession, taskId, jobId, eventId } = record.context;
+	const { conversationSession, workerId, jobId, eventId } = record.context;
 	const parts: string[] = [];
 
 	if (conversationSession !== undefined) {
 		parts.push(sessionLabel(conversationSession, null, names));
 	}
-	if (taskId !== undefined) {
-		parts.push(`task ${taskId.slice(0, 8)}`);
+	if (workerId !== undefined) {
+		parts.push(`worker ${workerId.slice(0, 8)}`);
 	}
 	if (jobId !== undefined) {
 		parts.push(`job ${jobId}`);

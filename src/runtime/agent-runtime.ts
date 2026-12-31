@@ -39,7 +39,7 @@ import type {
 } from "../modules/agent/ports/outbound/agent-session-port";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
 import { SkillCatalog } from "../modules/skill/adapters/skill-catalog";
-import type { WorkerCatalog, WorkerChoice } from "../modules/task/domain/task";
+import type { WorkerCatalog, WorkerChoice } from "../modules/worker/domain/worker";
 import type { WorkerSetting, WorkspaceConfig } from "../modules/workspace/domain/workspace-config";
 
 // ワークスペースの外にあるskillの置き場所。

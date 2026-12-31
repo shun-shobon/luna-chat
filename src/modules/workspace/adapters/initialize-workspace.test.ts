@@ -42,7 +42,7 @@ describe("workspace initializer adapter", () => {
 			cronPath: resolve(lunaHome, "workspace", "cron.toml"),
 			lunaHomeDir: lunaHome,
 			schedule: { jobs: [] },
-			tasksDir: resolve(lunaHome, "tasks"),
+			workersDir: resolve(lunaHome, "workers"),
 			workspaceDir: resolve(lunaHome, "workspace"),
 		});
 		await expect(readFile(resolve(lunaHome, "workspace", "LUNA.md"), "utf8")).resolves.toBe(

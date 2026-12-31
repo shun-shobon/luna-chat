@@ -107,7 +107,7 @@ describe("createSessionFactory", () => {
 			"event.other",
 			"system.heartbeat.fired.v1",
 		],
-		["タスク", { kind: "task", taskId: "task-1" }, "worker", "worker", "task:task-1"],
+		["作業エージェント", { kind: "worker", workerId: "w1" }, "worker", "worker", "worker:w1"],
 	])(
 		"%sの実行元を区分のプロファイルでセッションにする",
 		async (_label, origin, kind, profileName, label) => {
@@ -117,7 +117,7 @@ describe("createSessionFactory", () => {
 			});
 			const harness = createHarness(workspaceDir);
 
-			// 作業エージェントのモデルはタスクごとに決まるため、プロファイルではなく開く側が渡す。
+			// 作業エージェントのモデルは1つごとに決まるため、プロファイルではなく開く側が渡す。
 			const opened = await harness.open(
 				origin,
 				kind === "worker" ? harness.models.worker : undefined,
@@ -193,7 +193,7 @@ describe("createSessionFactory", () => {
 	it("作業エージェントはモデルを指定しなければ開かない", async () => {
 		const harness = createHarness(await createWorkspace({}));
 
-		await expect(harness.open({ kind: "task", taskId: "task-1" })).rejects.toThrow(
+		await expect(harness.open({ kind: "worker", workerId: "w1" })).rejects.toThrow(
 			"A worker session needs a model",
 		);
 		expect(harness.agent.open).not.toHaveBeenCalled();
@@ -252,7 +252,7 @@ describe("createSessionFactory", () => {
 
 	it("記録から開き直す時も同じ組み立てでランタイムの restore を呼び、記録がなければ undefined を返す", async () => {
 		const harness = createHarness(await createWorkspace({}));
-		const origin: ToolOrigin = { kind: "task", taskId: "task-1" };
+		const origin: ToolOrigin = { kind: "worker", workerId: "w1" };
 
 		const restored = await harness.restore(origin, "session-1", harness.models.worker);
 		harness.agent.restore.mockResolvedValueOnce(undefined);
@@ -264,8 +264,8 @@ describe("createSessionFactory", () => {
 		expect(
 			harness.agent.restore.mock.calls.map(([spec, sessionId]) => [spec.label, sessionId]),
 		).toEqual([
-			["task:task-1", "session-1"],
-			["task:task-1", "session-2"],
+			["worker:w1", "session-1"],
+			["worker:w1", "session-2"],
 		]);
 		expect(harness.agent.restore.mock.calls[0]?.[0]).toMatchObject({
 			kind: "worker",
@@ -301,6 +301,7 @@ function createHarness(workspaceDir: string) {
 		waitForBackground: vi.fn(),
 		stopBackground: vi.fn(),
 		setModel: vi.fn(),
+		observe: vi.fn(),
 		close: vi.fn(),
 		status: vi.fn(),
 	};

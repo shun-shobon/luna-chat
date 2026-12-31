@@ -29,8 +29,8 @@ import {
 	createDiscordCommandClient,
 	DiscordCommandAdapter,
 } from "../modules/discord/adapters/discord-command-adapter";
+import { DiscordConversationAddresses } from "../modules/discord/adapters/discord-conversation-addresses";
 import { DiscordConversationController } from "../modules/discord/adapters/discord-conversation-controller";
-import { DiscordConversationDelegation } from "../modules/discord/adapters/discord-conversation-delegation";
 import { DiscordConversationHistory } from "../modules/discord/adapters/discord-conversation-history";
 import {
 	createDiscordNameClient,
@@ -42,7 +42,6 @@ import {
 	DiscordReadAdapter,
 } from "../modules/discord/adapters/discord-read-adapter";
 import {
-	createConversationDelegationToolProvider,
 	createDiscordReadToolProvider,
 	createDiscordWriteToolProvider,
 } from "../modules/discord/adapters/discord-tool-provider";
@@ -50,7 +49,6 @@ import { resolveSendFile } from "../modules/discord/adapters/filesystem-send-fil
 import {
 	createDiscordConversationSession,
 	isDiscordConversationSession,
-	isDiscordGuildSession,
 } from "../modules/discord/domain/discord-event";
 import { discordIdSchema } from "../modules/discord/domain/discord-id";
 import { EventExecutor } from "../modules/event/application/event-executor";
@@ -77,6 +75,8 @@ import { HttpResponseRegistry } from "../modules/http/application/http-response-
 import { HTTP_EVENT_SOURCE } from "../modules/http/domain/http-event";
 import { IntentFileStore } from "../modules/intent/adapters/intent-file-store";
 import { IntentMatcher } from "../modules/intent/application/intent-matcher";
+import { createSessionMessageToolProvider } from "../modules/messaging/adapters/session-message-tool-provider";
+import { SessionMessenger } from "../modules/messaging/application/session-messenger";
 import { createPinoLogger } from "../modules/observability/adapters/pino-logger";
 import { RecentLogBuffer } from "../modules/observability/adapters/recent-log-buffer";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
@@ -84,12 +84,6 @@ import { createLoadSkillTool } from "../modules/skill/adapters/load-skill-tool";
 import { SkillLibrary } from "../modules/skill/adapters/skill-library";
 import { SkillUsageStore } from "../modules/skill/adapters/skill-usage-store";
 import { formatSkillList } from "../modules/skill/domain/skill";
-import { JsonFileTaskStore } from "../modules/task/adapters/json-file-task-store";
-import {
-	createTaskBoardToolProvider,
-	createTaskReportToolProvider,
-} from "../modules/task/adapters/task-tool-provider";
-import { TaskService } from "../modules/task/application/task-service";
 import { createWaitToolProvider } from "../modules/tool/adapters/wait-tool-provider";
 import { DiscordVoiceGateway } from "../modules/voice/adapters/discord-voice-gateway";
 import { PiVoiceClassifier } from "../modules/voice/adapters/pi-voice-classifier";
@@ -107,6 +101,9 @@ import {
 	VOICE_UTTERANCE_EVENT_TYPE,
 } from "../modules/voice/domain/voice-event";
 import { voiceFrontInstructions } from "../modules/voice/voice-front-instructions";
+import { JsonFileWorkerStore } from "../modules/worker/adapters/json-file-worker-store";
+import { createWorkerToolProvider } from "../modules/worker/adapters/worker-tool-provider";
+import { WorkerService } from "../modules/worker/application/worker-service";
 import { AllowedChannelSettings } from "../modules/workspace/adapters/allowed-channel-settings";
 import { initializeWorkspace } from "../modules/workspace/adapters/initialize-workspace";
 import {
@@ -197,12 +194,6 @@ export async function startLunaApplication(
 	const client = adapters.createDiscordClient({ voice: workspace.config.voice !== undefined });
 	const actionAdapter = new DiscordActionAdapter(client, resolveSendFile);
 	let conversation: ConversationCoordinator | undefined;
-	const delegation = new DiscordConversationDelegation(client, {
-		accept: (input) => conversation?.accept(input) ?? false,
-		allowDm: () => config.current.discord.allowDm,
-		createId: randomUUID,
-		now: () => new Date(),
-	});
 	const httpResponses = new HttpResponseRegistry();
 	const assistResponses = new AssistResponseRegistry();
 	const homeAssistant =
@@ -214,21 +205,19 @@ export async function startLunaApplication(
 					logger,
 					watchConfigPath: resolve(workspace.workspaceDir, "home-assistant.toml"),
 				});
-	let tasks: TaskService | undefined;
-	const taskBoard = {
-		cancel: async (...input: Parameters<TaskService["cancel"]>) =>
-			await requireTasks(tasks).cancel(...input),
-		create: async (...input: Parameters<TaskService["create"]>) =>
-			await requireTasks(tasks).create(...input),
-		message: async (...input: Parameters<TaskService["message"]>) =>
-			await requireTasks(tasks).message(...input),
-		report: async (...input: Parameters<TaskService["report"]>) =>
-			await requireTasks(tasks).report(...input),
-		search: (...input: Parameters<TaskService["search"]>) =>
-			Promise.resolve(requireTasks(tasks).search(...input)),
-		show: (...input: Parameters<TaskService["show"]>) =>
-			Promise.resolve(requireTasks(tasks).show(...input)),
-	};
+	let workers: WorkerService | undefined;
+	const messenger = new SessionMessenger({
+		addresses: new DiscordConversationAddresses(client, () => config.current.discord.allowDm),
+		conversation: { accept: (input) => conversation?.accept(input) ?? false },
+		createId: randomUUID,
+		now: () => new Date(),
+		workers: {
+			titleOfCaller: (caller) => requireWorkers(workers).titleOfCaller(caller),
+			receive: async (workerId, mail) => await requireWorkers(workers).receive(workerId, mail),
+			receiveStopped: (workerId, event) => requireWorkers(workers).receiveStopped(workerId, event),
+			recordSent: (caller, sent) => requireWorkers(workers).recordSent(caller, sent),
+		},
+	});
 	const models = adapters.createAgentModels(workspace.lunaHomeDir);
 	const voice =
 		workspace.config.voice === undefined
@@ -256,11 +245,17 @@ export async function startLunaApplication(
 		providers: {
 			discordRead: createDiscordReadToolProvider(readAdapter),
 			discordWrite: createDiscordWriteToolProvider(actionAdapter),
-			conversationDelegation: createConversationDelegationToolProvider(delegation),
-			taskBoard: createTaskBoardToolProvider(taskBoard, () =>
-				workerCatalogOf(config.current.models.worker),
-			),
-			taskReport: createTaskReportToolProvider(taskBoard),
+			sessionMessage: createSessionMessageToolProvider(messenger),
+			workers: createWorkerToolProvider({
+				tools: {
+					begin: async (...input) => await requireWorkers(workers).begin(...input),
+					stop: async (...input) => await requireWorkers(workers).stop(...input),
+					search: (search) => Promise.resolve(requireWorkers(workers).search(search)),
+					show: (workerId) => Promise.resolve(requireWorkers(workers).show(workerId)),
+				},
+				partyOf: (origin) => messenger.partyOf(origin),
+				catalog: () => workerCatalogOf(config.current.models.worker),
+			}),
 			wait: createWaitToolProvider(),
 			httpResponse: createHttpResponseToolProvider(httpResponses),
 			assistResponse: createAssistToolProvider(assistResponses),
@@ -340,30 +335,19 @@ export async function startLunaApplication(
 		await client.login(environment.discordBotToken);
 		options.startupSignal?.throwIfAborted();
 		const lunaUserId = discordIdSchema.parse(client.user?.id);
-		const taskService = new TaskService({
+		const workerService = new WorkerService({
 			createId: randomUUID,
-			delivery: {
-				deliver: (origin, event) => {
-					if (origin.kind === "conversation") {
-						return Promise.resolve(
-							coordinator.accept({ session: origin.session, event }) ? "accepted" : "rejected",
-						);
-					}
-					// 実行を始めた時点で配送済みとし、失敗しても外部作用の重複を避けて再配送しない。
-					return executor.execute(event).then(() => "accepted");
-				},
-			},
-			isPrivateSession: (session) => !isDiscordGuildSession(session),
 			logger,
+			notifier: messenger,
 			now: () => new Date(),
 			openSession: sessions.open,
 			releaseTools,
 			restoreSession: sessions.restore,
-			store: new JsonFileTaskStore(workspace.tasksDir, (path, error) => {
-				logger.error("task.file_invalid", { error, path });
+			store: new JsonFileWorkerStore(workspace.workersDir, (path, error) => {
+				logger.error("worker.file_invalid", { error, path });
 			}),
 		});
-		tasks = taskService;
+		workers = workerService;
 		const intentMatcher = new IntentMatcher(
 			new IntentFileStore(
 				resolve(workspace.workspaceDir, "intents.toml"),
@@ -394,10 +378,7 @@ export async function startLunaApplication(
 				},
 				openSession: sessions.open,
 				releaseTools,
-				tasks: {
-					listFor: (session) =>
-						taskService.listFor({ kind: "conversation", sessionKey: session.key }),
-				},
+				workers: workerService,
 			},
 			{
 				isImmediate: (event) =>
@@ -425,7 +406,7 @@ export async function startLunaApplication(
 			now: () => new Date(),
 			openSession: sessions.open,
 			releaseTools,
-			tasks: { listAll: () => taskService.listFor({ kind: "event" }) },
+			workers: workerService,
 		});
 		const automationWorkspace: AutomationWorkspacePort = {
 			readHeartbeatContext: async () => await readHeartbeatContext(workspace.workspaceDir),
@@ -513,9 +494,9 @@ export async function startLunaApplication(
 		});
 		startupCleanups.push(
 			async () => await automation.stopIntake(),
-			() => taskService.stopIntake(),
+			() => workerService.stopIntake(),
 		);
-		await taskService.start();
+		await workerService.start();
 		await automation.startAutomation(workspace.schedule);
 		startupCleanups.push(async () => await config.close());
 		await config.start({
@@ -589,7 +570,7 @@ export async function startLunaApplication(
 					conversationName: (sessionKey) => conversationNames.nameOf(sessionKey),
 					conversations: () => coordinator.snapshot(),
 					events: () => executor.snapshot(),
-					tasks: () => taskService.snapshot(),
+					workers: () => workerService.snapshot(),
 				},
 				startedAt,
 			}),
@@ -640,7 +621,7 @@ export async function startLunaApplication(
 					httpClose: () => httpServer.close(),
 					httpFailPending: () => httpResponses.failAll(),
 					logger,
-					tasks: taskService,
+					workers: workerService,
 					usageStop: stopUsagePollers,
 					voiceStop: async () => await voice?.stop(),
 				});
@@ -670,7 +651,7 @@ export async function shutdownApplication(input: {
 	httpClose(): Promise<void>;
 	httpFailPending(): void;
 	logger: LoggerPort & Readonly<{ flush(): Promise<void> }>;
-	tasks: Pick<TaskService, "drain" | "stopIntake">;
+	workers: Pick<WorkerService, "drain" | "stopIntake">;
 	usageStop(): Promise<void>;
 	voiceStop(): Promise<void>;
 }): Promise<void> {
@@ -682,7 +663,7 @@ export async function shutdownApplication(input: {
 			runCleanup(() => input.conversation.stopIntake()),
 			runCleanup(() => input.http.stopIntake()),
 			runCleanup(() => input.homeAssistant.stopIntake()),
-			runCleanup(() => input.tasks.stopIntake()),
+			runCleanup(() => input.workers.stopIntake()),
 			input.automation.stopIntake(),
 			input.configClose(),
 			input.events.stopBackground(),
@@ -691,7 +672,12 @@ export async function shutdownApplication(input: {
 		failures,
 	);
 	await settleCleanup(
-		[input.conversation.drain(), input.automation.drain(), input.http.drain(), input.tasks.drain()],
+		[
+			input.conversation.drain(),
+			input.automation.drain(),
+			input.http.drain(),
+			input.workers.drain(),
+		],
 		failures,
 	);
 	await settleCleanup(
@@ -750,9 +736,9 @@ function transcriptCleanupSettingsOf(config: WorkspaceConfig) {
 	};
 }
 
-function requireTasks(tasks: TaskService | undefined): TaskService {
-	if (tasks === undefined) throw new Error("Task service is not ready");
-	return tasks;
+function requireWorkers(workers: WorkerService | undefined): WorkerService {
+	if (workers === undefined) throw new Error("Worker service is not ready");
+	return workers;
 }
 
 // 声の集約を待たずに渡す音声の入力。

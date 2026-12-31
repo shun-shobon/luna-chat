@@ -5,7 +5,6 @@ import { truncate } from "../../format/text";
 import { eventLabel } from "../../labels/event-label";
 import { useNow } from "../../time/use-now";
 import { isConversationActive } from "../conversations/conversation-state";
-import { isOpenTask } from "../tasks/task-order";
 
 const HOUR_MS = 3_600_000;
 
@@ -48,10 +47,9 @@ function describeRunningEvents(events: Snapshot["events"]): string {
 }
 
 export function KpiTiles({ snapshot }: Readonly<{ snapshot: Snapshot }>) {
-	const { conversations, events, tasks } = snapshot;
+	const { conversations, events, workers } = snapshot;
 
 	const activeConversations = conversations.filter(isConversationActive).length;
-	const openTasks = tasks.tasks.filter(isOpenTask).length;
 
 	return (
 		<div className="kpis">
@@ -66,9 +64,9 @@ export function KpiTiles({ snapshot }: Readonly<{ snapshot: Snapshot }>) {
 				sub={describeRunningEvents(events)}
 			/>
 			<KpiTile
-				label="実行中のタスク"
-				value={`${String(tasks.running)}件`}
-				sub={`未完了 ${String(openTasks)}件`}
+				label="動作中の作業エージェント"
+				value={`${String(workers.running)}件`}
+				sub={`直近24時間 ${String(workers.workers.length)}件`}
 			/>
 			<HeartbeatTile heartbeat={snapshot.automation.heartbeat} />
 			<ErrorsTile activity={snapshot.activity} />

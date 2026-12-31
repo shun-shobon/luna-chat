@@ -80,47 +80,36 @@ const eventSchema = z.object({
 	sessionId: z.string().nullable(),
 });
 
-const taskOriginSchema = z.discriminatedUnion("kind", [
-	z.object({
-		kind: z.literal("conversation"),
-		session: z.object({ key: z.string(), context: z.json() }),
-	}),
-	z.object({
-		kind: z.literal("event"),
-		eventType: z.string(),
-	}),
-]);
+const sessionPartySchema = z.object({ label: z.string() });
 
-const taskReportSchema = z.object({
-	seq: z.number(),
-	kind: z.enum(["progress", "milestone", "question", "result", "failure"]),
-	summary: z.string(),
-	artifacts: z.array(z.string()).readonly(),
-	reportedAt: z.string(),
-	deliveredAt: z.string().nullable(),
-});
-
-const taskMessageSchema = z.object({
+const workerMessageSchema = z.object({
 	id: z.string(),
+	from: sessionPartySchema,
+	to: sessionPartySchema,
 	text: z.string(),
-	receivedAt: z.string(),
+	sentAt: z.string(),
 	deliveredAt: z.string().nullable(),
 });
 
-const taskSchema = z.object({
+const workerSchema = z.object({
 	id: z.string(),
 	title: z.string(),
 	instructions: z.string(),
 	worker: z.object({ name: z.string() }),
-	origin: taskOriginSchema,
-	private: z.boolean(),
-	status: z.enum(["queued", "running", "waiting_input", "completed", "failed", "cancelled"]),
-	attempts: z.number(),
+	startedBy: sessionPartySchema,
+	running: z.boolean(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
-	reports: z.array(taskReportSchema).readonly(),
-	messages: z.array(taskMessageSchema).readonly(),
-	outcome: z.string().nullable(),
+	messages: z.array(workerMessageSchema).readonly(),
+	lastStop: z
+		.object({
+			at: z.string(),
+			reason: z.enum(["finished", "run_failed", "interrupted", "stopped"]),
+			detail: z.string().nullable(),
+			lastText: z.string().nullable(),
+			by: z.string().nullable(),
+		})
+		.nullable(),
 });
 
 const automationSchema = z.object({
@@ -214,7 +203,7 @@ const activityRecordSchema = z.object({
 		conversationSession: z.string().optional(),
 		eventId: z.string().optional(),
 		jobId: z.string().optional(),
-		taskId: z.string().optional(),
+		workerId: z.string().optional(),
 	}),
 	details: z.string().nullable(),
 	payload: z.string().nullable(),
@@ -227,9 +216,9 @@ export const snapshotResponseSchema = z.object({
 	conversationNames: z.record(z.string(), conversationNameSchema),
 	conversations: z.array(conversationSchema).readonly(),
 	events: z.array(eventSchema).readonly(),
-	tasks: z.object({
+	workers: z.object({
 		running: z.number(),
-		tasks: z.array(taskSchema).readonly(),
+		workers: z.array(workerSchema).readonly(),
 	}),
 	automation: automationSchema,
 	homeAssistant: homeAssistantSchema.nullable(),

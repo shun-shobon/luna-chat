@@ -14,9 +14,8 @@ import { SESSION_DEVELOPER_INSTRUCTIONS } from "./session-instructions";
 export type SessionToolProviders = Readonly<{
 	discordRead: ToolProvider;
 	discordWrite: ToolProvider;
-	conversationDelegation: ToolProvider;
-	taskBoard: ToolProvider;
-	taskReport: ToolProvider;
+	sessionMessage: ToolProvider;
+	workers: ToolProvider;
 	wait: ToolProvider;
 	httpResponse: ToolProvider;
 	assistResponse: ToolProvider;
@@ -35,8 +34,8 @@ export function createSessionProfiles(input: {
 		provider === undefined ? [] : [provider];
 	const shared = [
 		providers.discordRead,
-		providers.conversationDelegation,
-		providers.taskBoard,
+		providers.sessionMessage,
+		providers.workers,
 		providers.wait,
 		...optional(providers.homeAssistant),
 	];
@@ -48,15 +47,7 @@ export function createSessionProfiles(input: {
 		http: createToolSet([...shared, providers.httpResponse], input.logger),
 		assist: createToolSet([...shared, providers.assistResponse], input.logger),
 		other: createToolSet(shared, input.logger),
-		worker: createToolSet(
-			[
-				providers.discordRead,
-				providers.taskReport,
-				providers.wait,
-				...optional(providers.homeAssistant),
-			],
-			input.logger,
-		),
+		worker: createToolSet(shared, input.logger),
 	};
 	const homeAssistantInstructions =
 		providers.homeAssistant === undefined

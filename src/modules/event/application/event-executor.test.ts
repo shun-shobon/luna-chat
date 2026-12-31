@@ -25,7 +25,7 @@ const event: LunaEvent = {
 };
 
 describe("EventExecutor", () => {
-	it("イベントとタスク一覧を入力にセッションを実行し、完了後にツールを解放してから閉じる", async () => {
+	it("イベントと作業エージェントの一覧を入力にセッションを実行し、完了後にツールを解放してから閉じる", async () => {
 		const harness = createHarness();
 
 		const execution = harness.executor.execute(event);
@@ -42,7 +42,7 @@ describe("EventExecutor", () => {
 		});
 		expect(harness.session.runs[0]).toEqual([
 			{ kind: "event", text: JSON.stringify(event) },
-			{ kind: "task_board", text: JSON.stringify([{ id: "task-1" }]) },
+			{ kind: "worker_board", text: JSON.stringify([{ id: "worker-1" }]) },
 		]);
 		expect(harness.calls).toEqual(["release:owner-1", "close"]);
 		expect(harness.logs).toContainEqual({
@@ -209,9 +209,9 @@ describe("EventExecutor", () => {
 	});
 
 	describe("バックグラウンド実行", () => {
-		const taskBoard: AgentInputMessage = {
-			kind: "task_board",
-			text: JSON.stringify([{ id: "task-1" }]),
+		const workerBoard: AgentInputMessage = {
+			kind: "worker_board",
+			text: JSON.stringify([{ id: "worker-1" }]),
 		};
 
 		it("残っていれば最初の実行の結果を先に知らせ、完了通知を受けて同じセッションで続けてから閉じる", async () => {
@@ -236,7 +236,7 @@ describe("EventExecutor", () => {
 			harness.session.background.settle(true);
 			await settleMicrotasks();
 			expect(harness.session.runs).toHaveLength(2);
-			expect(harness.session.runs[1]).toEqual([taskBoard]);
+			expect(harness.session.runs[1]).toEqual([workerBoard]);
 			harness.session.finish({ status: "completed", finalText: null });
 
 			await expect(execution).resolves.toEqual({ status: "completed" });
@@ -331,7 +331,7 @@ function createHarness() {
 		now: () => new Date("2026-08-09T03:00:01Z"),
 		openSession,
 		releaseTools,
-		tasks: { listAll: () => [{ id: "task-1" }] },
+		workers: { recent: () => [{ id: "worker-1" }] },
 	});
 	return { calls, executor, logs: logger.entries, openSession, releaseTools, session };
 }
@@ -348,6 +348,7 @@ type FakeSession = {
 	waitForBackground: Mock<AgentSession["waitForBackground"]>;
 	stopBackground: Mock<AgentSession["stopBackground"]>;
 	setModel: Mock<AgentSession["setModel"]>;
+	observe: Mock<AgentSession["observe"]>;
 	close: Mock<AgentSession["close"]>;
 	status: Mock<AgentSession["status"]>;
 	background: FakeBackground;
@@ -384,6 +385,7 @@ function createFakeSession(calls: string[]): FakeSession {
 			pending.shift()?.({ status: "aborted" });
 		}),
 		setModel: vi.fn<AgentSession["setModel"]>(),
+		observe: vi.fn<AgentSession["observe"]>(),
 		close: vi.fn<AgentSession["close"]>(async () => {
 			calls.push("close");
 		}),

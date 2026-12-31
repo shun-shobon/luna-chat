@@ -5,8 +5,7 @@ import type {
 	HomeAssistant,
 	ProviderUsage,
 	ProviderUsageStatus,
-	Task,
-	TaskReport,
+	WorkerStop,
 } from "../api/snapshot-types";
 
 // バッジの色の種類。styles/badge.css の .tone-* と対応する。
@@ -37,27 +36,20 @@ export const EVENT_PHASE_LABELS = {
 	retry_wait: { label: "再試行待ち", tone: "bad" },
 } as const satisfies Record<EventExecution["phase"], StatusLabel>;
 
-export const TASK_STATUS_LABELS = {
-	running: { label: "作業中", tone: "busy" },
-	waiting_input: { label: "返答待ち", tone: "wait" },
-	queued: { label: "順番待ち", tone: "idle" },
-	failed: { label: "失敗", tone: "bad" },
-	completed: { label: "完了", tone: "ok" },
-	cancelled: { label: "取消", tone: "idle" },
-} as const satisfies Record<Task["status"], StatusLabel>;
+export const WORKER_RUNNING_LABEL: StatusLabel = { label: "動作中", tone: "busy" };
 
-export const REQUEST_KIND_LABELS = {
-	instructions: { label: "指示", tone: "accent" },
-	message: { label: "追加指示", tone: "accent" },
+export const WORKER_STOP_LABELS = {
+	finished: { label: "停止中", tone: "idle" },
+	run_failed: { label: "失敗で停止", tone: "bad" },
+	interrupted: { label: "中断で停止", tone: "bad" },
+	stopped: { label: "止められた", tone: "idle" },
+} as const satisfies Record<WorkerStop["reason"], StatusLabel>;
+
+export const WORKER_ENTRY_LABELS = {
+	instructions: { label: "依頼", tone: "accent" },
+	received: { label: "受信", tone: "accent" },
+	sent: { label: "送信", tone: "ok" },
 } as const satisfies Record<string, StatusLabel>;
-
-export const REPORT_KIND_LABELS = {
-	progress: { label: "進捗", tone: "idle" },
-	milestone: { label: "節目", tone: "busy" },
-	question: { label: "質問", tone: "wait" },
-	result: { label: "結果", tone: "ok" },
-	failure: { label: "失敗", tone: "bad" },
-} as const satisfies Record<TaskReport["kind"], StatusLabel>;
 
 export const RUNNING_LABEL: StatusLabel = { label: "実行中", tone: "busy" };
 

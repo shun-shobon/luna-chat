@@ -13,7 +13,7 @@ export type SessionAudience =
 	| Readonly<{ kind: "worker" }>;
 
 export function sessionAudienceOf(origin: ToolOrigin): SessionAudience {
-	if (origin.kind === "task") return { kind: "worker" };
+	if (origin.kind === "worker") return { kind: "worker" };
 	if (origin.kind === "event") {
 		return { kind: "event", audience: origin.eventSource === HTTP_EVENT_SOURCE ? "http" : "other" };
 	}

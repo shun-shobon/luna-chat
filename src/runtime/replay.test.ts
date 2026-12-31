@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ChatGptBackend } from "../modules/agent/adapters/outbound/pi/chatgpt-backend";
 import { createRecordingLogger } from "../modules/observability/testing/recording-logger";
 import { SkillCatalog } from "../modules/skill/adapters/skill-catalog";
-import type { WorkerCatalog } from "../modules/task/domain/task";
+import type { WorkerCatalog } from "../modules/worker/domain/worker";
 import { blindResults, parseReplayVariants, runReplay } from "./replay";
 import type { ReplayResult } from "./replay";
 

@@ -6,7 +6,7 @@ import type { EventExecutionStatus } from "../../event/ports/event-execution-por
 import type { HomeAssistantStatus } from "../../home-assistant/domain/home-assistant-status";
 import type { RecentLogRecord } from "../../observability/ports/logger-port";
 import type { SkillLibraryStatus } from "../../skill/domain/skill";
-import type { TaskBoardStatus } from "../../task/domain/task";
+import type { WorkerBoardStatus } from "../../worker/domain/worker";
 import type { WorkspaceStatus } from "../../workspace/domain/workspace-status";
 
 export interface DashboardSourcePort {
@@ -19,6 +19,6 @@ export interface DashboardSourcePort {
 	events(): readonly EventExecutionStatus[];
 	homeAssistant(): HomeAssistantStatus | null;
 	skills(): SkillLibraryStatus;
-	tasks(): TaskBoardStatus;
+	workers(): WorkerBoardStatus;
 	workspace(): WorkspaceStatus;
 }

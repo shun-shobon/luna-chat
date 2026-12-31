@@ -27,7 +27,7 @@ describe("DashboardService", () => {
 			homeAssistant: HOME_ASSISTANT_STATUS,
 			skills: { skills: [], problems: ["壊れたskill"] },
 			startedAt: "2026-10-20T00:00:00.000Z",
-			tasks: { running: 0, tasks: [] },
+			workers: { running: 0, workers: [] },
 			workspace: {
 				disk: { totalBytes: 100, freeBytes: 40 },
 				trash: [{ date: "2026-11-14", deleteOn: "2026-11-28", entries: ["old"] }],
@@ -35,10 +35,11 @@ describe("DashboardService", () => {
 		});
 	});
 
-	it("開いている会話・タスクの依頼元・出来事に現れる会話の名前を、分かるものだけまとめる", () => {
+	it("開いている会話・作業エージェントを開始した会話とメッセージの相手・出来事に現れる会話の名前を、分かるものだけまとめる", () => {
 		const names: Readonly<Record<string, DiscordConversationName>> = {
 			"discord:open": { kind: "dm", userName: "しゅん" },
-			"discord:task": { kind: "guild_channel", guildName: "Luna Lab", channelName: "general" },
+			"discord:starter": { kind: "dm", userName: "はじめた人" },
+			"discord:peer": { kind: "guild_channel", guildName: "Luna Lab", channelName: "general" },
 			"discord:closed": { kind: "guild_channel", guildName: "Luna Lab", channelName: "雑談" },
 			"discord:unrelated": { kind: "dm", userName: "だれか" },
 		};
@@ -53,14 +54,15 @@ describe("DashboardService", () => {
 				],
 				conversationName: (sessionKey) => names[sessionKey] ?? null,
 				conversations: () => [CONVERSATION],
-				tasks: () => ({ running: 0, tasks: [TASK] }),
+				workers: () => ({ running: 0, workers: [WORKER] }),
 			},
 			startedAt: new Date("2026-10-20T00:00:00.000Z"),
 		});
 
 		expect(service.snapshot().conversationNames).toEqual({
 			"discord:open": names["discord:open"],
-			"discord:task": names["discord:task"],
+			"discord:starter": names["discord:starter"],
+			"discord:peer": names["discord:peer"],
 			"discord:closed": names["discord:closed"],
 		});
 	});
@@ -90,7 +92,7 @@ const SOURCES: DashboardSourcePort = {
 	events: () => [],
 	homeAssistant: () => HOME_ASSISTANT_STATUS,
 	skills: () => ({ skills: [], problems: ["壊れたskill"] }),
-	tasks: () => ({ running: 0, tasks: [] }),
+	workers: () => ({ running: 0, workers: [] }),
 	workspace: () => ({
 		disk: { totalBytes: 100, freeBytes: 40 },
 		trash: [{ date: "2026-11-14", deleteOn: "2026-11-28", entries: ["old"] }],
@@ -111,27 +113,28 @@ const CONVERSATION: ReturnType<DashboardSourcePort["conversations"]>[number] = {
 	source: "discord/main",
 };
 
-const TASK_ORIGIN = {
-	kind: "conversation",
-	session: { key: "discord:task", source: "discord/main", context: null },
-} as const;
-
-const TASK: ReturnType<DashboardSourcePort["tasks"]>["tasks"][number] = {
-	version: 3,
-	id: "t1",
+const WORKER: ReturnType<DashboardSourcePort["workers"]>["workers"][number] = {
+	version: 1,
+	id: "w1",
 	title: "調査",
 	instructions: "調べて",
 	worker: { name: "standard", provider: "p", model: "m", thinking: "low" },
-	origin: TASK_ORIGIN,
-	replyTo: TASK_ORIGIN,
-	private: false,
-	status: "queued",
-	attempts: 0,
+	startedBy: { label: "discord:starter", address: { kind: "dm_user", userId: "1" } },
+	running: true,
+	interruptions: 0,
 	createdAt: "2026-10-20T00:00:00.000Z",
 	updatedAt: "2026-10-20T00:00:00.000Z",
-	reports: [],
-	messages: [],
-	outcome: null,
+	messages: [
+		{
+			id: "m1",
+			from: { label: "worker:w1", address: { kind: "worker", workerId: "w1" } },
+			to: { label: "discord:peer", address: { kind: "channel", channelId: "2" } },
+			text: "見つけた",
+			sentAt: "2026-10-20T00:00:00.000Z",
+			deliveredAt: "2026-10-20T00:00:00.000Z",
+		},
+	],
+	lastStop: null,
 	sessionId: null,
 };
 

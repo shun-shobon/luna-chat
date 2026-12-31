@@ -75,7 +75,7 @@
 	border-left: 3px solid var(--border);
 }
 
-.timeline-entry.from-requester {
+.timeline-entry.from-other {
 	border-left-color: var(--accent);
 }
 

@@ -20,16 +20,19 @@ describe("createPinoLogger", () => {
 	it("childで束ねたcontextと詳細を1行のJSONで書き出す", () => {
 		const { logger, records } = createLogger("info");
 
-		logger.child({ taskId: "task-1" }).child({ jobId: "job-1" }).info("task.started", { n: 1 });
+		logger
+			.child({ workerId: "worker-1" })
+			.child({ jobId: "job-1" })
+			.info("worker.started", { n: 1 });
 
 		expect(records()).toEqual([
 			{
 				timestamp: "2026-07-23T00:00:00.000Z",
 				level: "info",
-				taskId: "task-1",
+				workerId: "worker-1",
 				jobId: "job-1",
 				details: { n: 1 },
-				event: "task.started",
+				event: "worker.started",
 			},
 		]);
 	});

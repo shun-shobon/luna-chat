@@ -22,6 +22,7 @@ import type {
 	AgentRunFailureReason,
 	AgentRunResult,
 	AgentSession,
+	AgentSessionActivity,
 	AgentSessionPhase,
 	AgentSessionSpec,
 	AgentSessionStatus,
@@ -128,6 +129,7 @@ export class PiAgentSession implements AgentSession {
 	readonly #transcript: TranscriptWriter;
 
 	#abortRequested = false;
+	#activityListeners: Array<(activity: AgentSessionActivity) => void> = [];
 	#backgroundWaiters: Array<(arrived: boolean) => void> = [];
 	#closed = false;
 	#compaction: CompactionState | undefined;
@@ -232,6 +234,10 @@ export class PiAgentSession implements AgentSession {
 		this.#agent.steer(createLunaInputMessage(message, this.#input.now().getTime()));
 	}
 
+	observe(listener: (activity: AgentSessionActivity) => void): void {
+		this.#activityListeners.push(listener);
+	}
+
 	hasBackground(): boolean {
 		return this.#pendingBackground.length > 0 || this.#harness.background.count() > 0;
 	}
@@ -260,6 +266,7 @@ export class PiAgentSession implements AgentSession {
 		if (this.#closed) {
 			return;
 		}
+		this.#notifyActivity({ kind: "background_exit" });
 		if (this.#running) {
 			this.steer(message);
 			return;
@@ -546,7 +553,17 @@ export class PiAgentSession implements AgentSession {
 		return compacted;
 	}
 
+	#notifyActivity(activity: AgentSessionActivity): void {
+		for (const listener of this.#activityListeners) {
+			listener(activity);
+		}
+	}
+
 	#recordEvent(event: AgentEvent): void {
+		if (event.type === "tool_execution_start") {
+			this.#notifyActivity({ kind: "tool_call", toolName: event.toolName });
+			return;
+		}
 		if (event.type !== "message_end") {
 			return;
 		}

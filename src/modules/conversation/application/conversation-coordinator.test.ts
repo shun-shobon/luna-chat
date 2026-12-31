@@ -77,7 +77,7 @@ describe("ConversationCoordinator", () => {
 			expect(harness.runs[0]?.messages.map((message) => message.kind)).toEqual([
 				"discord_message",
 				"discord_message",
-				"task_board",
+				"worker_board",
 			]);
 		});
 
@@ -135,7 +135,7 @@ describe("ConversationCoordinator", () => {
 				toEventMessage(followUp("f-1")),
 				toEventMessage(followUp("f-2")),
 				toEventMessage(followUp("f-3")),
-				{ kind: "task_board", text: JSON.stringify([{ id: "task-1", status: "running" }]) },
+				{ kind: "worker_board", text: JSON.stringify([{ id: "worker-1", status: "running" }]) },
 			]);
 			expect(harness.coordinator.hasSession(otherSession.key)).toBe(false);
 			expect(harness.openSession).toHaveBeenCalledOnce();
@@ -154,7 +154,7 @@ describe("ConversationCoordinator", () => {
 			await harness.flush();
 			expect(harness.runs[2]?.messages).toEqual([
 				eventMessage(event("101", "2026-07-23T00:00:01.000Z")),
-				{ kind: "task_board", text: JSON.stringify([{ id: "task-1", status: "running" }]) },
+				{ kind: "worker_board", text: JSON.stringify([{ id: "worker-1", status: "running" }]) },
 			]);
 			harness.finishRun(2);
 			await harness.flush();
@@ -167,7 +167,7 @@ describe("ConversationCoordinator", () => {
 			expect(harness.runs[3]?.messages[0]).toEqual(toEventMessage(followUp("f-3")));
 		});
 
-		it("debounce後にhistoryとoccurredAt・id順のbatch、task一覧を新しいセッションへ渡す", async () => {
+		it("debounce後にhistoryとoccurredAt・id順のbatch、作業エージェントの一覧を新しいセッションへ渡す", async () => {
 			const historyEvent = event("90", "2026-07-23T00:00:00.000Z");
 			const fetchBefore = vi.fn<ConversationHistoryPort["fetchBefore"]>(async () => [
 				event("101", "2026-07-23T00:00:02.000Z"),
@@ -191,17 +191,17 @@ describe("ConversationCoordinator", () => {
 				event("102", "2026-07-23T09:00:01.000+09:00"),
 				20,
 			);
-			expect(harness.listFor).toHaveBeenCalledWith(session);
+			expect(harness.recent).toHaveBeenCalledOnce();
 			expect(harness.runs[0]?.messages).toEqual([
 				{ kind: "history", text: JSON.stringify([historyEvent]) },
 				eventMessage(event("102", "2026-07-23T09:00:01.000+09:00")),
 				eventMessage(event("100", "2026-07-23T09:00:02.000+09:00")),
 				eventMessage(event("101", "2026-07-23T00:00:02.000Z")),
-				{ kind: "task_board", text: JSON.stringify([{ id: "task-1", status: "running" }]) },
+				{ kind: "worker_board", text: JSON.stringify([{ id: "worker-1", status: "running" }]) },
 			]);
 		});
 
-		it("新着に反応した予定を、新着の後・タスク一覧の前に渡す", async () => {
+		it("新着に反応した予定を、新着の後・作業エージェントの一覧の前に渡す", async () => {
 			const match = vi.fn<ConversationIntentPort["match"]>((events) =>
 				events.some((candidate) => candidate.id === "101") ? [{ kind: "intent", text: "I" }] : [],
 			);
@@ -215,7 +215,7 @@ describe("ConversationCoordinator", () => {
 				eventMessage(event("100", "2026-07-23T00:00:00.000Z")),
 				eventMessage(event("101", "2026-07-23T00:00:01.000Z")),
 				{ kind: "intent", text: "I" },
-				{ kind: "task_board", text: JSON.stringify([{ id: "task-1", status: "running" }]) },
+				{ kind: "worker_board", text: JSON.stringify([{ id: "worker-1", status: "running" }]) },
 			]);
 		});
 
@@ -248,7 +248,7 @@ describe("ConversationCoordinator", () => {
 
 			expect(harness.runs[0]?.messages.map((message) => message.kind)).toEqual([
 				"discord_message",
-				"task_board",
+				"worker_board",
 			]);
 			expect(harness.logs).toContainEqual(operationFailed("history/fetch", failure));
 		});
@@ -344,7 +344,7 @@ describe("ConversationCoordinator", () => {
 				sessionId: "session-1",
 				messages: [
 					eventMessage(event("101", "2026-07-23T00:00:01.000Z")),
-					{ kind: "task_board", text: JSON.stringify([{ id: "task-1", status: "running" }]) },
+					{ kind: "worker_board", text: JSON.stringify([{ id: "worker-1", status: "running" }]) },
 				],
 			});
 			expect(harness.openSession).toHaveBeenCalledOnce();
@@ -364,12 +364,12 @@ describe("ConversationCoordinator", () => {
 	});
 
 	describe("バックグラウンド実行", () => {
-		const taskBoard: AgentInputMessage = {
-			kind: "task_board",
-			text: JSON.stringify([{ id: "task-1", status: "running" }]),
+		const workerBoard: AgentInputMessage = {
+			kind: "worker_board",
+			text: JSON.stringify([{ id: "worker-1", status: "running" }]),
 		};
 
-		it("残っている間はidle期限を数えず、完了通知を受けて同じセッションでタスク一覧を渡して実行する", async () => {
+		it("残っている間はidle期限を数えず、完了通知を受けて同じセッションで作業エージェントの一覧を渡して実行する", async () => {
 			const harness = createHarness();
 			await harness.startFirstRun("100");
 			harness.sessions[0]?.background.start();
@@ -384,7 +384,7 @@ describe("ConversationCoordinator", () => {
 
 			harness.sessions[0]?.background.settle(true);
 			await harness.flush();
-			expect(harness.runs[1]).toEqual({ sessionId: "session-1", messages: [taskBoard] });
+			expect(harness.runs[1]).toEqual({ sessionId: "session-1", messages: [workerBoard] });
 			harness.finishRun(1);
 			await harness.flush();
 
@@ -427,7 +427,7 @@ describe("ConversationCoordinator", () => {
 
 			harness.finishRun(1);
 			await harness.flush();
-			expect(harness.runs[2]).toEqual({ sessionId: "session-1", messages: [taskBoard] });
+			expect(harness.runs[2]).toEqual({ sessionId: "session-1", messages: [workerBoard] });
 		});
 
 		it("終了要求では記憶保存の前に止める", async () => {
@@ -1091,6 +1091,7 @@ type FakeSession = {
 	waitForBackground: Mock<AgentSession["waitForBackground"]>;
 	stopBackground: Mock<AgentSession["stopBackground"]>;
 	setModel: Mock<AgentSession["setModel"]>;
+	observe: Mock<AgentSession["observe"]>;
 	close: Mock<AgentSession["close"]>;
 	status: Mock<AgentSession["status"]>;
 	setPhase(phase: AgentSessionPhase, retries: number): void;
@@ -1147,6 +1148,7 @@ function createHarness(
 				settlers[runIndex]?.resolve({ status: "aborted" });
 			}),
 			setModel: vi.fn<AgentSession["setModel"]>(),
+			observe: vi.fn<AgentSession["observe"]>(),
 			close: vi.fn<AgentSession["close"]>(async () => {
 				calls.push(`close:${id}`);
 			}),
@@ -1172,7 +1174,7 @@ function createHarness(
 	});
 	const logger = createRecordingLogger();
 	const onBatchSettled = vi.fn<(eventIds: readonly string[], succeeded: boolean) => void>();
-	const listFor = vi.fn(() => [{ id: "task-1", status: "running" }]);
+	const recent = vi.fn(() => [{ id: "worker-1", status: "running" }]);
 	const memoryChanges: MemoryFileChange[] = [];
 	const memory = {
 		changesFor: vi.fn((_sessionId: string) => memoryChanges.splice(0)),
@@ -1195,7 +1197,7 @@ function createHarness(
 			onBatchSettled,
 			openSession,
 			releaseTools,
-			tasks: { listFor },
+			workers: { recent },
 		},
 		{
 			isImmediate: options.isImmediate ?? (() => false),
@@ -1230,7 +1232,7 @@ function createHarness(
 			settler.resolve(result);
 		},
 		flush,
-		listFor,
+		recent,
 		logs: logger.entries,
 		memory,
 		memoryChanges,

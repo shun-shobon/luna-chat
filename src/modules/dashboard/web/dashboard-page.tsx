@@ -13,9 +13,8 @@ import { HomeAssistantPanel } from "./sections/home-assistant/home-assistant-pan
 import { QuotaPanel } from "./sections/quota/quota-panel";
 import { QuotaTiles } from "./sections/quota/quota-tiles";
 import { SkillsPanel } from "./sections/skills/skills-panel";
-import { isOpenTask } from "./sections/tasks/task-order";
-import { TasksPanel } from "./sections/tasks/tasks-panel";
 import { UsagePanel } from "./sections/usage/usage-panel";
+import { WorkersPanel } from "./sections/workers/workers-panel";
 import { WorkspacePanel } from "./sections/workspace/workspace-panel";
 import type { TabId } from "./tabs/tab";
 import { TabNav } from "./tabs/tab-nav";
@@ -51,8 +50,8 @@ function TabContent(props: TabContentProps) {
 					</div>
 				</>
 			);
-		case "tasks":
-			return <TasksPanel board={snapshot.tasks} names={snapshot.conversationNames} />;
+		case "workers":
+			return <WorkersPanel board={snapshot.workers} names={snapshot.conversationNames} />;
 		case "automation":
 			return <AutomationPanel automation={snapshot.automation} events={snapshot.events} />;
 		case "skills":
@@ -94,7 +93,7 @@ export function DashboardPage() {
 	const tab = useTab();
 	const [activitySession, setActivitySession] = useState<string | null>(null);
 
-	const openTasks = snapshot?.tasks.tasks.filter(isOpenTask).length ?? 0;
+	const runningWorkers = snapshot?.workers.running ?? 0;
 
 	return (
 		<div className="page">
@@ -104,7 +103,7 @@ export function DashboardPage() {
 			) : (
 				<Headline snapshot={snapshot} />
 			)}
-			<TabNav current={tab} counts={{ tasks: openTasks }} />
+			<TabNav current={tab} counts={{ workers: runningWorkers }} />
 
 			<main>
 				{snapshot === undefined ? null : (
