@@ -156,6 +156,7 @@ function spec(overrides: Partial<AgentSessionSpec> = {}): AgentSessionSpec {
 		label: "テスト会話",
 		cwd: "/workspace",
 		systemPrompt: "あなたはルナです。",
+		promptSections: () => ({}),
 		model: { provider: "faux", model: "faux-1", thinking: "off" },
 		tools: [],
 		harnessTools: [],
@@ -1125,6 +1126,113 @@ describe("モデルと状態", () => {
 
 		await expect(running).resolves.toEqual({ status: "aborted" });
 		expect(session.status().phase).toBe("closed");
+	});
+});
+
+describe("システムプロンプトの区画", () => {
+	function sections(messages: readonly Message[]) {
+		return messages.flatMap((message) => (message.role === "system" ? [message.sections] : []));
+	}
+
+	it("開いた時の区画を先頭に入れ、変わった区画だけを次の run の入力の前に差し替える", async () => {
+		const { runtime, faux, transcriptDir } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([
+			capture(requests, "1"),
+			capture(requests, "2"),
+			capture(requests, "3"),
+			capture(requests, "4"),
+		]);
+		let current: Record<string, string> = { skills: "cron", luna: "ルナ" };
+		const session = runtime.open(spec({ promptSections: () => current }));
+
+		await session.run([input("A")]);
+		await session.run([input("B")]);
+		current = { skills: "cron, new", luna: "ルナ" };
+		await session.run([input("C")]);
+		current = { luna: "ルナ" };
+		await session.run([input("D")]);
+
+		const opened = { skills: "cron", luna: "ルナ" };
+		expect(requests.map(({ context }) => sections(context.messages))).toEqual([
+			[opened],
+			[opened],
+			[opened, { skills: "cron, new" }],
+			[opened, { skills: "cron, new" }, { skills: null }],
+		]);
+		expect(requests[2]?.context.messages.map((message) => message.role)).toEqual([
+			"system",
+			"user",
+			"assistant",
+			"user",
+			"assistant",
+			"system",
+			"user",
+		]);
+		await session.close();
+		expect(
+			(await readTranscript(transcriptDir, session.id)).filter((line) =>
+				JSON.stringify(line).includes('"role":"system"'),
+			),
+		).toHaveLength(3);
+	});
+
+	it("実行の途中で変わった区画は、同じ実行の次のリクエストから届く", async () => {
+		const { runtime, faux } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("create_skill", { value: "x" })], {
+				stopReason: "toolUse",
+			}),
+			capture(requests, "できた"),
+		]);
+		let skills = "cron";
+		const createSkill = tool("create_skill", async () => {
+			skills = "cron, new";
+			return { text: "ok", images: [], isError: false };
+		});
+		const session = runtime.open(
+			spec({ tools: [createSkill], promptSections: () => ({ skills }) }),
+		);
+
+		await session.run([input("作って")]);
+
+		const sent = requests[0]?.context.messages ?? [];
+		expect(sent.map((message) => message.role)).toEqual([
+			"system",
+			"user",
+			"assistant",
+			"toolResult",
+			"system",
+		]);
+		expect(sections(sent)).toEqual([{ skills: "cron" }, { skills: "cron, new" }]);
+	});
+
+	it("開き直すと、記録に残る古い差し替えより今の区画を優先する", async () => {
+		const { runtime, faux } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([
+			fauxAssistantMessage("1"),
+			fauxAssistantMessage("2"),
+			capture(requests, "3"),
+		]);
+		let skills = "v1";
+		const live = () => spec({ promptSections: () => ({ skills }) });
+		const first = runtime.open(live());
+		await first.run([input("A")]);
+		skills = "v2";
+		await first.run([input("B")]);
+		await first.close();
+
+		skills = "v3";
+		const restored = await runtime.restore(live(), first.id);
+		await restored?.run([input("C")]);
+
+		expect(sections(requests[0]?.context.messages ?? [])).toEqual([
+			{ skills: "v3" },
+			{ skills: "v2" },
+			{ skills: "v3" },
+		]);
 	});
 });
 

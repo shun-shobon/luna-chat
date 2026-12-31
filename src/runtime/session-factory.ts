@@ -45,20 +45,33 @@ export type SessionProfiles = Readonly<{
 	worker: SessionProfile;
 }>;
 
-export function buildSystemPrompt(input: {
-	developerInstructions: readonly string[];
+type PromptSectionsInput = Readonly<{
 	skills: string;
 	luna: string | undefined;
 	memory: string | undefined;
-}): string {
-	return [
+}>;
+
+function buildPromptSections(input: PromptSectionsInput): Readonly<Record<string, string>> {
+	const sections = {
+		skills: input.skills,
+		luna: input.luna === undefined ? "" : `# LUNA.md\n\n${input.luna}`,
+		memory: input.memory === undefined ? "" : `# MEMORY.md\n\n${input.memory}`,
+	};
+	return Object.fromEntries(Object.entries(sections).filter(([, text]) => text.trim().length > 0));
+}
+
+// 開いた後に区画を差し替えないセッション（音声モードの表と再生）のために、1つの文にまとめる。
+export function buildSystemPrompt(
+	input: PromptSectionsInput & Readonly<{ developerInstructions: readonly string[] }>,
+): string {
+	return joinInstructions([
 		...input.developerInstructions,
-		input.skills,
-		input.luna === undefined ? undefined : `# LUNA.md\n\n${input.luna}`,
-		input.memory === undefined ? undefined : `# MEMORY.md\n\n${input.memory}`,
-	]
-		.filter((section) => section !== undefined && section.trim().length > 0)
-		.join("\n\n");
+		...Object.values(buildPromptSections(input)),
+	]);
+}
+
+function joinInstructions(instructions: readonly string[]): string {
+	return instructions.filter((text) => text.trim().length > 0).join("\n\n");
 }
 
 export function createSessionFactory(input: {
@@ -67,6 +80,7 @@ export function createSessionFactory(input: {
 	// 実行元ごとに、今のリクエストを高速モードで送るかを決める。VCに紐づいた会話を速く返すため。
 	fastMode: (origin: ToolOrigin) => boolean;
 	profiles: SessionProfiles;
+	// 途中の増減に追従するため、リクエストのたびに呼ばれる。
 	readSkillsPrompt: () => string;
 	// 会話セッションが記憶ファイルのどの版を見て始めたかを覚えさせる。
 	trackConversationMemory: (
@@ -90,12 +104,9 @@ export function createSessionFactory(input: {
 			kind,
 			label: describeOrigin(origin),
 			cwd: input.workspaceDir,
-			systemPrompt: buildSystemPrompt({
-				developerInstructions: profile.developerInstructions,
-				skills: input.readSkillsPrompt(),
-				luna: instructions.luna,
-				memory: instructions.memory,
-			}),
+			systemPrompt: joinInstructions(profile.developerInstructions),
+			// LUNA.md と MEMORY.md は開いた時の版のまま渡す。会話への変化は memory_changed で届ける。
+			promptSections: () => buildPromptSections({ ...instructions, skills: input.readSkillsPrompt() }),
 			model: selected,
 			tools: profile.tools.bind({ ownerId, origin }),
 			harnessTools: HARNESS_TOOLS,

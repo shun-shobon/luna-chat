@@ -121,6 +121,7 @@ export async function runReplay(input: {
 				label: `replay:${scene.id}:${variant.name}`,
 				cwd: input.cwd,
 				systemPrompt: variant.systemPrompt,
+				promptSections: () => ({}),
 				model: input.model,
 				tools,
 				harnessTools: REPLAY_HARNESS_TOOLS,
