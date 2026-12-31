@@ -6,13 +6,15 @@ import { z } from "zod";
 import { writeFileAtomic } from "../../../shared/atomic-file";
 import { hasErrorCode } from "../../../shared/error-code";
 import { jsonObjectSchema } from "../../../shared/json";
+import type { TriggerState } from "../domain/trigger";
 import type { TriggerStatePort, TriggerStateRecord } from "../ports/trigger-storage-port";
 
-const stateFileSchema = z.strictObject({
+// problem は読み込むたびに調べ直すので、読み戻さない。
+const stateFileSchema = z.object({
 	loadedAt: z.iso.datetime().nullable(),
 	error: z.string().nullable(),
 	triggers: z.array(
-		z.strictObject({
+		z.object({
 			id: z.string(),
 			status: z.enum(["waiting", "done", "expired"]),
 			fires: z.number().int().nonnegative(),
@@ -26,7 +28,7 @@ const stateFileSchema = z.strictObject({
 export class TriggerStateFile implements TriggerStatePort {
 	constructor(private readonly path: string) {}
 
-	async load(): Promise<TriggerStateRecord | undefined> {
+	async load(): Promise<readonly TriggerState[] | undefined> {
 		let source: string;
 		try {
 			source = await readFile(this.path, "utf8");
@@ -34,7 +36,7 @@ export class TriggerStateFile implements TriggerStatePort {
 			if (hasErrorCode(error, "ENOENT")) return undefined;
 			throw error;
 		}
-		return stateFileSchema.parse(JSON.parse(source));
+		return stateFileSchema.parse(JSON.parse(source)).triggers;
 	}
 
 	async save(record: TriggerStateRecord): Promise<void> {

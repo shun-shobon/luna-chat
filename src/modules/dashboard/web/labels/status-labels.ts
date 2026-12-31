@@ -5,6 +5,7 @@ import type {
 	HomeAssistant,
 	ProviderUsage,
 	ProviderUsageStatus,
+	SourceView,
 	TriggerView,
 	WorkerStop,
 } from "../api/snapshot-types";
@@ -67,6 +68,15 @@ export const TRIGGER_STATUS_LABELS = {
 } as const satisfies Record<TriggerView["status"], StatusLabel>;
 
 export const TRIGGER_INVALID_LABEL: StatusLabel = { label: "triggers.toml が不正", tone: "bad" };
+
+export const TRIGGER_UNAVAILABLE_LABEL: StatusLabel = { label: "発火できない", tone: "bad" };
+
+export const SOURCE_STATUS_LABELS = {
+	running: { label: "実行中", tone: "ok" },
+	waiting: { label: "次の実行待ち", tone: "idle" },
+} as const satisfies Record<SourceView["status"], StatusLabel>;
+
+export const SOURCE_INVALID_LABEL: StatusLabel = { label: "sources.toml が不正", tone: "bad" };
 
 export const USAGE_PROVIDER_LABELS = {
 	"claude-code": "Claude Code",

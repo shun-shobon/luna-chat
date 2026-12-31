@@ -146,9 +146,31 @@ const triggerBoardSchema = z.object({
 				memo: z.string(),
 				expiresAt: z.string().nullable(),
 				status: z.enum(["waiting", "done", "expired"]),
+				problem: z.string().nullable(),
 				fires: z.number(),
 				lastFiredAt: z.string().nullable(),
 				definition: z.record(z.string(), z.json()),
+			}),
+		)
+		.readonly(),
+});
+
+const sourceBoardSchema = z.object({
+	error: z.string().nullable(),
+	sources: z
+		.array(
+			z.object({
+				id: z.string(),
+				command: z.string(),
+				intervalSeconds: z.number().nullable(),
+				eventTypes: z.array(z.string()).readonly(),
+				status: z.enum(["running", "waiting"]),
+				startedAt: z.string().nullable(),
+				nextRunAt: z.string().nullable(),
+				consecutiveFailures: z.number(),
+				lastFailure: z.object({ at: z.string(), reason: z.string() }).nullable(),
+				lastInvalidLine: z.object({ at: z.string(), reason: z.string() }).nullable(),
+				lastEvent: z.object({ at: z.string(), type: z.string(), subject: z.string() }).nullable(),
 			}),
 		)
 		.readonly(),
@@ -222,6 +244,7 @@ export const snapshotResponseSchema = z.object({
 	}),
 	automation: automationSchema,
 	triggers: triggerBoardSchema,
+	sources: sourceBoardSchema,
 	homeAssistant: homeAssistantSchema.nullable(),
 	skills: skillLibrarySchema,
 	workspace: workspaceSchema,

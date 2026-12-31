@@ -6,8 +6,7 @@ import { z } from "zod";
 import { hasErrorCode } from "../../../shared/error-code";
 import { jsonObjectSchema } from "../../../shared/json";
 import { sessionAddressSchema } from "../../messaging/domain/session-address";
-import type { FieldCondition, FieldConditions, Trigger } from "../domain/trigger";
-import type { TriggerEventType } from "../domain/trigger-event";
+import type { FieldCondition, Trigger } from "../domain/trigger";
 import type { TriggerDefinitionPort } from "../ports/trigger-storage-port";
 
 // 既定値と長さの上限は docs/triggers.md で定めたもの。
@@ -62,7 +61,8 @@ class TriggerDefinitionError extends Error {
 export class TriggerDefinitionFile implements TriggerDefinitionPort {
 	constructor(
 		private readonly path: string,
-		private readonly eventTypes: readonly TriggerEventType[],
+		// 受け付けた会話が決まり、届け先を省略できるイベントの種類。
+		private readonly receivableTypes: readonly string[],
 	) {}
 
 	async read(): Promise<readonly Trigger[]> {
@@ -73,13 +73,13 @@ export class TriggerDefinitionFile implements TriggerDefinitionPort {
 			if (hasErrorCode(error, "ENOENT")) return [];
 			throw new TriggerDefinitionError("triggers.toml must be readable.", { cause: error });
 		}
-		return parseTriggers(source, this.eventTypes);
+		return parseTriggers(source, this.receivableTypes);
 	}
 }
 
 export function parseTriggers(
 	source: string,
-	eventTypes: readonly TriggerEventType[],
+	receivableTypes: readonly string[],
 ): readonly Trigger[] {
 	let toml: unknown;
 	try {
@@ -93,10 +93,9 @@ export function parseTriggers(
 	if (!file.success) {
 		throw new TriggerDefinitionError(`triggers.toml is invalid: ${z.prettifyError(file.error)}`);
 	}
-	const types = new Map(eventTypes.map((eventType) => [eventType.type, eventType]));
 	const ids = new Set<string>();
 	return file.data.triggers.map((entry, index) => {
-		const trigger = parseTrigger(entry, index, types);
+		const trigger = parseTrigger(entry, index, receivableTypes);
 		if (ids.has(trigger.id)) {
 			throw new TriggerDefinitionError(`triggers.toml has a duplicate id: ${trigger.id}`);
 		}
@@ -105,24 +104,13 @@ export function parseTriggers(
 	});
 }
 
-function parseTrigger(
-	entry: unknown,
-	index: number,
-	eventTypes: ReadonlyMap<string, TriggerEventType>,
-): Trigger {
+function parseTrigger(entry: unknown, index: number, receivableTypes: readonly string[]): Trigger {
 	const parsed = triggerSchema
 		.superRefine((trigger, context) => {
 			const report = (path: string, message: string): void => {
 				context.addIssue({ code: "custom", message, path: [path] });
 			};
-			const eventType = eventTypes.get(trigger.on);
-			if (eventType === undefined) {
-				report("on", `unknown event type; use one of ${[...eventTypes.keys()].join(", ")}`);
-				return;
-			}
-			reportUnknownFields(trigger.where, eventType, (message) => report("where", message));
-			reportUnknownFields(trigger.unless, eventType, (message) => report("unless", message));
-			if (trigger.to === undefined && !eventType.hasReceiver) {
+			if (trigger.to === undefined && !receivableTypes.includes(trigger.on)) {
 				report("to", `is required for ${trigger.on}`);
 			}
 			if (trigger.once && trigger.expires_at === undefined) {
@@ -154,17 +142,6 @@ function parseTrigger(
 		onExpire: data.on_expire ?? null,
 		definition: jsonObjectSchema.parse(entry),
 	};
-}
-
-function reportUnknownFields(
-	conditions: FieldConditions | undefined,
-	eventType: TriggerEventType,
-	report: (message: string) => void,
-): void {
-	for (const field of Object.keys(conditions ?? {})) {
-		if (eventType.fields.includes(field)) continue;
-		report(`unknown field ${field}; use one of ${eventType.fields.join(", ")}`);
-	}
 }
 
 function nameOf(entry: unknown, index: number): string {

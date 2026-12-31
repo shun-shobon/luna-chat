@@ -67,7 +67,15 @@ describe("application composition lifecycle", () => {
 				calls.push("http.failPending");
 			},
 			logger: { ...createRecordingLogger(), flush: vi.fn(async () => undefined) },
+			sources: {
+				stop: vi.fn(async () => {
+					calls.push("sources.stop");
+				}),
+			},
 			triggers: {
+				settleDeliveries: vi.fn(async () => {
+					calls.push("triggers.settleDeliveries");
+				}),
 				stopIntake: vi.fn(() => {
 					calls.push("triggers.stopIntake");
 				}),
@@ -93,6 +101,8 @@ describe("application composition lifecycle", () => {
 		});
 
 		await expect(shutdown).rejects.toThrow("Application shutdown failed");
+		// 最後に知らされた出来事を失わないよう、受付を止める前に届け終える。
+		expect(calls.slice(0, 2)).toEqual(["sources.stop", "triggers.settleDeliveries"]);
 		expect(calls).toEqual(
 			expect.arrayContaining([
 				"gateway.stop",

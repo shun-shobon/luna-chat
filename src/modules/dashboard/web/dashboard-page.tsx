@@ -57,6 +57,7 @@ function TabContent(props: TabContentProps) {
 				<AutomationPanel
 					automation={snapshot.automation}
 					events={snapshot.events}
+					sources={snapshot.sources}
 					triggers={snapshot.triggers}
 				/>
 			);

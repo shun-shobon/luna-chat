@@ -9,13 +9,14 @@ import type { SessionAddress } from "../../messaging/domain/session-address";
 import type { LoggerPort } from "../../observability/ports/logger-port";
 import {
 	createTriggerState,
+	findTriggerProblem,
 	isCoolingDown,
 	isExpired,
 	matchesTrigger,
 	subjectOf,
 } from "../domain/trigger";
 import type { Trigger, TriggerSnapshot, TriggerState } from "../domain/trigger";
-import type { TriggerEvent } from "../domain/trigger-event";
+import type { TriggerEvent, TriggerEventType } from "../domain/trigger-event";
 import type { TriggerEventPort } from "../ports/trigger-event-port";
 import type { TriggerDefinitionPort, TriggerStatePort } from "../ports/trigger-storage-port";
 
@@ -31,6 +32,7 @@ type TriggerServiceDependencies = Readonly<{
 	conversation: Readonly<{ accept(input: AcceptedConversationEvent): boolean }>;
 	createId: () => string;
 	definitions: TriggerDefinitionPort;
+	eventTypes: () => readonly TriggerEventType[];
 	executor: EventExecutionPort;
 	logger: LoggerPort;
 	reloadDebounceMs: number;
@@ -42,12 +44,13 @@ type TriggerServiceDependencies = Readonly<{
 	}>;
 }>;
 
-type Registered = { trigger: Trigger; state: TriggerState };
+type Registered = { trigger: Trigger; state: TriggerState; problem: string | null };
 
 type Reservation = Readonly<{ trigger: Trigger; previousFiredAt: string | null }>;
 
 export class TriggerService implements TriggerEventPort {
 	readonly #deliveries = new ActiveExecutionSet();
+	readonly #executions = new ActiveExecutionSet();
 	readonly #reloads = new SerialQueue();
 	readonly #writes = new SerialQueue();
 	#accepting = false;
@@ -65,7 +68,7 @@ export class TriggerService implements TriggerEventPort {
 		const { logger, states, watcher } = this.dependencies;
 		try {
 			const saved = await states.load();
-			this.#states = new Map(saved?.triggers.map((state) => [state.id, state]));
+			this.#states = new Map(saved?.map((state) => [state.id, state]));
 		} catch (error: unknown) {
 			logger.error("trigger.state_invalid", { error });
 		}
@@ -83,10 +86,16 @@ export class TriggerService implements TriggerEventPort {
 		this.#expiryTimer?.cancel();
 	}
 
+	// 届け先が受け付けるまでを待つ。new で始めた実行の終わりは待たない。
+	async settleDeliveries(): Promise<void> {
+		await this.#deliveries.drain();
+	}
+
 	async drain(): Promise<void> {
 		this.stopIntake();
 		await this.dependencies.watcher.close();
 		await this.#deliveries.drain();
+		await this.#executions.drain();
 		await this.#writes.run(() => undefined);
 	}
 
@@ -109,8 +118,9 @@ export class TriggerService implements TriggerEventPort {
 	publish(event: TriggerEvent): void {
 		if (!this.#accepting) return;
 		const now = this.#now();
-		const matched = this.#registered.filter(({ trigger, state }) =>
-			matchesTrigger({ trigger, state, event, now }),
+		const matched = this.#registered.filter(
+			({ trigger, state, problem }) =>
+				problem == null && matchesTrigger({ trigger, state, event, now }),
 		);
 		if (matched.length === 0) return;
 
@@ -127,12 +137,13 @@ export class TriggerService implements TriggerEventPort {
 		return {
 			loadedAt: this.#loadedAt,
 			error: this.#error,
-			triggers: this.#registered.map(({ trigger, state }) => ({
+			triggers: this.#registered.map(({ trigger, state, problem }) => ({
 				id: trigger.id,
 				on: trigger.on,
 				memo: trigger.memo,
 				expiresAt: trigger.expiresAt,
 				status: state.status,
+				problem,
 				fires: state.fires,
 				lastFiredAt: state.lastFiredAt,
 				definition: trigger.definition,
@@ -142,13 +153,21 @@ export class TriggerService implements TriggerEventPort {
 
 	#apply(triggers: readonly Trigger[]): void {
 		const now = this.#now();
+		const eventTypes = this.dependencies.eventTypes();
+		const knownProblems = new Map(
+			this.#registered.map(({ trigger, problem }) => [trigger.id, problem]),
+		);
 		this.#registered = triggers.map((trigger) => {
 			const known = this.#states.get(trigger.id);
 			const state =
 				known !== undefined && isDeepStrictEqual(known.definition, trigger.definition)
 					? withoutCooledDown(trigger, known, now)
 					: createTriggerState(trigger);
-			return { trigger, state };
+			const problem = findTriggerProblem(trigger, eventTypes);
+			if (problem != null && problem !== knownProblems.get(trigger.id)) {
+				this.dependencies.logger.warn("trigger.unavailable", { id: trigger.id, problem });
+			}
+			return { trigger, state, problem };
 		});
 		this.#states = new Map(this.#registered.map(({ state }) => [state.id, state]));
 	}
@@ -264,7 +283,7 @@ export class TriggerService implements TriggerEventPort {
 		}
 		if (to.kind === "new") {
 			// 実行を始めた時点で渡せたとみなす。実行の失敗は EventExecutor が記録する。
-			this.#deliveries.track(this.dependencies.executor.execute(event).then(() => undefined));
+			this.#executions.track(this.dependencies.executor.execute(event).then(() => undefined));
 			return;
 		}
 		await this.dependencies.sessions.deliverEvent(to, event);
@@ -309,10 +328,15 @@ export class TriggerService implements TriggerEventPort {
 	#save(): void {
 		void this.#writes
 			.run(async () => {
+				const problems = new Map(
+					this.#registered.map(({ trigger, problem }) => [trigger.id, problem]),
+				);
 				await this.dependencies.states.save({
 					loadedAt: this.#loadedAt,
 					error: this.#error,
-					triggers: [...this.#states.values()],
+					triggers: [...this.#states.values()].map((state) =>
+						Object.assign({ problem: problems.get(state.id) ?? null }, state),
+					),
 				});
 			})
 			.catch((error: unknown) => {

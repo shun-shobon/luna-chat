@@ -23,7 +23,11 @@ const LOG_EVENT_LABELS: Readonly<Record<string, string>> = {
 	"home_assistant.ws.auth_failed": "Home Assistantの認証に失敗",
 	"trigger.fired": "triggerの発火",
 	"trigger.delivery_failed": "triggerを届けられない",
+	"trigger.unavailable": "発火できないtrigger",
 	"trigger.config_invalid": "triggers.tomlが不正",
+	"source.failed": "sourceの失敗",
+	"source.line_invalid": "sourceの不正な行",
+	"source.config_invalid": "sources.tomlが不正",
 };
 
 export function logEventLabel(event: string): string {

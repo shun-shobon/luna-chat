@@ -1,7 +1,7 @@
 import type { JsonObject } from "../../../shared/json";
 import type { SessionAddress } from "../../messaging/domain/session-address";
 import { includesText, matchesTextPattern } from "./text-pattern";
-import type { TriggerEvent } from "./trigger-event";
+import type { TriggerEvent, TriggerEventType } from "./trigger-event";
 
 type TriggerTarget = SessionAddress | Readonly<{ kind: "new" }>;
 
@@ -10,7 +10,7 @@ export type FieldCondition =
 	| Readonly<{ kind: "contains"; values: readonly string[] }>
 	| Readonly<{ kind: "matches"; values: readonly string[] }>;
 
-export type FieldConditions = Readonly<Record<string, FieldCondition>>;
+type FieldConditions = Readonly<Record<string, FieldCondition>>;
 
 export type Trigger = Readonly<{
 	id: string;
@@ -43,7 +43,13 @@ export type TriggerSnapshot = Readonly<{
 	loadedAt: string | null;
 	error: string | null;
 	triggers: readonly (Omit<TriggerState, "definition" | "lastFiredBySubject"> &
-		Readonly<{ on: string; memo: string; expiresAt: string | null; definition: JsonObject }>)[];
+		Readonly<{
+			on: string;
+			problem: string | null;
+			memo: string;
+			expiresAt: string | null;
+			definition: JsonObject;
+		}>)[];
 }>;
 
 export function createTriggerState(trigger: Trigger): TriggerState {
@@ -55,6 +61,23 @@ export function createTriggerState(trigger: Trigger): TriggerState {
 		lastFiredBySubject: {},
 		definition: trigger.definition,
 	};
+}
+
+// イベントの種類は sources.toml で増減するため、書き間違いの trigger だけを止め、他は動かし続ける。
+export function findTriggerProblem(
+	trigger: Trigger,
+	eventTypes: readonly TriggerEventType[],
+): string | null {
+	const eventType = eventTypes.find(({ type }) => type === trigger.on);
+	if (eventType === undefined) {
+		const known = eventTypes.map(({ type }) => type).join(", ");
+		return `unknown event type ${trigger.on}; use one of ${known}`;
+	}
+	const unknown = [...Object.keys(trigger.where), ...Object.keys(trigger.unless ?? {})].find(
+		(field) => !eventType.fields.includes(field),
+	);
+	if (unknown === undefined) return null;
+	return `unknown field ${unknown}; use one of ${eventType.fields.join(", ")}`;
 }
 
 export function isExpired(trigger: Trigger, now: Date): boolean {

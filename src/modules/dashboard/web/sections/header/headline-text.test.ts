@@ -62,6 +62,7 @@ function snapshot(input: SnapshotInput): Snapshot {
 			memoryMaintenance: { cron: "0 4 * * *", enabled: true, nextFireAt: null },
 			schedule: [],
 		},
+		sources: { error: null, sources: [] },
 		triggers: { error: null, triggers: [] },
 		homeAssistant: null,
 		skills: { skills: [], problems: [] },

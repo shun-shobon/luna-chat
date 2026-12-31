@@ -26,6 +26,7 @@ function trigger(
 		on: "discord.message.created.v1",
 		memo: "memo",
 		expiresAt: null,
+		problem: null,
 		fires: 0,
 		definition: {},
 	};

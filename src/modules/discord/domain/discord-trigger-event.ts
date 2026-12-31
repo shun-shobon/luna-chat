@@ -19,15 +19,13 @@ export const DISCORD_TRIGGER_EVENTS: readonly TriggerEventType[] = [
 	{
 		type: DISCORD_MESSAGE_CREATED_EVENT_TYPE,
 		fields: ["content", "author_id", "author_kind", ...PLACE_FIELDS],
-		hasReceiver: true,
 	},
 	{
 		type: DISCORD_REACTION_ADDED_EVENT_TYPE,
 		fields: ["emoji", "user_id", "message_id", ...PLACE_FIELDS],
-		hasReceiver: false,
 	},
-	{ type: VOICE_JOINED_EVENT_TYPE, fields: VOICE_FIELDS, hasReceiver: false },
-	{ type: VOICE_LEFT_EVENT_TYPE, fields: VOICE_FIELDS, hasReceiver: false },
+	{ type: VOICE_JOINED_EVENT_TYPE, fields: VOICE_FIELDS },
+	{ type: VOICE_LEFT_EVENT_TYPE, fields: VOICE_FIELDS },
 ];
 
 export function createMessageTriggerEvent(

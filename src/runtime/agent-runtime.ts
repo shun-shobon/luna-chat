@@ -390,8 +390,8 @@ function createViewImageTool(read: AnyPiAgentTool): AnyPiAgentTool {
 	};
 }
 
-// 割り込み判定の鍵は課金を伴うため、エージェントのシェルからは使わせない。
-function withoutSecrets(
+// 割り込み判定の鍵は課金を伴うため、エージェントのシェルや source からは使わせない。
+export function withoutSecrets(
 	environment: NodeJS.ProcessEnv,
 ): Readonly<Record<string, string | undefined>> {
 	const {

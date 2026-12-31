@@ -27,6 +27,7 @@ describe("DashboardService", () => {
 			homeAssistant: HOME_ASSISTANT_STATUS,
 			skills: { skills: [], problems: ["壊れたskill"] },
 			startedAt: "2026-10-20T00:00:00.000Z",
+			sources: { loadedAt: null, error: null, sources: [] },
 			triggers: { loadedAt: null, error: null, triggers: [] },
 			workers: { running: 0, workers: [] },
 			workspace: {
@@ -91,6 +92,7 @@ const SOURCES: DashboardSourcePort = {
 	events: () => [],
 	homeAssistant: () => HOME_ASSISTANT_STATUS,
 	skills: () => ({ skills: [], problems: ["壊れたskill"] }),
+	eventSources: () => ({ loadedAt: null, error: null, sources: [] }),
 	triggers: () => ({ loadedAt: null, error: null, triggers: [] }),
 	workers: () => ({ running: 0, workers: [] }),
 	workspace: () => ({

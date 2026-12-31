@@ -6,7 +6,6 @@ const STATE_CHANGED_EVENT_TYPE = "home_assistant.state_changed.v1";
 export const STATE_CHANGED_TRIGGER_EVENT: TriggerEventType = {
 	type: STATE_CHANGED_EVENT_TYPE,
 	fields: ["entity_id", "friendly_name", "old_state", "new_state", "unit", "device_class"],
-	hasReceiver: false,
 };
 
 export type HomeAssistantState = Readonly<{
