@@ -11,7 +11,9 @@ import { describeRunFailure } from "../../tool/ports/agent-session-factory-port"
 import type {
 	OpenAgentSession,
 	OpenedAgentSession,
+	RestoreAgentSession,
 } from "../../tool/ports/agent-session-factory-port";
+import { createConversationResumedEvent } from "../domain/conversation-resumed-event";
 import type {
 	AcceptedConversationEvent,
 	ConversationSession,
@@ -23,6 +25,11 @@ import type {
 } from "../domain/conversation-status";
 import type { ConversationHistoryPort } from "../ports/conversation-history-port";
 import type { ConversationMemoryPort } from "../ports/conversation-memory-port";
+import type {
+	ConversationStatePort,
+	OpenConversation,
+	StoppedConversations,
+} from "../ports/conversation-state-port";
 import type { ConversationWorkerBoardPort } from "../ports/conversation-worker-board-port";
 
 type ConversationSettings = Readonly<{
@@ -36,6 +43,8 @@ type ConversationSettings = Readonly<{
 type ConversationCoordinatorOptions = Readonly<{
 	// 集約の待機（debounce・入力中の待機）をせずにすぐ実行へ渡す入力。音声の発話など。
 	isImmediate: (event: LunaEvent) => boolean;
+	// 停止する時に終わらせず、次の起動で再開するか。応答を待つ接続がある会話は再開できない。
+	isResumable: (session: ConversationSession) => boolean;
 	// 前回の記憶の保存からこれだけ経ち、かつアイドルがこれだけ続いたら、会話の途中でも記憶を保存する。
 	memoryCheckpointIntervalMs: number;
 	memoryCheckpointIdleMs: number;
@@ -44,6 +53,7 @@ type ConversationCoordinatorOptions = Readonly<{
 }>;
 
 type ConversationDependencies = Readonly<{
+	createId: () => string;
 	history: ConversationHistoryPort;
 	logger: LoggerPort;
 	memory: ConversationMemoryPort;
@@ -51,6 +61,8 @@ type ConversationDependencies = Readonly<{
 	onBatchSettled(eventIds: readonly string[], succeeded: boolean): void;
 	openSession: OpenAgentSession;
 	releaseTools: (ownerId: string) => Promise<void>;
+	restoreSession: RestoreAgentSession;
+	states: Pick<ConversationStatePort, "save">;
 	workers: ConversationWorkerBoardPort;
 }>;
 
@@ -64,6 +76,20 @@ export class ConversationCoordinator {
 		private readonly dependencies: ConversationDependencies,
 		private readonly options: ConversationCoordinatorOptions,
 	) {}
+
+	// 停止した時に開いていた会話をすべて開き直し、再開したことを伝えて動かす。
+	resume(stopped: StoppedConversations): void {
+		for (const conversation of stopped.conversations) {
+			const { session } = conversation;
+			const event = createConversationResumedEvent({
+				id: this.dependencies.createId(),
+				session,
+				stoppedAt: stopped.stoppedAt,
+				resumedAt: this.dependencies.now(),
+			});
+			this.#actorFor(session).resume(conversation, event);
+		}
+	}
 
 	accept(input: AcceptedConversationEvent): boolean {
 		if (!this.#accepting) return false;
@@ -105,7 +131,13 @@ export class ConversationCoordinator {
 
 	async drain(): Promise<void> {
 		this.stopIntake();
-		await Promise.all([...this.#actors.values()].map(async (actor) => await actor.shutdown()));
+		const stoppedAt = this.dependencies.now().toISOString();
+		const actors = [...this.#actors.values()];
+		await Promise.all(actors.map(async (actor) => await actor.shutdown()));
+		await this.dependencies.states.save({
+			stoppedAt,
+			conversations: actors.flatMap((actor) => actor.leftOpen ?? []),
+		});
 	}
 
 	snapshot(): readonly ConversationStatus[] {
@@ -130,6 +162,7 @@ export class ConversationCoordinator {
 type Command =
 	| Readonly<{ kind: "configure"; settings: ModelSelection }>
 	| Readonly<{ kind: "end" }>
+	| Readonly<{ kind: "resume"; conversation: OpenConversation; event: LunaEvent }>
 	| Readonly<{ kind: "accept"; event: LunaEvent }>
 	| Readonly<{ kind: "accept_follow_up"; event: LunaEvent; targetId: string }>
 	| Readonly<{ kind: "remember"; id: string }>
@@ -180,6 +213,9 @@ class ConversationActor {
 	#endRequested = false;
 	#endPending = false;
 	#modelSettings: ModelSelection | undefined;
+	// 再起動の前のセッション。次に開く時に、新しく開く代わりに開き直す。
+	#previousSessionId: string | undefined;
+	#leftOpen: OpenConversation | undefined;
 	readonly #activeEventIds = new Set<string>();
 	readonly #logger: LoggerPort;
 
@@ -214,6 +250,16 @@ class ConversationActor {
 			sessionId: agent?.id ?? null,
 			source: this.session.source,
 		};
+	}
+
+	// 停止のために閉じた時の状態。
+	get leftOpen(): OpenConversation | undefined {
+		return this.#leftOpen;
+	}
+
+	resume(conversation: OpenConversation, event: LunaEvent): void {
+		this.#sessionStarted = true;
+		this.#post({ kind: "resume", conversation, event });
 	}
 
 	accept(event: LunaEvent): void {
@@ -306,6 +352,13 @@ class ConversationActor {
 					this.#debounceTimer = undefined;
 					this.#closeSession();
 				}
+				return;
+			case "resume":
+				this.#previousSessionId = command.conversation.sessionId ?? undefined;
+				this.#modelSettings = command.conversation.modelSettings ?? undefined;
+				for (const id of command.conversation.knownIds) this.#knownIds.add(id);
+				this.#queue.push(command.event);
+				this.#beginCollecting(true);
 				return;
 			case "accept":
 				this.#knownIds.add(command.event.id);
@@ -405,7 +458,8 @@ class ConversationActor {
 				this.#shutdownWaiters.push(command.resolve);
 				this.#shutdownRequested = true;
 				this.#clearTypingTimers();
-				if (this.#phase === "idle") this.#preserveSessionMemory();
+				if (this.#resumable) this.#leaveOpen();
+				else if (this.#phase === "idle") this.#preserveSessionMemory();
 				else if (this.#phase === "collecting") {
 					this.#debounceReady = true;
 					if (this.#queue.length > 0) this.#tryBeginBatch();
@@ -496,18 +550,7 @@ class ConversationActor {
 		this.#openingBatch = [...batch];
 		const beforeEvent = batch[0];
 		if (beforeEvent === undefined) throw new Error("Conversation batch must not be empty");
-		void Promise.all([
-			this.dependencies.history
-				.fetchBefore(this.session, beforeEvent, this.options.settings().initialHistoryLimit)
-				.catch((error: unknown) => {
-					this.#logError(error, "history/fetch");
-					return [];
-				}),
-			this.dependencies.openSession(
-				{ kind: "conversation", session: this.session },
-				this.#modelSettings,
-			),
-		])
+		void this.#restoreOrOpen(beforeEvent)
 			.then(([history, opened]) => {
 				const batchIds = new Set(batch.map((event) => event.id));
 				this.#post({
@@ -521,6 +564,45 @@ class ConversationActor {
 			.catch((error: unknown) =>
 				this.#post({ kind: "operation_failed", token, operation: "session/open", error }),
 			);
+	}
+
+	async #restoreOrOpen(
+		beforeEvent: LunaEvent,
+	): Promise<readonly [readonly LunaEvent[], OpenedAgentSession]> {
+		const restored = await this.#restorePrevious();
+		if (restored !== undefined) return [[], restored];
+		return await Promise.all([
+			this.dependencies.history
+				.fetchBefore(this.session, beforeEvent, this.options.settings().initialHistoryLimit)
+				.catch((error: unknown) => {
+					this.#logError(error, "history/fetch");
+					return [];
+				}),
+			this.dependencies.openSession(
+				{ kind: "conversation", session: this.session },
+				this.#modelSettings,
+			),
+		]);
+	}
+
+	async #restorePrevious(): Promise<OpenedAgentSession | undefined> {
+		const sessionId = this.#previousSessionId;
+		if (sessionId === undefined) return undefined;
+		try {
+			const restored = await this.dependencies.restoreSession(
+				{ kind: "conversation", session: this.session },
+				sessionId,
+				this.#modelSettings,
+			);
+			if (restored !== undefined) return restored;
+			this.#logger.warn("conversation.session_restore_failed", {
+				sessionId,
+				reason: "transcript_missing",
+			});
+		} catch (error: unknown) {
+			this.#logger.warn("conversation.session_restore_failed", { sessionId, error });
+		}
+		return undefined;
 	}
 
 	#batchMessages(batch: readonly LunaEvent[]): readonly AgentInputMessage[] {
@@ -579,6 +661,25 @@ class ConversationActor {
 			// 記憶の保存は会話ではないため、アイドルの期限を延ばさない。
 			this.#armIdle(checkpointed ? this.#idleDeadlineAt : undefined);
 		}
+	}
+
+	get #resumable(): boolean {
+		return this.options.isResumable(this.session);
+	}
+
+	// 実行中でもすぐに閉じ、次の起動で再開する。
+	#leaveOpen(): void {
+		const closing = this.#phase === "closing";
+		const sessionId = closing ? undefined : (this.#opened?.session.id ?? this.#previousSessionId);
+		if (sessionId !== undefined || this.#queue.length > 0 || this.#phase === "opening") {
+			this.#leftOpen = {
+				session: this.session,
+				sessionId: sessionId ?? null,
+				modelSettings: closing ? null : (this.#modelSettings ?? null),
+				knownIds: closing ? [] : [...this.#knownIds],
+			};
+		}
+		if (!closing) this.#closeSession();
 	}
 
 	#preserveSessionMemory(): void {
@@ -719,6 +820,7 @@ class ConversationActor {
 		// 閉じる間に届いた入力は次に開くセッションへ渡るため、そのIDだけを引き継ぐ。
 		this.#knownIds = new Set(this.#queue.map((event) => event.id));
 		this.#opened = undefined;
+		this.#previousSessionId = undefined;
 		this.#purpose = undefined;
 		this.#modelSettings = undefined;
 		this.#memorySavedAt = undefined;
@@ -728,7 +830,8 @@ class ConversationActor {
 	}
 
 	#continueOrClose(): void {
-		if (this.#queue.length > 0) this.#beginCollecting(true);
+		const stopping = this.#shutdownRequested && this.#resumable;
+		if (this.#queue.length > 0 && !stopping) this.#beginCollecting(true);
 		else this.#finishClose();
 	}
 

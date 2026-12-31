@@ -15,10 +15,14 @@ import type { LunaEvent } from "../../event/domain/luna-event";
 import { toEventMessage } from "../../event/ports/event-message";
 import type { LogEntry, LoggerPort } from "../../observability/ports/logger-port";
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
-import type { OpenAgentSession } from "../../tool/ports/agent-session-factory-port";
+import type {
+	OpenAgentSession,
+	RestoreAgentSession,
+} from "../../tool/ports/agent-session-factory-port";
 import type { ConversationSession } from "../domain/conversation-session";
 import type { MemoryFileChange } from "../domain/memory-file-change";
 import type { ConversationHistoryPort } from "../ports/conversation-history-port";
+import type { OpenConversation, StoppedConversations } from "../ports/conversation-state-port";
 import { ConversationCoordinator } from "./conversation-coordinator";
 
 const session: ConversationSession = {
@@ -862,6 +866,220 @@ describe("ConversationCoordinator", () => {
 		});
 	});
 
+	describe("再起動をまたぐ会話", () => {
+		const left: OpenConversation = {
+			session,
+			sessionId: "before",
+			modelSettings: null,
+			knownIds: ["90"],
+		};
+		const resumed = {
+			kind: "conversation_resumed",
+			text: JSON.stringify({
+				id: "resumed-1",
+				type: "luna.conversation.resumed.v1",
+				source: "luna/conversation",
+				subject: session.key,
+				occurredAt: "2026-07-23T00:00:00.000Z",
+				data: { stoppedAt: "2026-07-22T23:59:30.000Z" },
+			}),
+		};
+		const resume = (harness: Harness, conversation: Partial<OpenConversation> = {}): void => {
+			harness.coordinator.resume({
+				stoppedAt: "2026-07-22T23:59:30.000Z",
+				conversations: [{ ...left, ...conversation }],
+			});
+		};
+
+		it("止める時は、待機中でも実行中でも、記憶を保存せずにすぐ閉じて会話を残す", async () => {
+			const harness = createHarness({ isResumable: true, sessionMemoryEnabled: true });
+			await harness.startFirstRun("100");
+			harness.coordinator.configure(session, ASTRA);
+			harness.coordinator.accept({
+				session: otherSession,
+				event: event("200", "2026-07-23T00:00:00Z"),
+			});
+			await harness.advance(100);
+			harness.finishRun(1);
+			await harness.flush();
+
+			await harness.coordinator.drain();
+
+			expect(harness.runs).toHaveLength(2);
+			expect(harness.calls).toEqual(
+				expect.arrayContaining(["release:owner-1", "close:session-1", "close:session-2"]),
+			);
+			expect(harness.saveStopped).toHaveBeenCalledExactlyOnceWith({
+				stoppedAt: "2026-07-23T00:00:00.200Z",
+				conversations: [
+					{ session, sessionId: "session-1", modelSettings: ASTRA, knownIds: ["100"] },
+					{ session: otherSession, sessionId: "session-2", modelSettings: null, knownIds: ["200"] },
+				],
+			});
+			expect(harness.coordinator.snapshot()).toEqual([]);
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		it("入力を集めている間とセッションを開いている間に止めたら、セッションのない会話として残す", async () => {
+			const harness = createHarness({ isResumable: true });
+			const opening = createDeferred<void>();
+			harness.openSession.mockImplementationOnce(async (origin, model) => {
+				await opening.promise;
+				return harness.createSession(origin, model);
+			});
+			harness.accept("100", "2026-07-23T00:00:00.000Z");
+			await harness.advance(100);
+			harness.coordinator.accept({
+				session: otherSession,
+				event: event("200", "2026-07-23T00:00:00Z"),
+			});
+
+			await harness.coordinator.drain();
+			opening.resolve();
+			await harness.flush();
+
+			expect(harness.saveStopped.mock.calls[0]?.[0].conversations).toEqual([
+				{ session, sessionId: null, modelSettings: null, knownIds: ["100"] },
+				{ session: otherSession, sessionId: null, modelSettings: null, knownIds: ["200"] },
+			]);
+			expect(harness.runs).toEqual([]);
+			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
+		});
+
+		it("閉じている途中の会話は、次へ渡す入力が待っている時だけ残す", async () => {
+			const harness = createHarness({ isResumable: true });
+			for (const [index, target] of [session, otherSession].entries()) {
+				harness.coordinator.accept({
+					session: target,
+					event: event(String(index), "2026-07-23T00:00:00.000Z"),
+				});
+			}
+			await harness.advance(100);
+			const closing = createDeferred<void>();
+			for (const opened of harness.sessions) {
+				opened.close.mockImplementationOnce(async () => await closing.promise);
+			}
+			harness.finishRun(0);
+			harness.finishRun(1);
+			await harness.flush();
+			await harness.advance(1_000);
+			harness.accept("101", "2026-07-23T00:00:02.000Z");
+
+			const draining = harness.coordinator.drain();
+			closing.resolve();
+			await draining;
+
+			expect(harness.saveStopped.mock.calls[0]?.[0].conversations).toEqual([
+				{ session, sessionId: null, modelSettings: null, knownIds: [] },
+			]);
+		});
+
+		it("typingだけの会話と、再開できない会話は残さない", async () => {
+			const typing = createHarness({ isResumable: true });
+			typing.coordinator.typing(session, "400");
+			await typing.coordinator.drain();
+			expect(typing.saveStopped.mock.calls[0]?.[0].conversations).toEqual([]);
+
+			const http = createHarness();
+			await http.startFirstRun("100");
+			const draining = http.coordinator.drain();
+			await http.flush();
+			http.finishRun(0);
+			await draining;
+			expect(http.saveStopped.mock.calls[0]?.[0].conversations).toEqual([]);
+		});
+
+		it("起動すると、同じセッションを開き直して再開を伝え、以後の入力も同じ会話として扱う", async () => {
+			const harness = createHarness({ isResumable: true });
+
+			resume(harness, { modelSettings: ASTRA });
+			expect(harness.coordinator.hasSession(session.key)).toBe(true);
+			await harness.flush();
+
+			expect(harness.restoreSession).toHaveBeenCalledExactlyOnceWith(
+				{ kind: "conversation", session },
+				"before",
+				ASTRA,
+			);
+			expect(harness.openSession).not.toHaveBeenCalled();
+			expect(harness.runs).toEqual([
+				{
+					sessionId: "before",
+					messages: [
+						resumed,
+						{ kind: "worker_board", text: JSON.stringify([{ id: "worker-1", status: "running" }]) },
+					],
+				},
+			]);
+
+			harness.coordinator.acceptFollowUp({ session, event: followUp("f-1") }, "90");
+			await harness.flush();
+			expect(harness.sessions[0]?.steer).toHaveBeenCalledWith(toEventMessage(followUp("f-1")));
+		});
+
+		it("セッションのなかった会話は、新しいセッションに初回履歴と再開を渡す", async () => {
+			const previous = event("90", "2026-07-22T23:59:00.000Z");
+			const harness = createHarness({
+				isResumable: true,
+				history: { fetchBefore: vi.fn(async () => [previous]) },
+			});
+
+			resume(harness, { sessionId: null });
+			await harness.flush();
+
+			expect(harness.restoreSession).not.toHaveBeenCalled();
+			expect(harness.runs[0]?.messages.slice(0, 2)).toEqual([
+				{ kind: "history", text: JSON.stringify([previous]) },
+				resumed,
+			]);
+		});
+
+		it.each([
+			["記録がない", async () => undefined],
+			[
+				"記録が読めない",
+				async () => {
+					throw new Error("broken");
+				},
+			],
+		])("%s時は記録し、新しいセッションで再開する", async (_label, restore) => {
+			const harness = createHarness({ isResumable: true });
+			harness.restoreSession.mockImplementationOnce(restore);
+
+			resume(harness);
+			await harness.flush();
+
+			expect(harness.runs).toMatchObject([{ sessionId: "session-1" }]);
+			expect(harness.logs).toContainEqual(
+				expect.objectContaining({ event: "conversation.session_restore_failed", level: "warn" }),
+			);
+		});
+
+		it("再開した会話が終わったら、次は新しいセッションを開く", async () => {
+			const harness = createHarness({ isResumable: true });
+			resume(harness);
+			await harness.flush();
+			harness.finishRun(0);
+			await harness.flush();
+			await harness.advance(1_000);
+
+			harness.accept("100", "2026-07-23T00:00:02.000Z");
+			await harness.advance(100);
+
+			expect(harness.restoreSession).toHaveBeenCalledOnce();
+			expect(harness.openSession).toHaveBeenCalledOnce();
+		});
+
+		it("開き直す前にまた止まっても、同じセッションを残す", async () => {
+			const harness = createHarness({ isResumable: true });
+			resume(harness);
+
+			await harness.coordinator.drain();
+
+			expect(harness.saveStopped.mock.calls[0]?.[0].conversations).toEqual([left]);
+		});
+	});
+
 	describe("失敗", () => {
 		it("セッションを開けなければ記録して失敗を通知し、次の新着で開き直す", async () => {
 			const failure = new Error("model unavailable");
@@ -1066,6 +1284,7 @@ function createHarness(
 		sessionMemoryEnabled?: boolean;
 		memoryCheckpoint?: { intervalMs: number; idleMs: number };
 		isImmediate?: (event: LunaEvent) => boolean;
+		isResumable?: boolean;
 	} = {},
 ) {
 	vi.useFakeTimers();
@@ -1079,9 +1298,10 @@ function createHarness(
 	function createSession(
 		_origin: Parameters<OpenAgentSession>[0],
 		model?: ModelSelection,
+		restoredId?: string,
 	): { ownerId: string; session: FakeSession } {
 		const index = sessions.length + 1;
-		const id = `session-${String(index)}`;
+		const id = restoredId ?? `session-${String(index)}`;
 		const state: { phase: AgentSessionPhase; retries: number } = { phase: "idle", retries: 0 };
 		const background = createFakeBackground();
 		const fake: FakeSession = {
@@ -1129,6 +1349,12 @@ function createHarness(
 	const openSession: Mock<OpenAgentSession> = vi.fn(async (origin, model) =>
 		createSession(origin, model),
 	);
+	const restoreSession = vi.fn<RestoreAgentSession>(async (origin, sessionId, model) =>
+		createSession(origin, model, sessionId),
+	);
+	const saveStopped = vi.fn<(stopped: StoppedConversations) => Promise<void>>(
+		async () => undefined,
+	);
 	const releaseTools = vi.fn(async (ownerId: string) => {
 		calls.push(`release:${ownerId}`);
 	});
@@ -1149,6 +1375,7 @@ function createHarness(
 	};
 	const coordinator = new ConversationCoordinator(
 		{
+			createId: () => "resumed-1",
 			history: options.history ?? { fetchBefore: vi.fn(async () => []) },
 			logger: options.wrapLogger?.(logger) ?? logger,
 			memory,
@@ -1156,10 +1383,13 @@ function createHarness(
 			onBatchSettled,
 			openSession,
 			releaseTools,
+			restoreSession,
+			states: { save: saveStopped },
 			workers: { recent },
 		},
 		{
 			isImmediate: options.isImmediate ?? (() => false),
+			isResumable: () => options.isResumable ?? false,
 			// 既定ではアイドルの期限より後にして、途中の記憶の保存を起こさない。
 			memoryCheckpointIntervalMs: options.memoryCheckpoint?.intervalMs ?? 10_000,
 			memoryCheckpointIdleMs: options.memoryCheckpoint?.idleMs ?? 10_000,
@@ -1198,7 +1428,9 @@ function createHarness(
 		onBatchSettled,
 		openSession,
 		releaseTools,
+		restoreSession,
 		runs,
+		saveStopped,
 		sessions,
 		settings,
 		startFirstRun: async (id: string): Promise<void> => {

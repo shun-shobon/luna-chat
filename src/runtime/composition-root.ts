@@ -18,6 +18,7 @@ import { MemoryMaintenanceController } from "../modules/automation/application/m
 import { RetentionCleaner } from "../modules/automation/application/retention-cleaner";
 import { ScheduleController } from "../modules/automation/application/schedule-controller";
 import type { AutomationWorkspacePort } from "../modules/automation/ports/automation-workspace-port";
+import { ConversationStateFile } from "../modules/conversation/adapters/conversation-state-file";
 import { MemoryFileViews } from "../modules/conversation/adapters/memory-file-views";
 import { ConversationCoordinator } from "../modules/conversation/application/conversation-coordinator";
 import type { AcceptedConversationEvent } from "../modules/conversation/domain/conversation-session";
@@ -370,8 +371,12 @@ export async function startLunaApplication(
 			}),
 		});
 		workers = workerService;
+		const conversationStates = new ConversationStateFile(
+			resolve(workspace.lunaHomeDir, "state", "conversations.json"),
+		);
 		const coordinator = new ConversationCoordinator(
 			{
+				createId: randomUUID,
 				history: {
 					fetchBefore: async (session, beforeEvent, limit) => {
 						if (session.source === HTTP_EVENT_SOURCE) return [];
@@ -391,11 +396,14 @@ export async function startLunaApplication(
 				},
 				openSession: sessions.open,
 				releaseTools,
+				restoreSession: sessions.restore,
+				states: conversationStates,
 				workers: workerService,
 			},
 			{
 				isImmediate: (event) =>
 					event.type === ASSIST_REQUESTED_EVENT_TYPE || VOICE_EVENT_TYPES.has(event.type),
+				isResumable: isDiscordConversationSession,
 				memoryCheckpointIntervalMs: MEMORY_CHECKPOINT_INTERVAL_MS,
 				memoryCheckpointIdleMs: MEMORY_CHECKPOINT_IDLE_MS,
 				settings: () => {
@@ -592,6 +600,12 @@ export async function startLunaApplication(
 		await commands.start();
 		const gateway = new DiscordGatewayAdapter(client, gatewayController);
 		startupCleanups.push(() => gateway.stop());
+		// Gatewayの受信より先に再開し、届いた投稿が別の新しいセッションを開かないようにする。
+		const stopped = await conversationStates.take().catch((error: unknown) => {
+			logger.error("conversation.state_invalid", { error });
+			return undefined;
+		});
+		if (stopped !== undefined) coordinator.resume(stopped);
 		gateway.start();
 		const httpServer = await adapters.startHttpEventServer({
 			hostname: environment.httpHost,
