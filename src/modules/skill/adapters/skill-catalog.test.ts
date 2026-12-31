@@ -104,6 +104,7 @@ describe("SkillCatalog", () => {
 		expect(skills.map(({ name, source }) => [name, source])).toEqual([
 			["cron", "builtin"],
 			["heartbeat", "builtin"],
+			["skill-creator", "builtin"],
 		]);
 		expect(problems).toEqual([]);
 	});
