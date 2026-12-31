@@ -237,9 +237,12 @@ curl -i http://127.0.0.1:3000/events \
 機器の変化で動く予定は、ワークスペースの `triggers.toml` にLuna自身が書きます。手で書いても構いません（書き方は [triggers.md](./docs/triggers.md)）。
 
 ```toml
-watch = ["binary_sensor.front_door", "climate.*"] # * は任意の文字列
-ignore = ["sensor.*_battery"]
-cooldown_seconds = 30 # 同じエンティティで起動する最短の間隔（省略時30）
+[[triggers]]
+id = "front-door"
+on = "home_assistant.state_changed.v1"
+where = { entity_id = "binary_sensor.front_door", new_state = "on" }
+to = { kind = "dm_user", userId = "1234567890" }
+memo = "玄関が開いた。心当たりがあるか聞く"
 ```
 
 Assistの会話エージェントとして使うには、HAにカスタム統合 [ha-luna](https://github.com/shun-shobon/ha-luna) を入れ、Luna の HTTP API のURL（例 `http://luna.local:3000`）を設定します。HAが別のホストにある場合は `LUNA_HTTP_HOST=0.0.0.0` が必要です。HTTP APIには認証がないため、そのネットワーク内の全員がLunaを動かせます。HA側の設定方法はha-lunaのREADMEを参照してください。
