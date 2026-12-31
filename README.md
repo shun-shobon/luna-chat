@@ -169,7 +169,7 @@ allow_dm = true
 
 - `memory.enabled`: アイドル終了時の記憶保存と日次整理をまとめて有効/無効にします。
 - `memory.maintenance_cron`: 日次整理を実行するcronスケジュール（ローカルタイムゾーン）。
-- 設定の変更は再起動で反映されます（`/luna channel add/remove` による変更を除く）。モデル、ハートビート間隔などの全項目は [SPEC.md](./docs/SPEC.md#設定) を参照してください。
+- 設定の変更は、`[voice]` を除いて再起動なしで反映されます。モデル、ハートビート間隔などの全項目は [SPEC.md](./docs/SPEC.md#設定) を参照してください。
 
 ### `cron.toml`
 
