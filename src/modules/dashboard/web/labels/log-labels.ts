@@ -5,6 +5,7 @@ const LOG_EVENT_LABELS: Readonly<Record<string, string>> = {
 	"application.shutdown_completed": "終了完了",
 	"conversation.message_accepted": "メッセージ受信",
 	"conversation.session_opened": "会話セッションを開始",
+	"conversation.session_restore_failed": "会話セッションを開き直せない",
 	"conversation.run_started": "会話の実行開始",
 	"conversation.run_finished": "会話の実行完了",
 	"conversation.session_closed": "会話セッション終了",

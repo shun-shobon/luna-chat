@@ -13,6 +13,7 @@ const MESSAGE_KIND_BY_EVENT_TYPE: Readonly<Record<string, string>> = {
 	"system.schedule.fired.v1": "schedule",
 	"system.memory_maintenance.fired.v1": "memory_maintenance",
 	"luna.trigger.fired.v1": "trigger",
+	"luna.conversation.resumed.v1": "conversation_resumed",
 	"home_assistant.assist.requested.v1": "assist_request",
 	"discord.voice.utterance.v1": "voice_utterance",
 	"discord.voice.delegated.v1": "voice_delegation",

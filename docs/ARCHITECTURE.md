@@ -166,6 +166,7 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 - 記憶保存（`session_end`）を始める前に `stopBackground()` を呼ぶ。
 - 途中の記憶保存（`memory_checkpoint`）のタイマーはアイドルタイマーと同じトークンで管理し、入力が届けば両方を止める。途中の保存の実行中に届いた入力は steer せずにキューへ積み、完了後にすぐ会話として渡す。完了後はアイドルの期限を延ばさず、残りの時間で `IDLE` に戻る。
 - 記憶ファイルの版（`ConversationMemoryPort`）は、セッションファクトリーが開いた時に覚えさせ、シェル・`edit`・`write` の呼び出しの引数をセッションごとに受け取って自分で書いた行の見分けに使い、閉じる時に忘れる。差分は次の入力（バッチの開始か steer）の直前に1回だけ読む。
+- Discordの会話は、停止の指示を受けるとどの状態からでも `CLOSING` へ移り、開いていたことを `ConversationStatePort` に残す。起動時は `conversation_resumed` を最初の入力として `COLLECTING` から始め、`OPENING` で新しく開く代わりに記録から開き直す。対象とするかは会話セッションの `source` で決め、`conversation` は `discord` に依存しない。
 - アクターはセッションが知っているIDの集合を持つ。受け付けた入力と初回コンテキストのイベントID、`remember` で渡されたIDを加え、セッションを閉じる時にキューに残った入力のIDだけにする。`acceptFollowUp(input, targetId)` は対象IDを知っていて終了処理に入っていない時だけ、`accept` と同じ経路で入力を扱う。アクターがなければ何もせず、セッションを開かない。
 
 ## 起動と終了
@@ -180,7 +181,7 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 6. Discordへの接続ログイン
 7. 保存済みの作業エージェントの読み込み、未配送のメッセージの再配送、中断した実行の再開（オートメーションのイベントが作業エージェントを開始できるよう先に行う）
 8. 期限切れの記録の削除をバックグラウンドで開始
-9. `config.toml` と `triggers.toml` の監視、期限切れの trigger の処理、Gateway受信、HTTP API（Assistのルートを含む）、ダッシュボード、ハートビート、日次整理、cron監視、HAのWebSocket接続の開始
+9. `config.toml` と `triggers.toml` の監視、期限切れの trigger の処理、開いていた会話の再開、Gateway受信、HTTP API（Assistのルートを含む）、ダッシュボード、ハートビート、日次整理、cron監視、HAのWebSocket接続の開始
 10. 外部の source の実行と `sources.toml` の監視の開始
 
 `config.toml` は `WorkspaceConfigStore` が持ち、各部品へは値ではなく、その時点の設定を返す関数を渡す。読み直しで起動・停止や予約し直しが要るもの（ハートビートの `setEnabled`、日次整理と記録の掃除の `reconfigure`）は、置き換えた時にコンポジションルートが呼ぶ。作業エージェントの選択肢はツールの定義に入るため、ツール集合はセッションを開くたびに定義を組み立てる。
@@ -189,9 +190,9 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 
 1. SIGINT / SIGTERM を受信
 2. 外部の source を止め、終わるまでに書かれた行で発火した trigger を届け先へ渡し終える
-3. Gatewayからの新規メッセージ、HTTPイベントとAssistの受付、trigger の照合、新規タイマー発火を停止し、作業エージェントの実行を中断する。イベント実行のバックグラウンド実行を止め、ボイスチャンネルから出る
-4. 受信済みのキュー、実行中のスケジュールのcheck、および実行中の処理がすべて自然完了するのを待機
-5. 正常完了した会話セッションの記憶保存を実行
+3. Gatewayからの新規メッセージ、HTTPイベントとAssistの受付、trigger の照合、新規タイマー発火を停止し、Discordの会話と作業エージェントの実行を中断する。イベント実行のバックグラウンド実行を止め、ボイスチャンネルから出る
+4. 受信済みのHTTPイベント、実行中のスケジュールのcheck、イベント実行、HTTPとAssistの会話の実行がすべて自然完了するのを待機
+5. HTTPとAssistの会話の記憶保存を実行
 6. 完了したセッションを閉じる（記録を確定し、汎用ツールのプロセスを終わらせる）
 7. 待機中のHTTPリクエストとAssistのリクエストの完了を確認し、HTTPサーバー、ダッシュボード、ファイル監視、使用枠の取得、HAのWebSocket接続、Discord接続を停止
 8. ログをフラッシュして終了

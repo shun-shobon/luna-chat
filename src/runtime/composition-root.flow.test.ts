@@ -20,7 +20,7 @@ import { createApplicationHarness } from "./composition-root-testing";
 const model = { provider: "faux", model: "faux-1", thinking: "off" } as const;
 
 describe("application flow", () => {
-	it("Discordの投稿をpiのセッションへ渡し、送信ツールでDiscordへ返して記憶保存後に閉じる", async () => {
+	it("Discordの投稿をpiのセッションへ渡し、送信ツールでDiscordへ返し、停止しても会話を続けられる状態を残す", async () => {
 		const { handle, harness } = await createFlowHarness();
 		await Promise.all([
 			writeFile(join(harness.workspaceDir, "LUNA.md"), "Luna persona"),
@@ -45,7 +45,6 @@ describe("application flow", () => {
 				{ stopReason: "toolUse" },
 			),
 			fauxAssistantMessage([fauxText("返信しました")]),
-			fauxAssistantMessage([fauxText("記憶に残すことはありません")]),
 		]);
 
 		const gateway: EventEmitter = client;
@@ -54,13 +53,53 @@ describe("application flow", () => {
 		await application.shutdown();
 
 		expect(send).toHaveBeenCalledExactlyOnceWith({ content: "こんにちは" });
-		expect(handle.state.callCount).toBe(3);
+		expect(handle.state.callCount).toBe(2);
 		const transcripts = await readTranscripts(join(harness.lunaHome, "sessions"));
 		expect(transcripts).toHaveLength(1);
 		expect(transcripts[0]).toContain("Luna persona");
 		expect(transcripts[0]).toContain('"kind":"discord_message"');
-		expect(transcripts[0]).toContain('"kind":"session_end"');
+		expect(transcripts[0]).not.toContain('"kind":"session_end"');
 		expect(destroy).toHaveBeenCalledOnce();
+	});
+
+	it("再起動すると、開いていた会話に再開を伝え、同じセッションで続ける", async () => {
+		const { handle, harness } = await createFlowHarness();
+		const { client, send } = harness.discord;
+		const gateway: EventEmitter = client;
+		const reply = (content: string) => [
+			fauxAssistantMessage(
+				[fauxToolCall("send_message", { target: { kind: "channel", channelId: "200" }, content })],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("返した")]),
+		];
+		const sent = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
+		for (const { resolve } of sent) {
+			send.mockImplementationOnce(async () => {
+				resolve(undefined);
+				return { id: "500" };
+			});
+		}
+		handle.setResponses([...reply("はじめまして"), ...reply("さっきの続きだけど")]);
+
+		const first = await harness.start();
+		gateway.emit("messageCreate", discordMessage());
+		await sent[0]?.promise;
+		await first.shutdown();
+		const second = await harness.start();
+		await sent[1]?.promise;
+		await second.shutdown();
+
+		expect(send.mock.calls).toEqual([
+			[{ content: "はじめまして" }],
+			[{ content: "さっきの続きだけど" }],
+		]);
+		const transcripts = await readTranscripts(join(harness.lunaHome, "sessions"));
+		expect(transcripts).toHaveLength(1);
+		const kinds = [
+			...(transcripts[0] ?? "").matchAll(/"kind":"(discord_message|conversation_resumed)"/gu),
+		];
+		expect(kinds.map((match) => match[1])).toEqual(["discord_message", "conversation_resumed"]);
 	});
 
 	it("投稿がtriggerの条件に合うと、同じ会話の1回の実行に投稿とtriggerを続けて渡す", async () => {
@@ -93,7 +132,6 @@ expires_at = "2099-01-01T00:00:00Z"
 				{ stopReason: "toolUse" },
 			),
 			fauxAssistantMessage([fauxText("聞いた")]),
-			fauxAssistantMessage([fauxText("残すことはない")]),
 		]);
 
 		const application = await harness.start();
@@ -102,7 +140,7 @@ expires_at = "2099-01-01T00:00:00Z"
 		await sent.promise;
 		await application.shutdown();
 
-		expect(handle.state.callCount).toBe(3);
+		expect(handle.state.callCount).toBe(2);
 		const [transcript] = await readTranscripts(join(harness.lunaHome, "sessions"));
 		const kinds = [...(transcript ?? "").matchAll(/"kind":"(discord_message|trigger)"/gu)];
 		expect(kinds.map((match) => match[1])).toEqual(["discord_message", "trigger"]);
@@ -162,7 +200,6 @@ memo = "レビューする"
 				{ stopReason: "toolUse" },
 			),
 			fauxAssistantMessage([fauxText("終わった")]),
-			fauxAssistantMessage([fauxText("残すことはない")]),
 		]);
 
 		const application = await harness.start();
