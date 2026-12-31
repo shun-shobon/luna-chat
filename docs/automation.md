@@ -78,7 +78,7 @@ max_fires = 3 # 省略時3
 
 - `id` は一意、`keywords` は1つ以上、`action` は空でない文字列、`expires_at` はオフセット付きISO 8601とする。不正なファイルはエラーログを記録し、予定がないものとして扱う。
 - 会話セッションが受け付けた人（author が human）のDiscordメッセージの本文に、キーワードのいずれかがNFKC正規化と小文字化の上で含まれ、期限前で、発火回数が `max_fires` 未満で、前回の発火から `cooldown_hours` 以上経っていれば発火する。
-- 発火すると、その会話へ `intent` 入力（`{ id, action, keyword, messageId, firesRemaining }`）を、該当メッセージの直後（実行の開始時はタスク一覧の前、実行中は割り込み入力で）に渡す。発火回数と時刻は `LUNA_HOME/state/intents-state.json` に記録する。
+- 発火すると、その会話へ `intent` 入力（`{ id, action, keyword, messageId, firesRemaining }`）を、該当メッセージの直後（実行の開始時は `worker_board` の前、実行中は割り込み入力で）に渡す。発火回数と時刻は `LUNA_HOME/state/intents-state.json` に記録する。
 
 ## 内部設計
 

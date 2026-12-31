@@ -10,7 +10,7 @@
 | [skills.md](./skills.md)                 | スキルの置き場所、一覧の提示、`load_skill`、使用記録                            |
 | [http-api.md](./http-api.md)             | HTTPイベントAPIと `http_respond`                                                |
 | [automation.md](./automation.md)         | ハートビート、日次整理、スケジュール実行、話題をきっかけにする予定              |
-| [tasks.md](./tasks.md)                   | バックグラウンドタスクと作業エージェント                                        |
+| [sessions.md](./sessions.md)             | セッション間メッセージと作業エージェント                                        |
 | [dashboard.md](./dashboard.md)           | 閲覧専用のダッシュボード                                                        |
 | [home-assistant.md](./home-assistant.md) | Home Assistantのツール、状態変化をきっかけにした実行、Assist                    |
 | [voice.md](./voice.md)                   | ボイスチャンネル                                                                |
@@ -26,7 +26,8 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 - エージェントが呼び出したツール（Discordへの投稿、シェル、ファイル、Web検索、画像生成等）を即時に実行する。
 - 定期ハートビートおよびスケジュール設定に基づき、自律的にエージェントを実行する。
 - アイドル終了前の会話ログを日次記憶に保存し、定期cronにより記憶とワークスペースを自律的に整理する。
-- 長い作業をバックグラウンドタスクとして作業エージェントへ委任し、会話を止めずに結果を依頼元へ届ける。
+- 長い作業を作業エージェントへ任せ、会話を止めずに進める。
+- 会話・イベント実行・作業エージェントの間でメッセージを受け渡す。
 - 現在の状態と直近の出来事を、閲覧専用のWebダッシュボードで示す。
 - Home Assistantの状態の取得と操作、状態変化をきっかけにした実行、Assistの会話エージェントとしての応答を行う。
 - Discordのボイスチャンネルで、聞き取った発話に文字または声で返事をする。
@@ -39,7 +40,7 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 
 ローカルHTTP APIも認証を行わず、呼び出し元に同じ権限を与える。Native起動では既定で `127.0.0.1` にバインドし、Docker Composeではホスト側の `127.0.0.1` にのみ公開する。別ホストのHome AssistantからAssistの会話エージェントとして使う場合は `LUNA_HTTP_HOST=0.0.0.0` とし、到達可能なネットワーク内の全員に同じ権限を与える。
 
-ダッシュボードは閲覧専用で認証を行わない。会話本文、ツールの入力、タスクの指示と報告を表示するため、到達できる者はそれらを読める。既定では `127.0.0.1` にバインドし、`LUNA_DASHBOARD_HOST=0.0.0.0` を指定した場合は到達可能なネットワーク内の全員が閲覧できる。
+ダッシュボードは閲覧専用で認証を行わない。会話本文、ツールの入力、作業エージェントとのメッセージを表示するため、到達できる者はそれらを読める。既定では `127.0.0.1` にバインドし、`LUNA_DASHBOARD_HOST=0.0.0.0` を指定した場合は到達可能なネットワーク内の全員が閲覧できる。
 
 デスクトップを入れた場合、neko のパスワードを知る者は、エージェントのログイン済みの Chrome を含むデスクトップを見て操作できる。neko はLANへ待ち受ける。
 
@@ -59,45 +60,45 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 - **会話スコープ**: 単一のGuildチャンネル、Guildスレッド、またはDM。
 - **会話セッション**: 会話ごとにメモリ上で保持される状態。メッセージキュー、エージェントのセッション、アイドルタイマーを管理する。Discordの会話スコープのほか、HTTPの `session_id`、Home Assistantの状態変化とAssistにも会話セッションがある。
 - **`LunaEvent`**: 入力元に依存しない共通イベントエンベロープ。`id`、`type`、`source`、任意の `subject`、タイムスタンプ `occurredAt`、JSON形式の `data` を保持する。
-- **エージェントのセッション**: 1つの会話、1回のイベント実行、または1件のタスクの試行で使う、モデルとの一連のやりとり。システムプロンプト、ツール、モデル、記録を持つ。
+- **エージェントのセッション**: 1つの会話、1回のイベント実行、または1つの作業エージェントで使う、モデルとの一連のやりとり。システムプロンプト、ツール、モデル、記録を持つ。
 - **実行**: エージェントのセッションに入力を渡してから、モデルがツール呼び出しを終えて応答を終えるまでの一連の処理。
 - **割り込み入力**: 実行中に届いた入力。実行中のツール呼び出しが終わった後、次のモデルへのリクエストの前に入る。
 - **イベント実行**: 会話に属さない入力（ハートビート、スケジュール、日次整理、HTTPの `one_shot` など）を、新しいエージェントのセッションで実行し、終わったら閉じるもの。
 - **ツール**: エージェントが実行中に呼び出す操作。呼び出された時点で実行して結果をエージェントへ返す（[tools.md](./tools.md)）。
 - **常設チャンネル**: `allowed_channel_ids` に登録されたGuildチャンネル、またはLunaが参加している対象チャンネル配下のスレッド。メンションなしで常時メッセージを受け付ける。
-- **一時セッション**: 常設でないチャンネルやスレッドにおいて、メンションまたは会話委譲により開始され、アイドル期限（`session_idle_ms`）で終わるセッション。
-- **会話委譲**: イベント実行や別の会話から `open_conversation` を用い、指定したスコープのセッションへ背景情報を渡して対話を委ねる機能。
+- **一時セッション**: 常設でないチャンネルやスレッドにおいて、メンションまたは別のセッションからのメッセージにより開始され、アイドル期限（`session_idle_ms`）で終わるセッション。
+- **セッション間メッセージ**: `session_message` で、別の会話や作業エージェントへ送るメッセージ（[sessions.md](./sessions.md)）。
 - **セッション記憶保存**: アイドル終了を迎えた会話のエージェント自身が、要約や決定事項を `memory/YYYY-MM-DD.md` に追記する処理。
-- **バックグラウンドタスク**: 会話またはイベント実行（依頼元）が作業エージェントへ委任した作業（[tasks.md](./tasks.md)）。
+- **作業エージェント**: `session_start` で始め、長い作業を任せる独立したセッション（[sessions.md](./sessions.md)）。
 - **バックグラウンド実行**: `exec_command` の `run_in_background` で起動し、実行の終了を待たずに動き続けるシェルコマンド（[tools.md](./tools.md)）。
 
 ## 入力の形式
 
 エージェントへの入力は種類（`kind`）付きのメッセージとして渡す。各メッセージはモデルには `<luna_input kind="...">` で包んだuserメッセージとして見え、本文は検証済みのオブジェクトを `JSON.stringify` したものとする。本文の前の1行には、入力がセッションに届いた時刻を `TZ` の現地時刻で `現在 2026-12-04 09:41 JST（金）` の形で添える。イベントの `occurredAt` はUTCのため、会話側が現地時刻へ換算せずに今の時刻や経過時間を読めるようにする。記録（`LUNA_HOME/sessions/`）には添えた行を含めず、届いた時刻だけを残す。
 
-| `kind`                                                            | 本文                                                                       | 渡す場面                                                   |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `discord_message`                                                 | `discord.message.created.v1` の `LunaEvent`                                | 会話への投稿                                               |
-| `discord_message_edited` / `discord_message_deleted`              | `discord.message.edited.v1` / `discord.message.deleted.v1` の `LunaEvent`  | 既知のメッセージの編集・削除（[discord.md](./discord.md)） |
-| `discord_reaction_added` / `discord_reaction_removed`             | `discord.reaction.added.v1` / `discord.reaction.removed.v1` の `LunaEvent` | 既知のメッセージへのリアクションの追加・削除               |
-| `delegated_conversation`                                          | `discord.conversation.delegated.v1` の `LunaEvent`                         | 会話委譲                                                   |
-| `task_report`                                                     | `luna.task.reported.v1` の `LunaEvent`                                     | タスクの報告の通知（[tasks.md](./tasks.md)）               |
-| `heartbeat` / `schedule` / `memory_maintenance`                   | 各 `system.*.fired.v1` の `LunaEvent`                                      | オートメーション（[automation.md](./automation.md)）       |
-| `intent`                                                          | `{ id, action, keyword, messageId, firesRemaining }`                       | 話題をきっかけにする予定の発火                             |
-| `http_request`                                                    | `source: "http"` の `LunaEvent`                                            | HTTPイベント（[http-api.md](./http-api.md)）               |
-| `home_assistant_state`                                            | `home_assistant.state_changed.v1` の `LunaEvent`                           | Home Assistantの状態変化                                   |
-| `assist_request`                                                  | `home_assistant.assist.requested.v1` の `LunaEvent`                        | Assistへの発話                                             |
-| `voice_utterance`                                                 | `discord.voice.utterance.v1` の `LunaEvent`                                | ボイスチャンネルでの発話（[voice.md](./voice.md)）         |
-| `voice_delegation`                                                | `discord.voice.delegated.v1` の `LunaEvent`                                | 音声モードの表からの依頼                                   |
-| `voice_transcript`                                                | `discord.voice.transcript.v1` の `LunaEvent`                               | 音声モードを終えた時の残りの会話記録                       |
-| `event`                                                           | 上記以外の `LunaEvent`                                                     | その他のイベント                                           |
-| `history`                                                         | `LunaEvent[]`                                                              | 会話セッションの最初の実行（初回コンテキストがある場合）   |
-| `task_board`                                                      | `TaskSummary[]`                                                            | 会話とイベント実行の各実行の開始時                         |
-| `session_end`                                                     | `{ date: string, sessionId: string }`（ローカル日付、記録のセッションID）  | セッション記憶保存                                         |
-| `memory_checkpoint`                                               | `{ date: string, sessionId: string }`                                      | 会話の途中の記憶保存                                       |
-| `memory_changed`                                                  | `{ files: MemoryFileChange[] }`                                            | 記憶ファイルが外で変わった後の最初の入力                   |
-| `task_assignment` / `task_message` / `task_resume` / `task_check` | [tasks.md](./tasks.md) を参照                                              | 作業エージェント                                           |
-| `background_exit`                                                 | `BackgroundExit`                                                           | バックグラウンド実行の終了                                 |
+| `kind`                                                | 本文                                                                       | 渡す場面                                                                 |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `discord_message`                                     | `discord.message.created.v1` の `LunaEvent`                                | 会話への投稿                                                             |
+| `discord_message_edited` / `discord_message_deleted`  | `discord.message.edited.v1` / `discord.message.deleted.v1` の `LunaEvent`  | 既知のメッセージの編集・削除（[discord.md](./discord.md)）               |
+| `discord_reaction_added` / `discord_reaction_removed` | `discord.reaction.added.v1` / `discord.reaction.removed.v1` の `LunaEvent` | 既知のメッセージへのリアクションの追加・削除                             |
+| `session_message`                                     | `luna.session.message.v1` の `LunaEvent`                                   | 別のセッションからのメッセージ（[sessions.md](./sessions.md)）           |
+| `session_stopped`                                     | `luna.session.stopped.v1` の `LunaEvent`                                   | メッセージを送った作業エージェントの停止（[sessions.md](./sessions.md)） |
+| `heartbeat` / `schedule` / `memory_maintenance`       | 各 `system.*.fired.v1` の `LunaEvent`                                      | オートメーション（[automation.md](./automation.md)）                     |
+| `intent`                                              | `{ id, action, keyword, messageId, firesRemaining }`                       | 話題をきっかけにする予定の発火                                           |
+| `http_request`                                        | `source: "http"` の `LunaEvent`                                            | HTTPイベント（[http-api.md](./http-api.md)）                             |
+| `home_assistant_state`                                | `home_assistant.state_changed.v1` の `LunaEvent`                           | Home Assistantの状態変化                                                 |
+| `assist_request`                                      | `home_assistant.assist.requested.v1` の `LunaEvent`                        | Assistへの発話                                                           |
+| `voice_utterance`                                     | `discord.voice.utterance.v1` の `LunaEvent`                                | ボイスチャンネルでの発話（[voice.md](./voice.md)）                       |
+| `voice_delegation`                                    | `discord.voice.delegated.v1` の `LunaEvent`                                | 音声モードの表からの依頼                                                 |
+| `voice_transcript`                                    | `discord.voice.transcript.v1` の `LunaEvent`                               | 音声モードを終えた時の残りの会話記録                                     |
+| `event`                                               | 上記以外の `LunaEvent`                                                     | その他のイベント                                                         |
+| `history`                                             | `LunaEvent[]`                                                              | 会話セッションの最初の実行（初回コンテキストがある場合）                 |
+| `worker_board`                                        | `WorkerSummary[]`（[sessions.md](./sessions.md)）                          | 会話とイベント実行の各実行の開始時と、作業エージェントが動き始めた時     |
+| `session_end`                                         | `{ date: string, sessionId: string }`（ローカル日付、記録のセッションID）  | セッション記憶保存                                                       |
+| `memory_checkpoint`                                   | `{ date: string, sessionId: string }`                                      | 会話の途中の記憶保存                                                     |
+| `memory_changed`                                      | `{ files: MemoryFileChange[] }`                                            | 記憶ファイルが外で変わった後の最初の入力                                 |
+| `worker_assignment` / `worker_resume`                 | [sessions.md](./sessions.md) を参照                                        | 作業エージェント                                                         |
+| `background_exit`                                     | `BackgroundExit`                                                           | バックグラウンド実行の終了                                               |
 
 添付ファイルはURLやメタデータのみを渡し、ランタイム側でのファイル自動ダウンロードは行わない。
 
@@ -211,7 +212,7 @@ thinking = "off"
 ```
 
 - `[models.*]` の `model` は `provider/model` の形（例: `claude-code/claude-opus-5-6`。提供元は [agent.md](./agent.md)）とし、`thinking` は `off`・`minimal`・`low`・`medium`・`high`・`xhigh` のいずれかとする。起動時に、提供元のモデルのカタログにない組み合わせ（モデルが存在しない、またはモデルがその推論強度に対応しない）は不正として起動を中止する。
-- `[models.worker]` は作業エージェントの選択肢で、`[models.worker.choices.<名前>]` に `model`・`thinking`・`description`（1〜500文字）を書き、`default` にその中の名前を1つ書く。名前は英小文字か数字で始まり、英小文字・数字・`_`・`-` からなる32文字以内とする。依頼元のエージェントには名前と `description` だけを見せるので、`description` にはどんな作業に向くかを書く。`[models.worker]` を書く場合、`default` と1つ以上の選択肢、選択肢のすべての項目を必須とし、`default` が選択肢にない設定は不正とする。
+- `[models.worker]` は作業エージェントの選択肢で、`[models.worker.choices.<名前>]` に `model`・`thinking`・`description`（1〜500文字）を書き、`default` にその中の名前を1つ書く。名前は英小文字か数字で始まり、英小文字・数字・`_`・`-` からなる32文字以内とする。開始するエージェントには名前と `description` だけを見せるので、`description` にはどんな作業に向くかを書く。`[models.worker]` を書く場合、`default` と1つ以上の選択肢、選択肢のすべての項目を必須とし、`default` が選択肢にない設定は不正とする。
 - `*_ms` のうちタイマーとして使う値（`transcript_retention_ms` 以外）は、Node.jsのタイマー上限である `2147483647` 以下でなければならない。
 
 #### 起動中の変更
@@ -256,7 +257,7 @@ thinking = "off"
 
 ## 記録の保持
 
-エージェントのセッションは `LUNA_HOME/sessions/<YYYY-MM-DD>/<セッションID>.jsonl` に記録する。1行目はセッションの種類・ラベル・モデル、2行目はシステムプロンプトとし、以後はメッセージ（入力、モデルの応答、ツールの結果）・モデルの変更・圧縮の位置を1行ずつ追記する。日付は開いた日のローカル日付とする。Lunaを再起動しても会話とイベント実行のセッションは復元しない。作業エージェントのセッションは、続きの実行の時に記録から開き直し（[agent.md](./agent.md) の「記録からの再開」）、同じファイルに追記を続ける。
+エージェントのセッションは `LUNA_HOME/sessions/<YYYY-MM-DD>/<セッションID>.jsonl` に記録する。1行目はセッションの種類・ラベル・モデル、2行目はシステムプロンプトとし、以後はメッセージ（入力、モデルの応答、ツールの結果）・モデルの変更・圧縮の位置を1行ずつ追記する。日付は開いた日のローカル日付とする。Lunaを再起動しても会話とイベント実行のセッションは復元しない。作業エージェントのセッションは、停止後に続ける時に記録から開き直し（[agent.md](./agent.md) の「記録からの再開」）、同じファイルに追記を続ける。
 
 記録の中の画像は `LUNA_HOME/sessions/blobs/<ハッシュの先頭2文字>/<ハッシュ>.<拡張子>` に1枚ずつ保存し、記録には画像の代わりに参照 `{ "type": "image_ref", "sha256": "<ハッシュ>", "mimeType": "<保存した形式>" }` を書く。ハッシュは変換前の画像のSHA-256とし、同じ画像は1つだけ保存する。PNGは品質80の非可逆WebPに変換する。WebPの方が大きい場合と、変換に失敗した場合（warnログ `agent.pi.transcript_image_encode_failed`）はPNGのまま保存する。JPEG・WebP・GIFは変換しない。それ以外の形式の画像は記録に直接書く。変換するのは記録に残す画像だけで、エージェントが見る画像と元のファイルは変えない。画像を保存できなければ、記録の書き込みの失敗と同じ扱いとする。
 
@@ -271,11 +272,11 @@ thinking = "off"
 | ツールの失敗                 | 失敗の内容をツールの結果としてエージェントへ返し、同じ実行の中で立て直させる。                                                                                        |
 | 認証の失敗                   | その実行を再試行せずに失敗とし、ダッシュボードに再ログインが必要であることを示す。                                                                                    |
 | セッション記憶保存の失敗     | エラーログを記録してセッションを閉じる。リトライは行わない。                                                                                                          |
-| 日次整理タスクの失敗         | エラーログを記録してセッションを閉じる。次回cron時刻まで待機。                                                                                                        |
+| 日次整理の失敗               | エラーログを記録してセッションを閉じる。次回cron時刻まで待機。                                                                                                        |
 | スケジュールのcheck失敗      | エラーログを記録し、エージェントを起動しない。次回の発火時刻まで待機。                                                                                                |
-| バックグラウンドタスクの失敗 | 失敗として記録し、依頼元へ `failure` を通知する。                                                                                                                     |
+| 作業エージェントの実行の失敗 | 停止し、メッセージの送り主へ知らせる（[sessions.md](./sessions.md)）。                                                                                                |
 
-SIGINTまたはSIGTERMを受信すると、新規メッセージとHTTPイベントの受付および定期タスクの開始を停止し、受信済みのキューや実行中の処理がすべて自然完了するのを待機してから安全に終了する。実行中のスケジュールのcheckも完了を待ち、エージェントを起動する結果であればその実行の完了まで待つ。正常終了した会話セッションは、終了前に記憶保存を実行する。バックグラウンドタスクは中断してキューへ戻す。バックグラウンド実行は終了を待たずに止め、`background_exit` は渡さない。ボイスチャンネルには受付の停止と同時に出る。
+SIGINTまたはSIGTERMを受信すると、新規メッセージとHTTPイベントの受付および定期タスクの開始を停止し、受信済みのキューや実行中の処理がすべて自然完了するのを待機してから安全に終了する。実行中のスケジュールのcheckも完了を待ち、エージェントを起動する結果であればその実行の完了まで待つ。正常終了した会話セッションは、終了前に記憶保存を実行する。作業エージェントの実行は中断し、次回の起動時に再開する。バックグラウンド実行は終了を待たずに止め、`background_exit` は渡さない。ボイスチャンネルには受付の停止と同時に出る。
 
 ## ログと監視
 

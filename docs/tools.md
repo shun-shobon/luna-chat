@@ -8,15 +8,15 @@
 
 実行元の区分は次の5つとする。開発者指示も同じ区分ごとに、渡すツールに合わせて組み立てる（[agent.md](./agent.md)）。
 
-| 区分    | 実行元                                                                                                       |
-| ------- | ------------------------------------------------------------------------------------------------------------ |
-| Discord | Discordのチャンネル・スレッド・DMの会話セッション                                                            |
-| HTTP    | HTTPの会話セッション（`http:<session_id>`）と、HTTPのワンショット実行（[http-api.md](./http-api.md)）        |
-| Assist  | Assistの会話セッション（[home-assistant.md](./home-assistant.md)）                                           |
-| その他  | Home Assistantの状態変化の会話セッションと、ハートビート・日次整理・スケジュール・タスクの報告のイベント実行 |
-| 作業    | 作業エージェント（[tasks.md](./tasks.md)）                                                                   |
+| 区分    | 実行元                                                                                                |
+| ------- | ----------------------------------------------------------------------------------------------------- |
+| Discord | Discordのチャンネル・スレッド・DMの会話セッション                                                     |
+| HTTP    | HTTPの会話セッション（`http:<session_id>`）と、HTTPのワンショット実行（[http-api.md](./http-api.md)） |
+| Assist  | Assistの会話セッション（[home-assistant.md](./home-assistant.md)）                                    |
+| その他  | Home Assistantの状態変化の会話セッションと、ハートビート・日次整理・スケジュールのイベント実行        |
+| 作業    | 作業エージェント（[sessions.md](./sessions.md)）                                                      |
 
-Discordへ直接書き込めるのはDiscordの会話だけとする。それ以外の実行がDiscordで発言するときは、`open_conversation` で対象のスコープの会話セッションに任せる。
+Discordへ直接書き込めるのはDiscordの会話だけとする。それ以外の実行がDiscordで発言するときは、`session_message` で対象の会話セッションに任せる。
 
 | ツール                                                                                                    | 内容                                                                                                                    | Discord | HTTP | Assist | その他 | 作業 |
 | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------- | ---- | ------ | ------ | ---- |
@@ -32,11 +32,10 @@ Discordへ直接書き込めるのはDiscordの会話だけとする。それ以
 | `ha_list_entities` / `ha_get_state` / `ha_list_services` / `ha_call_service`                              | Home Assistantの状態の取得と操作（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ                | ◯       | ◯    | ◯      | ◯      | ◯    |
 | `send_message` / `reply_message` / `edit_message` / `delete_message` / `add_reaction` / `remove_reaction` | Discordへの書き込み（[discord.md](./discord.md)）                                                                       | ◯       | ×    | ×      | ×      | ×    |
 | `voice_join` / `voice_leave` / `voice_report`                                                             | ボイスチャンネルへの参加・退出、音声モードの依頼の結果の報告（[voice.md](./voice.md)）。`[voice]` を設定した場合のみ    | ◯       | ×    | ×      | ×      | ×    |
-| `open_conversation`                                                                                       | 指定スコープへ背景情報を渡して会話を委譲                                                                                | ◯       | ◯    | ◯      | ◯      | ×    |
-| `task_create` / `task_message` / `task_cancel` / `task_list` / `task_show`                                | バックグラウンドタスクの依頼・追加指示と続きの依頼・取消・検索・閲覧（[tasks.md](./tasks.md)）                          | ◯       | ◯    | ◯      | ◯      | ×    |
+| `session_message`                                                                                         | 別のセッションへメッセージを送る（[sessions.md](./sessions.md)）                                                        | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `session_start` / `session_stop` / `session_list` / `session_show`                                        | 作業エージェントの開始・停止・検索・閲覧（[sessions.md](./sessions.md)）                                                | ◯       | ◯    | ◯      | ◯      | ◯    |
 | `http_respond`                                                                                            | HTTPの完了待ちリクエストへの応答（[http-api.md](./http-api.md)）                                                        | ×       | ◯    | ×      | ×      | ×    |
 | `assist_respond`                                                                                          | Assistへの返答（[home-assistant.md](./home-assistant.md)）                                                              | ×       | ×    | ◯      | ×      | ×    |
-| `task_report`                                                                                             | 作業エージェントからの報告                                                                                              | ×       | ×    | ×      | ×      | ◯    |
 
 ## 長い結果
 
@@ -90,12 +89,12 @@ type BackgroundExit = {
 バックグラウンド実行が残っている間は、セッションを閉じずに完了を待つ。
 
 - 会話: アイドル時間を計測しない。
-- イベント実行: 実行が終わってもバックグラウンド実行が残っていれば、`background_exit` を受けて同じセッションで実行を続け（入力の最後に `task_board` を付ける）、残りがなくなってからセッションを閉じる。HTTPの完了待ちの応答は、このような続きの実行を待たない。
-- 作業エージェント: [tasks.md](./tasks.md) の状態遷移のとおり。
+- イベント実行: 実行が終わってもバックグラウンド実行が残っていれば、`background_exit` を受けて同じセッションで実行を続け（入力の最後に `worker_board` を付ける）、残りがなくなってからセッションを閉じる。HTTPの完了待ちの応答は、このような続きの実行を待たない。
+- 作業エージェント: [sessions.md](./sessions.md) の「実行が終わった後の判断」のとおり。
 
 ## 待機
 
-`wait` は `{ duration_seconds: number }` を指定して指定秒数待機し、同じ実行の中で続ける。`duration_seconds` は1以上 `2147483` 以下の整数とする。待機中に届いた入力は待機の後に入る。実行の中断（バックグラウンドタスクの取消・停止）で打ち切られ、ツールの失敗として扱われる。
+`wait` は `{ duration_seconds: number }` を指定して指定秒数待機し、同じ実行の中で続ける。`duration_seconds` は1以上 `2147483` 以下の整数とする。待機中に届いた入力は待機の後に入る。実行の中断（`session_stop`、シャットダウン）で打ち切られ、ツールの失敗として扱われる。
 
 ## 内部設計
 
@@ -107,7 +106,7 @@ type BackgroundExit = {
      ├─ セッションを開く: OpenAgentSession(origin, model?)
      │     ├─ 区分 = sessionAudienceOf(origin)
      │     ├─ システムプロンプト = 区分ごとの開発者指示 + skill一覧 + LUNA.md + MEMORY.md（作業エージェントは後ろ2つを除く）
-     │     ├─ モデル = 渡されたモデル、なければ区分ごとの設定（作業エージェントは設定を持たず、タスクに保存したモデルを必ず渡す）
+     │     ├─ モデル = 渡されたモデル、なければ区分ごとの設定（作業エージェントは設定を持たず、開始時に保存したモデルを必ず渡す）
      │     └─ ツール = 区分の ToolSet.bind({ ownerId, origin })（長い結果の保存で包む） + 汎用ツール
      │
      ├─ run([種類付きメッセージ…])
@@ -122,7 +121,7 @@ type BackgroundExit = {
      └─ 完了 / 失敗 / 中断を実行元へ返す
 ```
 
-- 実行元（`ToolOrigin`: 会話セッション、イベント、タスク）と `ownerId` はセッションを開くときにツールへ束ねる。`task_create` や `task_report` は、エージェントの入力ではなくこの実行元で依頼元・報告元を決める。
+- 実行元（`ToolOrigin`: 会話セッション、イベント、作業エージェント）と `ownerId` はセッションを開くときにツールへ束ねる。`session_start` や `session_message` は、エージェントの入力ではなくこの実行元で送り主を決める。
 - 区分は実行元から決める。会話はセッションの送信元（Discord・HTTP）とキー（Assist・状態変化）で、イベントは送信元が `http` かどうかで分ける。どれにも当たらない会話セッションは、ツールを推測で選ばずにセッションを開く失敗とする。区分ごとのツール集合と開発者指示はコンポジションルートが組み立てる。
 - 長い結果の保存は、アダプターが `spec.tools` を pi のツールへ変換するときに包む。保存先の一時ディレクトリがアダプターの中で決まるため。
 - `defineTool` はzodの入力スキーマで1回だけ検証し、パラメータのJSON Schemaは `z.toJSONSchema` で作る。ツール名は集合の中で一意でなければならない。
@@ -146,5 +145,5 @@ exec_command(run_in_background) ─► シェルツールのバックグラウ�
 - `stopBackground()` は、まだ `run` に入れていない通知も捨てる。記憶保存やシャットダウンの直前に届いた通知を、`session_end` の実行に混ぜないため。
 - 実行中かどうかの判定はアダプターが持つ。`run` の完了から持ち主の継続までの間に届いた通知を、持ち主ではなくアダプターが `pending` に積むため、取りこぼしが起きない。
 - プロセスの出力は Node のパイプを通さずログファイルへ直接書かせる。長時間動くプロセスの出力をメモリに溜めないため。
-- 持ち主ごとの続け方: 会話アクターは `IDLE` で待つ（[ARCHITECTURE.md](./ARCHITECTURE.md) の会話セッションの状態遷移）。EventExecutor は実行のたびに `waitForBackground()` を待ち、`true` なら `run([task_board])` を続ける。TaskService は終了報告がなければ、`waitForBackground()` とメッセージの到着を待つ。
-- シャットダウンでは EventExecutor の `stopBackground()` が実行中のすべてのセッションの `stopBackground()` を呼び、以後の待ちをしない。会話は記憶保存の前、タスクは中断で止める。
+- 持ち主ごとの続け方: 会話アクターは `IDLE` で待つ（[ARCHITECTURE.md](./ARCHITECTURE.md) の会話セッションの状態遷移）。EventExecutor は実行のたびに `waitForBackground()` を待ち、`true` なら `run([worker_board])` を続ける。WorkerService は `waitForBackground()` とメッセージの到着を待つ。
+- シャットダウンでは EventExecutor の `stopBackground()` が実行中のすべてのセッションの `stopBackground()` を呼び、以後の待ちをしない。会話は記憶保存の前、作業エージェントは中断で止める。

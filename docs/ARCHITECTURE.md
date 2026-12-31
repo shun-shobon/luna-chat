@@ -4,7 +4,7 @@
 
 ## 設計方針
 
-Lunaは、単一のNode.jsプロセス内でDiscordとHTTPの会話、自律タスクを並行処理する、モジュラーヘキサゴナルアーキテクチャとして構築される。
+Lunaは、単一のNode.jsプロセス内でDiscordとHTTPの会話、イベント実行、作業エージェントを並行処理する、モジュラーヘキサゴナルアーキテクチャとして構築される。
 
 1. **外部境界の分離**: Discord、エージェントの実行基盤（pi）、ファイルシステム、システムクロックをドメインおよびアプリケーション層から分離する。
 2. **スコープ単位の直列化と並行性**: 会話スコープ内の状態変更は直列化し、異なるスコープ間は並行動作させる。
@@ -19,8 +19,8 @@ Discord Gateway ─► discord ─► conversation ─────────�
 automation sources ──────────► event executor ────────┤        │ セッションごとのツール
 Home Assistant ──► home-assistant ─► conversation ──────┤        │
 Discord VC ──► voice ─► conversation ───────────────────┤        │
-task service（作業エージェント）──────────────────────┘         ▼
-      ▲  task_create / task_message / task_cancel          tool（Discord・タスク・HTTP応答・待機）
+worker service（作業エージェント）────────────────────┘         ▼
+      ▲  session_start / session_message / session_stop    tool（Discord・セッション間メッセージ・HTTP応答・待機）
       └──────────────────────────────────────────────────── と汎用ツール（シェル・ファイル・Web・画像）
 
 ブラウザ ─► dashboard ─► 各モジュールの snapshot / 直近ログ / セッション記録のトークン使用量（読み取りのみ）
@@ -36,7 +36,7 @@ task service（作業エージェント）────────────�
 ```text
 src/
 ├── modules/
-│   ├── discord/         # Discord Gateway/REST, Discordツール, 会話委譲
+│   ├── discord/         # Discord Gateway/REST, Discordツール, 宛先から会話への解決
 │   │   ├── domain/
 │   │   ├── application/
 │   │   ├── ports/
@@ -47,7 +47,8 @@ src/
 │   ├── http/            # HTTPイベント受付, 応答ツール, 待機中の応答管理
 │   ├── tool/            # ツールの定義と実行元, ツール集合, 待機ツール
 │   ├── automation/      # ハートビート, スケジュール, 日次整理, 記録の掃除
-│   ├── task/            # バックグラウンドタスク, 作業エージェントの実行, 依頼元への通知
+│   ├── messaging/       # セッション間メッセージの宛先と配送
+│   ├── worker/          # 作業エージェントの実行と再開, 一覧, 停止の通知
 │   ├── intent/          # 話題をきっかけにする予定の照合と発火の記録
 │   ├── home-assistant/  # HAのツール, WebSocket購読, 状態変化の起動, Assistの会話エージェント
 │   ├── workspace/       # ファイル初期化, 設定読込, cron監視
@@ -71,7 +72,8 @@ src/
 | `http`           | HTTPイベントの検証、受付、完了待ち応答                                                       | `submit`、`stopIntake`、`drain`                                                                                           | Hono、`http_respond` ツール                                                                       |
 | `tool`           | ツールの定義、実行元（`ToolOrigin`）、ツール集合、待機                                       | `defineTool`、`createToolSet`（`bind`・`release`）、`OpenAgentSession`、`RestoreAgentSession`                             | 待機ツール                                                                                        |
 | `automation`     | ハートビート、スケジュール、日次整理のイベント発火、checkの判定、記録の掃除                  | `startAutomation`、`stopIntake`、`drain`                                                                                  | タイマー、cronスケジューラ、ファイル監視、check子プロセス                                         |
-| `task`           | タスク状態、作業エージェントの実行の続け方と再開、公開範囲、通知の届け先                     | `create`、`message`、`cancel`、`report`、`search`、`show`、`listFor`、`start`、`stopIntake`、`drain`                      | JSONファイルストア、`task_*` ツール                                                               |
+| `messaging`      | メッセージの宛先と送り主の表現、配送先の選択                                                 | `SessionMessenger`（`send`）、`ConversationAddressPort`                                                                   | `session_message` ツール                                                                          |
+| `worker`         | 作業エージェントの動作と停止、実行の続け方と再開、一覧、停止の通知                           | `begin`、`receive`、`stop`、`search`、`show`、`recent`、`start`、`stopIntake`、`drain`                                    | JSONファイルストア、`session_start`・`session_stop`・`session_list`・`session_show` ツール        |
 | `intent`         | 話題をきっかけにする予定の照合、発火回数とcooldown                                           | `match`                                                                                                                   | `intents.toml`、状態のJSONファイル                                                                |
 | `home-assistant` | HAのツール、WebSocketの接続、状態変化の絞り込みとcooldown、Assistの発話と応答待ち            | ツールプロバイダ、`StateChangeWatcher`（`start`・`stop`・`status`）、`AssistService`（`submit`・`stopIntake`）            | fetch（REST）、Node.js標準の `WebSocket`、`home-assistant.toml`、Honoのルート                     |
 | `skill`          | skillの探索と一覧、読み込み、使用記録                                                        | `SkillCatalog`（`scan`）、`SkillLibrary`（`recordLoaded`・`status`）、`load_skill`                                        | pi-coding-agent、ファイルシステム                                                                 |
@@ -89,22 +91,23 @@ src/
 - ダッシュボードのページ（`dashboard/web/`）はブラウザで動くため、同じモジュールのdomain層と `shared` にだけ依存する。サーバー側のレイヤーと `node:` の import は `pnpm run lint` がエラーにする。
 
 ```text
-discord      ──► event / tool
+discord      ──► event / tool / messaging（型のみ）
 http         ──► conversation / event / tool
 home-assistant ──► conversation（型のみ） / event（型のみ） / tool
 conversation ──► event / tool / agent（型のみ）
 automation   ──► event / workspace
 event        ──► tool / agent（型のみ）
-task         ──► tool / event（型のみ） / agent（型のみ）
+messaging    ──► tool / event（型のみ） / conversation（型のみ）
+worker       ──► messaging / event / tool / agent（型のみ）
 tool         ──► agent（型のみ）
 skill        ──► agent（型のみ）
-dashboard    ──► agent / automation / conversation / event / task / skill / home-assistant / observability（型のみ）
+dashboard    ──► agent / automation / conversation / event / worker / skill / home-assistant / observability（型のみ）
 voice        ──► tool / agent（型のみ） / conversation（型のみ） / event（型のみ） / workspace（型のみ）
 all          ──► observability
 runtime      ──► 全モジュール (composition root)
 ```
 
-各モジュールは `LoggerPort` に依存する。会話セッション・イベント・ジョブ・タスクの識別子は `child(context)` で束ね、出力は `info`・`warn`・`error` の詳細（常に出す）と本文（`LOG_LEVEL` が `debug` 以下のときだけ標準出力に出す）で渡す。秘匿フィールドは任意の深さで大文字小文字を問わず伏せる必要があり、パス指定の pino の redact では表せないため、自前の直列化で伏せる。
+各モジュールは `LoggerPort` に依存する。会話セッション・イベント・ジョブ・作業エージェントの識別子は `child(context)` で束ね、出力は `info`・`warn`・`error` の詳細（常に出す）と本文（`LOG_LEVEL` が `debug` 以下のときだけ標準出力に出す）で渡す。秘匿フィールドは任意の深さで大文字小文字を問わず伏せる必要があり、パス指定の pino の redact では表せないため、自前の直列化で伏せる。
 
 ## ドメインモデル
 
@@ -170,7 +173,7 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 4. ログ・Discordクライアント・RESTアダプターの初期化
 5. 資格情報ストアとモデルのカタログの準備、`[models]` の検証、エージェントのランタイムの作成、使用枠の取得の開始
 6. Discordへの接続ログイン
-7. 保存済みタスクの読み込み、未配送通知の再配送、待機タスクの実行開始（オートメーションのイベントがタスクを作成できるよう先に行う）
+7. 保存済みの作業エージェントの読み込み、未配送のメッセージの再配送、中断した実行の再開（オートメーションのイベントが作業エージェントを開始できるよう先に行う）
 8. 期限切れの記録の削除をバックグラウンドで開始
 9. `config.toml` の監視、Gateway受信、HTTP API（Assistのルートを含む）、ダッシュボード、ハートビート、日次整理、cron監視、HAのWebSocket接続の開始
 
@@ -179,7 +182,7 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 ### 終了
 
 1. SIGINT / SIGTERM を受信
-2. Gatewayからの新規メッセージ、HTTPイベントとAssistの受付、HAの状態変化による起動、新規タイマー発火を停止し、実行中のバックグラウンドタスクを中断してキューへ戻す。イベント実行のバックグラウンド実行を止め、ボイスチャンネルから出る
+2. Gatewayからの新規メッセージ、HTTPイベントとAssistの受付、HAの状態変化による起動、新規タイマー発火を停止し、作業エージェントの実行を中断する。イベント実行のバックグラウンド実行を止め、ボイスチャンネルから出る
 3. 受信済みのキュー、実行中のスケジュールのcheck、および実行中の処理がすべて自然完了するのを待機
 4. 正常完了した会話セッションの記憶保存を実行
 5. 完了したセッションを閉じる（記録を確定し、汎用ツールのプロセスを終わらせる）
