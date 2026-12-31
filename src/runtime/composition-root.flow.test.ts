@@ -115,6 +115,68 @@ expires_at = "2099-01-01T00:00:00Z"
 		});
 	});
 
+	it("外部のsourceが知らせた出来事で、triggerに書いた会話を動かす", async () => {
+		const { handle, harness } = await createFlowHarness();
+		const event = {
+			event: "notification",
+			subject: "example/app#12",
+			fields: { reason: "review_requested" },
+			detail: { title: "ログイン画面を直す" },
+		};
+		await Promise.all([
+			writeFile(join(harness.workspaceDir, "event.json"), JSON.stringify(event)),
+			writeFile(
+				join(harness.workspaceDir, "sources.toml"),
+				`[[sources]]
+id = "github"
+command = "cat event.json"
+interval_seconds = 3600
+events = { notification = ["reason"] }
+`,
+			),
+			writeFile(
+				join(harness.workspaceDir, "triggers.toml"),
+				`[[triggers]]
+id = "review"
+on = "github.notification"
+where = { reason = "review_requested" }
+to = { kind = "channel", channelId = "200" }
+memo = "レビューする"
+`,
+			),
+		]);
+		const { send } = harness.discord;
+		const sent = Promise.withResolvers<undefined>();
+		send.mockImplementationOnce(async () => {
+			sent.resolve(undefined);
+			return { id: "500" };
+		});
+		handle.setResponses([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("send_message", {
+						target: { kind: "channel", channelId: "200" },
+						content: "レビューするね",
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage([fauxText("終わった")]),
+			fauxAssistantMessage([fauxText("残すことはない")]),
+		]);
+
+		const application = await harness.start();
+		await sent.promise;
+		await application.shutdown();
+
+		const [transcript] = await readTranscripts(join(harness.lunaHome, "sessions"));
+		expect(transcript).toContain("ログイン画面を直す");
+		const state: unknown = JSON.parse(
+			await readFile(join(harness.lunaHome, "state", "sources.json"), "utf8"),
+		);
+		expect(state).toMatchObject({ error: null });
+	});
+
 	it("会話が始めた作業エージェントの報告を、同じ会話が受け取ってDiscordへ投稿する", async () => {
 		const { handle, harness } = await createFlowHarness();
 		const { client, send } = harness.discord;

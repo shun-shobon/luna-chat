@@ -2,7 +2,7 @@
 
 「次に帰宅したら、アプリの署名の話に戻る」のように、出来事をきっかけに会話や作業エージェントを動かす予定を定める。時刻をきっかけにする予定は `cron.toml`（[automation.md](./automation.md)）に書く。
 
-出来事を知らせる側と、それをきっかけに動く側は分かれている。**source** は起きたことをイベントとして知らせるだけで、行き先を知らない。**trigger** は、どのイベントで、どこに、何を伝えるかを決める。条件の照合ではモデルを呼ばない。
+出来事を知らせる側と、それをきっかけに動く側は分かれている。**source** は起きたことをイベントとして知らせるだけで、行き先を知らない。DiscordとHome Assistantは本体が知らせ、それ以外のサービスは別プロセスのプログラムから受け取る（[sources.md](./sources.md)）。**trigger** は、どのイベントで、どこに、何を伝えるかを決める。条件の照合ではモデルを呼ばない。
 
 ## triggers.toml
 
@@ -32,7 +32,7 @@ cooldown_seconds = 600
 | 項目               | 内容                                                                                                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`               | 必須。空白のみでない、一意な文字列                                                                                                          |
-| `on`               | 必須。イベントの種類。次の節の表にあるもの                                                                                                  |
+| `on`               | 必須。イベントの種類。[イベントの種類](#イベントの種類)の表にあるものか、`sources.toml` に書いたもの                                        |
 | `where`            | 必須。1つ以上の条件。すべて満たすイベントだけを対象とする                                                                                   |
 | `unless`           | 任意。書き方は `where` と同じ。すべて満たすイベントを対象から外す                                                                           |
 | `to`               | 届け先。`discord.message.created.v1` だけは省略でき、そのメッセージを受け付けた会話に届ける                                                 |
@@ -46,7 +46,7 @@ cooldown_seconds = 600
 
 ### 条件
 
-`where` と `unless` のキーは、次の節の表にある項目の名前とする。知らない名前は不正とする。
+`where` と `unless` のキーは、イベントの種類ごとに決まった項目の名前とする（[イベントの種類](#イベントの種類)）。
 
 | 値の書き方                          | 満たす条件                                                                                 |
 | ----------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -72,13 +72,16 @@ type TriggerTarget =
 
 ## イベントの種類
 
-| `on`                              | 起きた時                                                       | `subject`      | 条件に使える項目                                                                     |
-| --------------------------------- | -------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------ |
-| `discord.message.created.v1`      | メッセージが投稿された                                         | 会話           | `content`、`author_id`、`author_kind`、`guild_id`、`channel_id`、`parent_channel_id` |
-| `discord.reaction.added.v1`       | リアクションが付いた                                           | 会話           | `emoji`、`user_id`、`message_id`、`guild_id`、`channel_id`、`parent_channel_id`      |
-| `discord.voice.joined.v1`         | ボイスチャンネルに人が入った（別のチャンネルからの移動を含む） | ユーザーID     | `user_id`、`guild_id`、`channel_id`                                                  |
-| `discord.voice.left.v1`           | ボイスチャンネルから人が出た（別のチャンネルへの移動を含む）   | ユーザーID     | `user_id`、`guild_id`、`channel_id`                                                  |
-| `home_assistant.state_changed.v1` | エンティティの `state` の値が変わった                          | エンティティID | `entity_id`、`old_state`、`new_state`、`friendly_name`、`unit`、`device_class`       |
+| `on`                              | 起きた時                                                             | `subject`      | 条件に使える項目                                                                     |
+| --------------------------------- | -------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------ |
+| `discord.message.created.v1`      | メッセージが投稿された                                               | 会話           | `content`、`author_id`、`author_kind`、`guild_id`、`channel_id`、`parent_channel_id` |
+| `discord.reaction.added.v1`       | リアクションが付いた                                                 | 会話           | `emoji`、`user_id`、`message_id`、`guild_id`、`channel_id`、`parent_channel_id`      |
+| `discord.voice.joined.v1`         | ボイスチャンネルに人が入った（別のチャンネルからの移動を含む）       | ユーザーID     | `user_id`、`guild_id`、`channel_id`                                                  |
+| `discord.voice.left.v1`           | ボイスチャンネルから人が出た（別のチャンネルへの移動を含む）         | ユーザーID     | `user_id`、`guild_id`、`channel_id`                                                  |
+| `home_assistant.state_changed.v1` | エンティティの `state` の値が変わった                                | エンティティID | `entity_id`、`old_state`、`new_state`、`friendly_name`、`unit`、`device_class`       |
+| `luna.source.failed.v1`           | 外部の source が5回続けて失敗した（[sources.md](./sources.md#失敗)） | source の `id` | `source_id`                                                                          |
+
+このほかに、`sources.toml` に書いた `<source の id>.<イベントの名前>` を使える。`subject` と項目はその source が決める。
 
 - Luna自身の投稿・リアクション・入退室はイベントにしない。自分の発言で発火し続けるのを防ぐためである。
 - `author_kind` は `human`・`bot`・`webhook`・`system` のいずれかとする。人の発言だけを対象にしたい trigger には `author_kind = "human"` を書く。
@@ -119,6 +122,8 @@ type TriggerFiredData = {
 
 不正なファイルは全体を反映せず、直前の有効な内容で動き続ける。起動時に不正なら trigger はないものとして動く。どちらもエラーログ `trigger.config_invalid` を記録する。
 
+ただし、`on` の種類がない、または `where`・`unless` の項目がその種類にない trigger は、ファイル全体の誤りとはしない。その trigger だけを発火させず、理由を状態の `problem` に入れ、warnログ `trigger.unavailable` を記録する。`sources.toml` の誤りや source の削除で、関係のない trigger まで止まるのを防ぐためである。種類と項目がそろえば、発火の回数と時刻を引き継いで再び待つ。その間も期限は進み、`on_expire` は渡す。
+
 照合の状態は `LUNA_HOME/state/triggers.json` に書き出す。エージェントは、編集した後にこのファイルを読んで、反映されたことを確かめる。書き方と手順は、組み込みのskill `trigger`（[skills.md](./skills.md)）で渡す。
 
 ```ts
@@ -128,6 +133,7 @@ type TriggerStateFile = {
 	triggers: {
 		id: string;
 		status: "waiting" | "done" | "expired"; // done は once で発火したもの
+		problem: string | null; // 種類や項目がなく、発火できない理由
 		fires: number;
 		lastFiredAt: string | null;
 		lastFiredBySubject: Record<string, string>;
@@ -146,13 +152,13 @@ type TriggerStateFile = {
 
 ```text
 DiscordConversationController ─┐
-VoicePresenceWatcher ──────────┼─ publish(event, fields) ─► TriggerService ─┬ channel / dm_user / worker ─► SessionMessenger
+SourceService ─────────────────┼─ publish(event, fields) ─► TriggerService ─┬ channel / dm_user / worker ─► SessionMessenger
 StateChangeSource ─────────────┘                             ▲              └ new ─► EventExecutor
                                               TriggerFile（監視）、TriggerStateStore
 ```
 
 - source は `TriggerService.publish` を直接呼ぶ。渡すのは `LunaEvent` と、条件に使う項目を平らに並べた `fields` とする。`data` の入れ子を `triggers.toml` に書かせず、イベントの形が変わっても条件を保てるようにするためである。
-- イベントの種類と項目の名前は、source を持つモジュールが定義し、コンポジションルートが集めて `TriggerFile` の検証に渡す。
+- 本体のイベントの種類と項目の名前は、source を持つモジュールが定義する。`TriggerFile` の検証には、それらと `SourceService` が今読み込んでいる種類を合わせて渡し、`sources.toml` を反映するたびに検証し直す。
 - 照合は `matchTriggers`（domain）が行い、`TriggerService` が届け先ごとにまとめる。発火の回数と時刻は照合した時点で仮に進め、渡せなければ戻す。届け先の解決を待つ間に次のイベントが来ても、`once` の trigger が2回発火しないようにするためである。
 - ボイスチャンネルの入退室を受けるため、`[voice]` の設定に関係なくGatewayの `GuildVoiceStates` を有効にする。
 - 期限切れは、いちばん近い `expires_at` に合わせた1つのタイマーで調べる。

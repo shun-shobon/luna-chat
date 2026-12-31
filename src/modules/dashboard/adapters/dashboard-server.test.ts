@@ -156,6 +156,7 @@ const SNAPSHOT: DashboardSnapshot = {
 	generatedAt: "2026-10-20T00:00:00.000Z",
 	homeAssistant: null,
 	startedAt: "2026-10-19T23:00:00.000Z",
+	sources: { loadedAt: null, error: null, sources: [] },
 	triggers: { loadedAt: null, error: null, triggers: [] },
 	workers: { running: 0, workers: [] },
 	skills: { skills: [], problems: [] },

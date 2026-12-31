@@ -6,12 +6,16 @@ import type { LunaEvent } from "../../event/domain/luna-event";
 import type { SessionAddress } from "../../messaging/domain/session-address";
 import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import type { FieldCondition, Trigger, TriggerState } from "../domain/trigger";
-import type { TriggerEvent } from "../domain/trigger-event";
+import type { TriggerEvent, TriggerEventType } from "../domain/trigger-event";
 import type { TriggerStateRecord } from "../ports/trigger-storage-port";
 import { TriggerService } from "./trigger-service";
 
 const START = Date.parse("2026-12-31T00:00:00.000Z");
 const HOUR = 3_600_000;
+const HOME_CHANGED = {
+	type: "home.changed.v1",
+	fields: ["entity_id", "new_state", "friendly_name"],
+};
 const DM = { kind: "dm_user", userId: "1" } as const;
 const WORKER = { kind: "worker", workerId: "w1" } as const;
 const RECEIVER = { key: "discord:dm:9:1", source: "discord", context: null };
@@ -302,7 +306,7 @@ describe("TriggerService", () => {
 			await settleMicrotasks();
 
 			expect(harness.service.snapshot()).toMatchObject({ error: "invalid", triggers: [] });
-			expect(harness.saved()?.triggers).toEqual([state]);
+			expect(harness.saved()?.triggers).toEqual([{ ...state, problem: null }]);
 		});
 
 		it("保存した状態が壊れていたら記録し、待機から始める", async () => {
@@ -313,6 +317,87 @@ describe("TriggerService", () => {
 			);
 			expect(harness.service.snapshot().triggers).toMatchObject([{ status: "waiting" }]);
 		});
+	});
+
+	describe("使えないtrigger", () => {
+		it("種類や項目のないtriggerだけを止め、理由を残して他は動かし続ける", async () => {
+			const harness = await createHarness([
+				trigger({ id: "type", to: DM, on: "github.notification" }),
+				trigger({ id: "where", to: DM, where: { state: equals("home") } }),
+				trigger({ id: "unless", to: DM, unless: { state: equals("away") } }),
+				trigger({ id: "ok", to: DM }),
+			]);
+
+			harness.publish(changed("home"));
+			await settleMicrotasks();
+
+			expect(harness.delivered.map(({ event }) => event.subject)).toEqual(["ok"]);
+			expect(harness.saved()?.triggers).toMatchObject([
+				{ id: "type", status: "waiting", problem: expect.stringContaining("home.changed.v1") },
+				{ id: "where", problem: expect.stringContaining("unknown field state") },
+				{ id: "unless", problem: expect.stringContaining("unknown field state") },
+				{ id: "ok", problem: null, fires: 1 },
+			]);
+			expect(harness.saved()?.error).toBeNull();
+		});
+
+		it("種類がそろうと、発火の記録を引き継いで再び待つ", async () => {
+			const harness = await createHarness([trigger({ id: "a", to: DM })]);
+			harness.publish(changed("home"));
+			harness.defineEventTypes([]);
+			await harness.service.reload();
+			await harness.service.reload();
+			harness.publish(changed("home"));
+
+			harness.defineEventTypes([HOME_CHANGED]);
+			await harness.service.reload();
+			harness.publish(changed("home"));
+			await settleMicrotasks();
+
+			expect(harness.saved()?.triggers).toMatchObject([{ problem: null, fires: 2 }]);
+			// 同じ理由は、読み直すたびに記録しない。
+			expect(harness.logs.filter(({ event }) => event === "trigger.unavailable")).toHaveLength(1);
+		});
+
+		it("止まっている間に期限が来ても、on_expireを渡す", async () => {
+			const harness = await createHarness([
+				trigger({
+					id: "a",
+					to: DM,
+					on: "github.notification",
+					expiresAt: "2026-12-31T01:00:00.000Z",
+					onExpire: "来なかった",
+				}),
+			]);
+
+			harness.advance(HOUR);
+			await settleMicrotasks();
+
+			expect(harness.delivered[0]?.event.data).toMatchObject({ reason: "expired" });
+		});
+	});
+
+	it("newで始めた実行の終わりを待たずに、届け先への受け渡しの完了を知らせる", async () => {
+		const harness = await createHarness([
+			trigger({ id: "a", to: DM }),
+			trigger({ id: "b", to: { kind: "new" } }),
+		]);
+		const delivering = Promise.withResolvers<void>();
+		const executing = Promise.withResolvers<{ status: "completed" }>();
+		harness.deliverEvent.mockReturnValueOnce(delivering.promise);
+		harness.execute.mockReturnValueOnce(executing.promise);
+		harness.publish(changed("home"));
+
+		let settled = false;
+		const settling = harness.service.settleDeliveries().then(() => {
+			settled = true;
+		});
+		await settleMicrotasks();
+		expect(settled).toBe(false);
+
+		delivering.resolve();
+		await settling;
+		executing.resolve({ status: "completed" });
 	});
 
 	it("停止した後はイベントも期限も扱わず、渡している途中のものを待つ", async () => {
@@ -345,6 +430,7 @@ async function createHarness(
 	readError?: Error,
 ) {
 	let triggers = initial;
+	let eventTypes: readonly TriggerEventType[] = [HOME_CHANGED];
 	let nowMs = START;
 	let idCount = 0;
 	let onChange = (): void => undefined;
@@ -372,6 +458,7 @@ async function createHarness(
 		conversation: { accept },
 		createId: () => `id-${String(++idCount)}`,
 		definitions: { read },
+		eventTypes: () => eventTypes,
 		executor: { execute },
 		logger,
 		reloadDebounceMs: 250,
@@ -384,7 +471,7 @@ async function createHarness(
 		states: {
 			load: async () => {
 				if (savedStates instanceof Error) throw savedStates;
-				return { loadedAt: null, error: null, triggers: savedStates };
+				return savedStates;
 			},
 			save: async (record) => {
 				saved.push(record);
@@ -411,6 +498,9 @@ async function createHarness(
 		closeWatcher,
 		define: (next: readonly Trigger[]): void => {
 			triggers = next;
+		},
+		defineEventTypes: (next: readonly TriggerEventType[]): void => {
+			eventTypes = next;
 		},
 		deliverEvent,
 		delivered,

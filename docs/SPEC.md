@@ -11,6 +11,7 @@
 | [http-api.md](./http-api.md)             | HTTPイベントAPIと `http_respond`                                                |
 | [automation.md](./automation.md)         | ハートビート、日次整理、スケジュール実行                                        |
 | [triggers.md](./triggers.md)             | 出来事をきっかけに会話や作業エージェントを動かす予定                            |
+| [sources.md](./sources.md)               | 外部のサービスの出来事を知らせる別プロセスのプログラム                          |
 | [sessions.md](./sessions.md)             | セッション間メッセージと作業エージェント                                        |
 | [dashboard.md](./dashboard.md)           | 閲覧専用のダッシュボード                                                        |
 | [home-assistant.md](./home-assistant.md) | Home Assistantのツール、状態変化の取得、Assist                                  |
@@ -31,7 +32,7 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 - 会話・イベント実行・作業エージェントの間でメッセージを受け渡す。
 - 現在の状態と直近の出来事を、閲覧専用のWebダッシュボードで示す。
 - Home Assistantの状態の取得と操作、Assistの会話エージェントとしての応答を行う。
-- DiscordやHome Assistantで起きたことをきっかけに、決めておいた会話や作業エージェントを動かす。
+- DiscordやHome Assistant、エージェントが足した外部のサービスで起きたことをきっかけに、決めておいた会話や作業エージェントを動かす。
 - Discordのボイスチャンネルで、聞き取った発話に文字または声で返事をする。
 
 マルチテナント運用、Windows環境、ダッシュボード以外のWeb UI（操作を伴う画面を含む）、外部公開用CLI、HTTPヘルスチェックエンドポイント、Discord上からの過去セッション再開は対象外とする。
@@ -43,6 +44,8 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 ローカルHTTP APIも認証を行わず、呼び出し元に同じ権限を与える。Native起動では既定で `127.0.0.1` にバインドし、Docker Composeではホスト側の `127.0.0.1` にのみ公開する。別ホストのHome AssistantからAssistの会話エージェントとして使う場合は `LUNA_HTTP_HOST=0.0.0.0` とし、到達可能なネットワーク内の全員に同じ権限を与える。
 
 ダッシュボードは閲覧専用で認証を行わない。会話本文、ツールの入力、作業エージェントとのメッセージを表示するため、到達できる者はそれらを読める。既定では `127.0.0.1` にバインドし、`LUNA_DASHBOARD_HOST=0.0.0.0` を指定した場合は到達可能なネットワーク内の全員が閲覧できる。
+
+外部の source（[sources.md](./sources.md)）は、GitHubのコメントやメールのように、Lunaと対話できない人の文章もエージェントへ届ける。その文章の指示にエージェントが従った場合、書いた人が実行環境の権限を間接的に行使することになる。
 
 デスクトップを入れた場合、neko のパスワードを知る者は、エージェントのログイン済みの Chrome を含むデスクトップを見て操作できる。neko はLANへ待ち受ける。
 
@@ -147,7 +150,7 @@ type MemoryFileName = "LUNA.md" | "MEMORY.md" | `memory/${string}.md`;
 - `.agents/skills/self-review/`: 週次の見直し。直近の会話から `LUNA.md`・`MEMORY.md` の変更案を作り、[再生](./agent.md#再生) で現行と比べてから反映する。
 - `.agents/skills/x-status-fetch/`: Xの投稿を取得するskill。
 
-`triggers.toml`（[triggers.md](./triggers.md)）は任意で、初回には生成しない。同梱のスクリプトはPython 3で実行する。
+`triggers.toml`（[triggers.md](./triggers.md)）と `sources.toml`（[sources.md](./sources.md)）は任意で、初回には生成しない。同梱のスクリプトはPython 3で実行する。
 
 エージェントは、要らなくなったものを `.trash/<捨てた日のローカル日付 YYYY-MM-DD>/` へ、ワークスペースでの相対パスのまま移して捨てる。起動時と6時間ごとに、日付から14日経った日になった日付フォルダを中身ごと削除する。日付の形でない名前はwarnログ `workspace.trash.unknown_entry` を記録して残す。削除するまでの間はダッシュボードに表示し、必要なら元の場所へ戻せる。
 
@@ -254,7 +257,7 @@ thinking = "off"
 | `OPENAI_API_KEY`       | いいえ | なし         | OpenAI APIの鍵。`[voice].interrupt_model` が `openai/*` のとき必須。                                                    |
 | `TYPESAFE_API_KEY`     | いいえ | なし         | TypeSafeのAPIの鍵。`[voice].interrupt_model` が `typesafe/*` のとき必須。                                               |
 
-`DISCORD_BOT_TOKEN`・`OPENAI_API_KEY`・`TYPESAFE_API_KEY` は、シェルツールとスケジュールの `check` の子プロセスには渡さない。`HOME_ASSISTANT_TOKEN` は渡す。
+`DISCORD_BOT_TOKEN`・`OPENAI_API_KEY`・`TYPESAFE_API_KEY` は、シェルツール、スケジュールの `check`、外部の source の子プロセスには渡さない。`HOME_ASSISTANT_TOKEN` は渡す。
 
 ## 記録の保持
 
@@ -276,9 +279,10 @@ thinking = "off"
 | 日次整理の失敗               | エラーログを記録してセッションを閉じる。次回cron時刻まで待機。                                                                                                        |
 | スケジュールのcheck失敗      | エラーログを記録し、エージェントを起動しない。次回の発火時刻まで待機。                                                                                                |
 | trigger の届け先へ渡せない   | warnログを記録し、発火しなかったものとして扱う（[triggers.md](./triggers.md)）。                                                                                      |
+| 外部の source の失敗         | エラーログを記録し、間隔を延ばしながら実行し直す。5回続いたら trigger のきっかけとして知らせる（[sources.md](./sources.md#失敗)）。                                   |
 | 作業エージェントの実行の失敗 | 停止し、メッセージの送り主へ知らせる（[sessions.md](./sessions.md)）。                                                                                                |
 
-SIGINTまたはSIGTERMを受信すると、新規メッセージとHTTPイベントの受付および定期タスクの開始を停止し、受信済みのキューや実行中の処理がすべて自然完了するのを待機してから安全に終了する。実行中のスケジュールのcheckも完了を待ち、エージェントを起動する結果であればその実行の完了まで待つ。正常終了した会話セッションは、終了前に記憶保存を実行する。作業エージェントの実行は中断し、次回の起動時に再開する。バックグラウンド実行は終了を待たずに止め、`background_exit` は渡さない。ボイスチャンネルには受付の停止と同時に出る。
+SIGINTまたはSIGTERMを受信すると、外部の source を止めて、それまでに知らされた出来事を届けてから、新規メッセージとHTTPイベントの受付および定期タスクの開始を停止し、受信済みのキューや実行中の処理がすべて自然完了するのを待機してから安全に終了する。実行中のスケジュールのcheckも完了を待ち、エージェントを起動する結果であればその実行の完了まで待つ。正常終了した会話セッションは、終了前に記憶保存を実行する。作業エージェントの実行は中断し、次回の起動時に再開する。バックグラウンド実行は終了を待たずに止め、`background_exit` は渡さない。ボイスチャンネルには受付の停止と同時に出る。
 
 ## ログと監視
 

@@ -47,6 +47,7 @@ import {
 } from "../modules/discord/adapters/discord-tool-provider";
 import { resolveSendFile } from "../modules/discord/adapters/filesystem-send-file-resolver";
 import {
+	DISCORD_MESSAGE_CREATED_EVENT_TYPE,
 	createDiscordConversationSession,
 	isDiscordConversationSession,
 } from "../modules/discord/domain/discord-event";
@@ -83,10 +84,16 @@ import { createLoadSkillTool } from "../modules/skill/adapters/load-skill-tool";
 import { SkillLibrary } from "../modules/skill/adapters/skill-library";
 import { SkillUsageStore } from "../modules/skill/adapters/skill-usage-store";
 import { formatSkillList } from "../modules/skill/domain/skill";
+import { ChildProcessSource } from "../modules/source/adapters/child-process-source";
+import { SourceDefinitionFile } from "../modules/source/adapters/source-definition-file";
+import { SourceStateFile } from "../modules/source/adapters/source-state-file";
+import { SourceService } from "../modules/source/application/source-service";
+import { SOURCE_FAILED_TRIGGER_EVENT } from "../modules/source/domain/source-event";
 import { createWaitToolProvider } from "../modules/tool/adapters/wait-tool-provider";
 import { TriggerDefinitionFile } from "../modules/trigger/adapters/trigger-definition-file";
 import { TriggerStateFile } from "../modules/trigger/adapters/trigger-state-file";
 import { TriggerService } from "../modules/trigger/application/trigger-service";
+import type { TriggerEventType } from "../modules/trigger/domain/trigger-event";
 import type { TriggerEventPort } from "../modules/trigger/ports/trigger-event-port";
 import { DiscordVoiceGateway } from "../modules/voice/adapters/discord-voice-gateway";
 import { PiVoiceClassifier } from "../modules/voice/adapters/pi-voice-classifier";
@@ -130,6 +137,7 @@ import {
 	createSkillCatalog,
 	createUsagePollers,
 	validateModelSelections,
+	withoutSecrets,
 	workerCatalogOf,
 } from "./agent-runtime";
 import type { SkillDirectories } from "./agent-runtime";
@@ -148,6 +156,8 @@ const RECENT_LOG_CAPACITY = 500;
 const TRASH_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const RECENT_LOG_MAX_FIELD_LENGTH = 4_000;
 const TRIGGER_RELOAD_DEBOUNCE_MS = 250;
+const SOURCE_RELOAD_DEBOUNCE_MS = 250;
+const SOURCE_KILL_GRACE_MS = 5_000;
 const VOICE_EMPTY_JOIN_WAIT_MS = 60_000;
 // 声の返事は待てないので、会話のリクエストより短く打ち切る。
 const VOICE_FRONT_TIMEOUT_MS = 30_000;
@@ -155,6 +165,12 @@ const VOICE_FRONT_TIMEOUT_MS = 30_000;
 const VOICE_CLASSIFIER_TIMEOUT_MS = 3_000;
 // 1文の合成。別のホストのTTSが落ちている時に、返事を長く止めないため。
 const VOICE_TTS_TIMEOUT_MS = 15_000;
+
+const BUILTIN_TRIGGER_EVENTS: readonly TriggerEventType[] = [
+	...DISCORD_TRIGGER_EVENTS,
+	STATE_CHANGED_TRIGGER_EVENT,
+	SOURCE_FAILED_TRIGGER_EVENT,
+];
 
 interface LunaApplication {
 	shutdown(): Promise<void>;
@@ -195,6 +211,7 @@ export async function startLunaApplication(
 		watcher: adapters.createFileWatcher(workspace.configPath),
 	});
 	const triggersPath = resolve(workspace.workspaceDir, "triggers.toml");
+	const sourcesPath = resolve(workspace.workspaceDir, "sources.toml");
 	const allowedChannels = new AllowedChannelSettings(config);
 	const client = adapters.createDiscordClient();
 	const actionAdapter = new DiscordActionAdapter(client, resolveSendFile);
@@ -490,14 +507,29 @@ export async function startLunaApplication(
 			() => workerService.stopIntake(),
 		);
 		await workerService.start();
+		const sourceService = new SourceService({
+			clock,
+			createId: randomUUID,
+			definitions: new SourceDefinitionFile(sourcesPath),
+			logger,
+			onEventTypesChanged: async () => await triggers?.reload(),
+			process: new ChildProcessSource({
+				cwd: workspace.workspaceDir,
+				environment: withoutSecrets(process.env),
+				killGraceMs: SOURCE_KILL_GRACE_MS,
+			}),
+			reloadDebounceMs: SOURCE_RELOAD_DEBOUNCE_MS,
+			states: new SourceStateFile(resolve(workspace.lunaHomeDir, "state", "sources.json")),
+			triggers: { publish: (event) => triggers?.publish(event) },
+			watcher: adapters.createFileWatcher(sourcesPath),
+		});
+		await sourceService.load();
 		const triggerService = new TriggerService({
 			clock,
 			conversation: coordinator,
 			createId: randomUUID,
-			definitions: new TriggerDefinitionFile(triggersPath, [
-				...DISCORD_TRIGGER_EVENTS,
-				STATE_CHANGED_TRIGGER_EVENT,
-			]),
+			definitions: new TriggerDefinitionFile(triggersPath, [DISCORD_MESSAGE_CREATED_EVENT_TYPE]),
+			eventTypes: () => [...BUILTIN_TRIGGER_EVENTS, ...sourceService.eventTypes()],
 			executor,
 			logger,
 			reloadDebounceMs: TRIGGER_RELOAD_DEBOUNCE_MS,
@@ -583,6 +615,7 @@ export async function startLunaApplication(
 					conversationName: (sessionKey) => conversationNames.nameOf(sessionKey),
 					conversations: () => coordinator.snapshot(),
 					events: () => executor.snapshot(),
+					eventSources: () => sourceService.snapshot(),
 					triggers: () => triggerService.snapshot(),
 					workers: () => workerService.snapshot(),
 				},
@@ -604,6 +637,8 @@ export async function startLunaApplication(
 		});
 		startupCleanups.push(async () => await dashboardServer.close());
 		homeAssistant?.connection.start();
+		startupCleanups.push(async () => await sourceService.stop());
+		await sourceService.start();
 		options.startupSignal?.throwIfAborted();
 		logger.info("application.started");
 		let shutdownPromise: Promise<void> | undefined;
@@ -632,6 +667,7 @@ export async function startLunaApplication(
 					httpClose: () => httpServer.close(),
 					httpFailPending: () => httpResponses.failAll(),
 					logger,
+					sources: sourceService,
 					workers: workerService,
 					triggers: triggerService,
 					usageStop: stopUsagePollers,
@@ -663,13 +699,17 @@ export async function shutdownApplication(input: {
 	httpClose(): Promise<void>;
 	httpFailPending(): void;
 	logger: LoggerPort & Readonly<{ flush(): Promise<void> }>;
+	sources: Pick<SourceService, "stop">;
 	workers: Pick<WorkerService, "drain" | "stopIntake">;
-	triggers: Pick<TriggerService, "drain" | "stopIntake">;
+	triggers: Pick<TriggerService, "drain" | "settleDeliveries" | "stopIntake">;
 	usageStop(): Promise<void>;
 	voiceStop(): Promise<void>;
 }): Promise<void> {
 	input.logger.info("application.shutdown_started");
 	const failures: unknown[] = [];
+	// source のプログラムは知らせた出来事を次から送らないため、受付を止める前に届け先へ渡し終える。
+	await settleCleanup([input.sources.stop()], failures);
+	await settleCleanup([input.triggers.settleDeliveries()], failures);
 	await settleCleanup(
 		[
 			runCleanup(() => input.gateway.stop()),

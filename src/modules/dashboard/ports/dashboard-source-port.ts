@@ -6,6 +6,7 @@ import type { EventExecutionStatus } from "../../event/ports/event-execution-por
 import type { HomeAssistantStatus } from "../../home-assistant/domain/home-assistant-status";
 import type { RecentLogRecord } from "../../observability/ports/logger-port";
 import type { SkillLibraryStatus } from "../../skill/domain/skill";
+import type { SourceSnapshot } from "../../source/domain/source";
 import type { TriggerSnapshot } from "../../trigger/domain/trigger";
 import type { WorkerBoardStatus } from "../../worker/domain/worker";
 import type { WorkspaceStatus } from "../../workspace/domain/workspace-status";
@@ -17,6 +18,7 @@ export interface DashboardSourcePort {
 	// Discordの会話でない場合と、名前をまだ取得できていない場合は null を返す。
 	conversationName(sessionKey: string): DiscordConversationName | null;
 	conversations(): readonly ConversationStatus[];
+	eventSources(): SourceSnapshot;
 	events(): readonly EventExecutionStatus[];
 	homeAssistant(): HomeAssistantStatus | null;
 	skills(): SkillLibraryStatus;

@@ -4,7 +4,11 @@ import { EmptyState } from "../../components/empty-state";
 import { StatusBadge } from "../../components/status-badge";
 import { CodeBlock, TextBlock } from "../../components/text-block";
 import { Clock, Remaining } from "../../components/time-text";
-import { TRIGGER_INVALID_LABEL, TRIGGER_STATUS_LABELS } from "../../labels/status-labels";
+import {
+	TRIGGER_INVALID_LABEL,
+	TRIGGER_STATUS_LABELS,
+	TRIGGER_UNAVAILABLE_LABEL,
+} from "../../labels/status-labels";
 import { sortTriggers } from "./trigger-order";
 
 function TriggerRow({ trigger }: Readonly<{ trigger: TriggerView }>) {
@@ -14,6 +18,7 @@ function TriggerRow({ trigger }: Readonly<{ trigger: TriggerView }>) {
 				<span>
 					<b>{trigger.id}</b> <span className="mono">{trigger.on}</span>{" "}
 					<StatusBadge status={TRIGGER_STATUS_LABELS[trigger.status]} />
+					{trigger.problem == null ? null : <StatusBadge status={TRIGGER_UNAVAILABLE_LABEL} />}
 				</span>
 				<span className="sublabel">{`${String(trigger.fires)}回`}</span>
 			</summary>
@@ -31,6 +36,7 @@ function TriggerRow({ trigger }: Readonly<{ trigger: TriggerView }>) {
 						</Fact>
 					)}
 				</Facts>
+				{trigger.problem == null ? null : <CodeBlock text={trigger.problem} />}
 				<TextBlock>{trigger.memo}</TextBlock>
 				<CodeBlock text={JSON.stringify(trigger.definition, null, 2)} />
 			</div>
