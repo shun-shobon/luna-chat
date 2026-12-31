@@ -5,4 +5,5 @@ export default defineConfig({
 	format: "esm",
 	outDir: "dist",
 	platform: "node",
+	copy: ["src/builtin-skills"],
 });

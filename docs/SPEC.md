@@ -7,6 +7,7 @@
 | [discord.md](./discord.md)               | Discordの受付条件、集約と順序制御、スラッシュコマンド、編集・削除とリアクション |
 | [agent.md](./agent.md)                   | モデルの提供元、システムプロンプト、再試行と圧縮、認証と使用枠、再生            |
 | [tools.md](./tools.md)                   | ツールの一覧、一時ディレクトリ、バックグラウンド実行、待機                      |
+| [skills.md](./skills.md)                 | スキルの置き場所、一覧の提示、`load_skill`、使用記録                            |
 | [http-api.md](./http-api.md)             | HTTPイベントAPIと `http_respond`                                                |
 | [automation.md](./automation.md)         | ハートビート、日次整理、スケジュール実行、話題をきっかけにする予定              |
 | [tasks.md](./tasks.md)                   | バックグラウンドタスクと作業エージェント                                        |
@@ -137,7 +138,6 @@ type MemoryFileName = "LUNA.md" | "MEMORY.md" | `memory/${string}.md`;
 - `HEARTBEAT.md`: ハートビート時に確認するチェックリスト。
 - `AGENDA.md`: エージェントが続けたいこと・引き受けた約束・気になっていることの一覧。
 - `cron.toml`: スケジュール実行の設定。週次の見直し `self-review-weekly` を持つ。
-- `.agents/skills/cron/`・`.agents/skills/heartbeat/`: スケジュールとハートビートの運用手順のskill。
 
 ワークスペースのディレクトリが存在しない初回起動時だけ、次のファイルも生成する。エージェントが整理で移動・改名・アーカイブし得るため、以降の起動では作り直さない。
 

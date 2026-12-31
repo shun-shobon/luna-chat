@@ -15,8 +15,6 @@ const REQUIRED_WORKSPACE_FILES = [
 	"HEARTBEAT.md",
 	"AGENDA.md",
 	"cron.toml",
-	".agents/skills/cron/SKILL.md",
-	".agents/skills/heartbeat/SKILL.md",
 ] as const;
 
 // エージェントが整理で移動・改名・アーカイブし得るため、作り直すのは新しいワークスペースの時だけにする。

@@ -12,6 +12,7 @@ export type DashboardSnapshot = Readonly<{
 	events: ReturnType<DashboardSourcePort["events"]>;
 	generatedAt: string;
 	homeAssistant: ReturnType<DashboardSourcePort["homeAssistant"]>;
+	skills: ReturnType<DashboardSourcePort["skills"]>;
 	startedAt: string;
 	tasks: ReturnType<DashboardSourcePort["tasks"]>;
 	workspace: ReturnType<DashboardSourcePort["workspace"]>;
@@ -50,6 +51,7 @@ export class DashboardService {
 			events: sources.events(),
 			generatedAt: now().toISOString(),
 			homeAssistant: sources.homeAssistant(),
+			skills: sources.skills(),
 			startedAt: startedAt.toISOString(),
 			tasks,
 			workspace: sources.workspace(),

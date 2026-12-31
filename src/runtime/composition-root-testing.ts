@@ -12,6 +12,7 @@ import { startLunaApplication } from "./composition-root";
 import type { RuntimeAdapters } from "./runtime-adapters";
 
 const templatesDir = resolve(import.meta.dirname, "../../templates");
+const builtinSkillsDir = resolve(import.meta.dirname, "../builtin-skills");
 // ダッシュボードのサーバーは差し替えるため、ページを読みに行かない。
 const dashboardAssetsDir = resolve(import.meta.dirname, "../../dist/dashboard");
 
@@ -84,6 +85,10 @@ export async function createApplicationHarness(
 				adapters,
 				templatesDir,
 				dashboardAssetsDir,
+				skillDirectories: {
+					user: join(lunaHome, "user-skills"),
+					builtin: builtinSkillsDir,
+				},
 				...(startupSignal === undefined ? {} : { startupSignal }),
 			}),
 	};

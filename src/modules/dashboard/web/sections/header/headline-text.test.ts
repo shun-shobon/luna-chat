@@ -69,6 +69,7 @@ function snapshot(input: SnapshotInput): Snapshot {
 			schedule: [],
 		},
 		homeAssistant: null,
+		skills: { skills: [], problems: [] },
 		workspace: { disk: { totalBytes: 100, freeBytes: 50 }, trash: [] },
 		activity: [],
 	};

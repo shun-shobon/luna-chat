@@ -10,7 +10,7 @@
 
 ## 日次整理
 
-`[memory].enabled = true` の場合、`maintenance_cron` のスケジュールで `memory_maintenance` 入力を渡して実行する。エージェントは日次記憶を `MEMORY.md` と `memory/topics/` へ整理し、使われていないskillのアーカイブ、ワークスペースの不要なファイルのゴミ箱への移動、`AGENDA.md` の見直しを行い、Gitが使えればワークスペースをローカルにコミットする。
+`[memory].enabled = true` の場合、`maintenance_cron` のスケジュールで `memory_maintenance` 入力を渡して実行する。エージェントは日次記憶を `MEMORY.md` と `memory/topics/` へ整理し、使われていないskill（[skills.md](./skills.md#使用記録)）のアーカイブ、ワークスペースの不要なファイルのゴミ箱への移動、`AGENDA.md` の見直しを行い、Gitが使えればワークスペースをローカルにコミットする。
 
 ## スケジュール実行
 

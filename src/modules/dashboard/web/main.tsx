@@ -6,6 +6,7 @@ import "./styles/badge.css";
 import "./styles/activity.css";
 import "./styles/quota.css";
 import "./styles/usage.css";
+import "./styles/skills.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 

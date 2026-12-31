@@ -59,14 +59,13 @@ describe("buildSystemPrompt", () => {
 });
 
 describe("createSessionFactory", () => {
-	it.each<[string, ToolOrigin, AgentSessionKind, ProfileName, string, string]>([
+	it.each<[string, ToolOrigin, AgentSessionKind, ProfileName, string]>([
 		[
 			"Discordの会話",
 			conversationOrigin("discord:dm:3:4", "discord/main"),
 			"conversation",
 			"conversation.discord",
 			"discord:dm:3:4",
-			"conversation.discord PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
 		],
 		[
 			"HTTPの会話",
@@ -74,7 +73,6 @@ describe("createSessionFactory", () => {
 			"conversation",
 			"conversation.http",
 			"http:client-1",
-			"conversation.http PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
 		],
 		[
 			"Assistの会話",
@@ -82,7 +80,6 @@ describe("createSessionFactory", () => {
 			"conversation",
 			"conversation.assist",
 			"home_assistant:assist:device:kitchen",
-			"conversation.assist PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
 		],
 		[
 			"状態変化の会話",
@@ -90,7 +87,6 @@ describe("createSessionFactory", () => {
 			"conversation",
 			"conversation.other",
 			"home_assistant:state_changes",
-			"conversation.other PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
 		],
 		[
 			"HTTPのワンショット実行",
@@ -98,7 +94,6 @@ describe("createSessionFactory", () => {
 			"event",
 			"event.http",
 			"site.visit.v1",
-			"event.http PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
 		],
 		[
 			"ハートビート",
@@ -111,19 +106,11 @@ describe("createSessionFactory", () => {
 			"event",
 			"event.other",
 			"system.heartbeat.fired.v1",
-			"event.other PROTOCOL\n\nSKILLS\n\n# LUNA.md\n\nI am Luna.\n\n# MEMORY.md\n\nRemember.",
 		],
-		[
-			"タスク",
-			{ kind: "task", taskId: "task-1" },
-			"worker",
-			"worker",
-			"task:task-1",
-			"worker PROTOCOL\n\nSKILLS",
-		],
+		["タスク", { kind: "task", taskId: "task-1" }, "worker", "worker", "task:task-1"],
 	])(
 		"%sの実行元を区分のプロファイルでセッションにする",
-		async (_label, origin, kind, profileName, label, systemPrompt) => {
+		async (_label, origin, kind, profileName, label) => {
 			const workspaceDir = await createWorkspace({
 				"LUNA.md": "I am Luna.",
 				"MEMORY.md": "Remember.",
@@ -141,7 +128,8 @@ describe("createSessionFactory", () => {
 				kind,
 				label,
 				cwd: workspaceDir,
-				systemPrompt,
+				systemPrompt: `${profileName} PROTOCOL`,
+				promptSections: expect.any(Function),
 				model: harness.models[kind],
 				tools: [harness.tools[profileName]],
 				harnessTools: [
@@ -154,6 +142,7 @@ describe("createSessionFactory", () => {
 					"view_image",
 					"web_run",
 					"image_gen",
+					"load_skill",
 				],
 				fastMode: expect.any(Function),
 			});
@@ -161,6 +150,15 @@ describe("createSessionFactory", () => {
 				ownerId: "owner-1",
 				origin,
 			});
+			expect(harness.agent.open.mock.calls[0]?.[0].promptSections()).toEqual(
+				kind === "worker"
+					? { skills: "SKILLS" }
+					: {
+							skills: "SKILLS",
+							luna: "# LUNA.md\n\nI am Luna.",
+							memory: "# MEMORY.md\n\nRemember.",
+						},
+			);
 			// 会話だけが記憶ファイルの変化を受け取るため、システムプロンプトに入れた版を覚えさせる。
 			expect(harness.trackConversationMemory.mock.calls).toEqual(
 				kind === "conversation" ? [["session-1", { luna: "I am Luna.", memory: "Remember." }]] : [],
@@ -216,7 +214,7 @@ describe("createSessionFactory", () => {
 		expect(fastMode?.()).toBe(true);
 	});
 
-	it("開くたびにownerIdを発行し、LUNA.md・MEMORY.md・skillsを読み直す", async () => {
+	it("開くたびにownerIdを発行し、LUNA.md・MEMORY.mdを読み直す", async () => {
 		const workspaceDir = await createWorkspace({});
 		const harness = createHarness(workspaceDir);
 		const origin: ToolOrigin = {
@@ -231,11 +229,25 @@ describe("createSessionFactory", () => {
 		const second = await harness.open(origin);
 
 		expect([first.ownerId, second.ownerId]).toEqual(["owner-1", "owner-2"]);
-		expect(harness.agent.open.mock.calls.map(([spec]) => spec.systemPrompt)).toEqual([
-			"event.other PROTOCOL\n\nSKILLS",
-			"event.other PROTOCOL\n\nSKILLS\n\n# MEMORY.md\n\nNew memory.",
+		expect(harness.agent.open.mock.calls.map(([spec]) => spec.promptSections())).toEqual([
+			{ skills: "SKILLS" },
+			{ skills: "SKILLS", memory: "# MEMORY.md\n\nNew memory." },
 		]);
-		expect(harness.readSkillsPrompt).toHaveBeenCalledTimes(2);
+	});
+
+	it("開いたセッションにも今のskill一覧を渡し、記憶ファイルは開いた時の版のままにする", async () => {
+		const workspaceDir = await createWorkspace({ "MEMORY.md": "Old memory." });
+		const harness = createHarness(workspaceDir);
+		await harness.open(conversationOrigin("http:client-1", "http"));
+		const promptSections = harness.agent.open.mock.calls[0]?.[0].promptSections;
+
+		harness.readSkillList.mockReturnValue("NEW SKILLS");
+		await writeFile(join(workspaceDir, "MEMORY.md"), "New memory.");
+
+		expect(promptSections?.()).toEqual({
+			skills: "NEW SKILLS",
+			memory: "# MEMORY.md\n\nOld memory.",
+		});
 	});
 
 	it("記録から開き直す時も同じ組み立てでランタイムの restore を呼び、記録がなければ undefined を返す", async () => {
@@ -258,7 +270,7 @@ describe("createSessionFactory", () => {
 		expect(harness.agent.restore.mock.calls[0]?.[0]).toMatchObject({
 			kind: "worker",
 			model: harness.models.worker,
-			systemPrompt: "worker PROTOCOL\n\nSKILLS",
+			systemPrompt: "worker PROTOCOL",
 		});
 	});
 
@@ -305,7 +317,7 @@ function createHarness(workspaceDir: string) {
 	};
 	const tools = byProfile(tool);
 	const toolSets = byProfile((name) => toolSet(tools[name]));
-	const readSkillsPrompt = vi.fn(() => "SKILLS");
+	const readSkillList = vi.fn(() => "SKILLS");
 	const trackConversationMemory =
 		vi.fn<
 			(
@@ -332,7 +344,7 @@ function createHarness(workspaceDir: string) {
 			},
 			worker: profile("worker", "worker"),
 		},
-		readSkillsPrompt,
+		readSkillList,
 		trackConversationMemory,
 		workspaceDir,
 	});
@@ -341,7 +353,7 @@ function createHarness(workspaceDir: string) {
 		fastOrigins,
 		models,
 		open,
-		readSkillsPrompt,
+		readSkillList,
 		restore,
 		session,
 		tools,

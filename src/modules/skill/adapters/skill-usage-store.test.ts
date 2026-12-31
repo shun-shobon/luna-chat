@@ -4,23 +4,12 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { findSkillNames, SkillUsageStore } from "./skill-usage-store";
+import { SkillUsageStore } from "./skill-usage-store";
 
 const directories: string[] = [];
 
 afterEach(async () => {
 	await Promise.all(directories.splice(0).map(async (path) => await rm(path, { recursive: true })));
-});
-
-describe("findSkillNames", () => {
-	it("read のパスやシェルのコマンドに出てきた SKILL.md から名前を重複なく拾う", () => {
-		expect(
-			findSkillNames({
-				cmd: "cat .agents/skills/transit-route/SKILL.md; sed -n 1p /w/.agents/skills/cron/SKILL.md .agents/skills/cron/SKILL.md",
-			}),
-		).toEqual(["transit-route", "cron"]);
-		expect(findSkillNames({ path: ".agents/skills/cron/scripts/a.py" })).toEqual([]);
-	});
 });
 
 describe("SkillUsageStore", () => {
@@ -31,14 +20,14 @@ describe("SkillUsageStore", () => {
 		const store = new SkillUsageStore(filePath);
 
 		await Promise.all([
-			store.record(["cron"], new Date("2026-11-14T00:00:00.000Z")),
-			store.record(["cron", "transit-route"], new Date("2026-11-14T01:00:00.000Z")),
-			store.record([], new Date("2026-11-14T02:00:00.000Z")),
+			store.record("cron", new Date("2026-11-14T00:00:00.000Z")),
+			store.record("transit-route", new Date("2026-11-14T00:30:00.000Z")),
+			store.record("cron", new Date("2026-11-14T01:00:00.000Z")),
 		]);
 
 		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({
 			cron: { lastUsedAt: "2026-11-14T01:00:00.000Z", uses: 2 },
-			"transit-route": { lastUsedAt: "2026-11-14T01:00:00.000Z", uses: 1 },
+			"transit-route": { lastUsedAt: "2026-11-14T00:30:00.000Z", uses: 1 },
 		});
 	});
 
@@ -48,9 +37,7 @@ describe("SkillUsageStore", () => {
 		const filePath = join(directory, "skill-usage.json");
 		await writeFile(filePath, "{");
 
-		await expect(new SkillUsageStore(filePath).record(["cron"], new Date())).rejects.toThrow(
-			"JSON",
-		);
+		await expect(new SkillUsageStore(filePath).record("cron", new Date())).rejects.toThrow("JSON");
 		expect(await readFile(filePath, "utf8")).toBe("{");
 	});
 
@@ -61,9 +48,9 @@ describe("SkillUsageStore", () => {
 		await writeFile(filePath, "{");
 		const store = new SkillUsageStore(filePath);
 
-		await expect(store.record(["cron"], new Date())).rejects.toThrow("JSON");
+		await expect(store.record("cron", new Date())).rejects.toThrow("JSON");
 		await rm(filePath);
-		await store.record(["cron"], new Date("2026-11-14T00:00:00.000Z"));
+		await store.record("cron", new Date("2026-11-14T00:00:00.000Z"));
 
 		expect(JSON.parse(await readFile(filePath, "utf8"))).toEqual({
 			cron: { lastUsedAt: "2026-11-14T00:00:00.000Z", uses: 1 },

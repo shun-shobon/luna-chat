@@ -27,9 +27,10 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 
 ## システムプロンプト
 
-エージェントのセッションを開くたびに、固定の開発者指示、`.agents/skills/` 配下のskill一覧（Agent Skillsの `SKILL.md` の名前・説明・パス）、`LUNA.md` と `MEMORY.md` の全文、そのセッションの一時ディレクトリのパスをこの順に連結してシステムプロンプトとする。
+エージェントのセッションを開くたびに、固定の開発者指示、そのセッションの一時ディレクトリのパス、skill一覧（[skills.md](./skills.md)）、`LUNA.md` と `MEMORY.md` の全文をこの順に連結してシステムプロンプトとする。
 
 - 作業エージェントは `LUNA.md` と `MEMORY.md` を読み込まず、タスクに必要な時に自分で読む。
+- 開いた後に変わったskill一覧は、会話の途中のsystemメッセージで渡し直す。`LUNA.md` と `MEMORY.md` は開いた時の版のままとし、会話セッションへは `memory_changed` で変化を渡す（[SPEC.md](./SPEC.md)）。
 - skillの本文、日次記憶 `memory/YYYY-MM-DD.md`、トピック記憶 `memory/topics/*.md` は事前に読み込まず、エージェントが必要な時に読む。
 - 開発者指示は実行元の区分（[tools.md](./tools.md)）ごとに固定で、`src/runtime/session-instructions.ts` が組み立てる。会話とイベント実行で指示を分け、その区分に渡すツールの使い方だけを書く。Home Assistantの接続や `[voice]` を設定した場合は、その使い方を加える。
 - 開発者指示はエージェントを二人称で指し、名前・人格・性別に触れない。名前と人格は `LUNA.md` だけで決まり、利用者やエージェントが書き換えれば次のセッションから変わる。
@@ -82,7 +83,7 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 `luna-chat replay --scenes <file> --out <ディレクトリ> <名前>=<ディレクトリ>...` は、記録した入力を会話の指示で再生し、指示の違いによる振る舞いを比べる。エージェントが自分の人格や記憶の変更案を確かめるのにも使う。
 
 - 場面ファイルはJSONの配列で、各場面は `{ id, note?, inputs: [{ kind, text }] }`。`inputs` は会話の記録の `luna_input` と同じ形で、1回の実行に渡す入力の列とする。
-- 位置引数の指示の組（`<名前>=<ディレクトリ>`）ごとに、そのディレクトリの `LUNA.md` と `MEMORY.md` を、Discordの会話と同じ開発者指示と現在のワークスペースのskill一覧に連結してシステムプロンプトとする。指示の組は1つ以上、名前は重複不可。
+- 位置引数の指示の組（`<名前>=<ディレクトリ>`）ごとに、そのディレクトリの `LUNA.md` と `MEMORY.md` を、Discordの会話と同じ開発者指示と現在のskill一覧に連結してシステムプロンプトとする。指示の組は1つ以上、名前は重複不可。
 - モデルは `[models.conversation]`、リクエストのタイムアウトは `request_timeout_ms` を使う。資格情報は通常の実行と同じものを使う。
 - ツールはDiscordの会話と同じものを渡すが、外へ作用させない。Discordへの投稿・編集・削除・リアクション、会話の委任、タスクの作成・指示・取消は呼び出しを記録して成功を返す。タスクの検索は記録して空の一覧を返し、タスクの閲覧は記録して失敗を返す。Home Assistantのツールは渡さない。`exec_command`・`write_stdin`・`stop_background`・`edit`・`write`・`image_gen` は実行せずに記録して成功を返す。`read`・`view_image`・`web_run` は実際に実行する。Discordの履歴の読み取りは空を返す。
 - 1つの場面でツール呼び出しが12回に達したら、その場面の実行を打ち切る。
@@ -99,6 +100,13 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 
 - pi の Agent は自動では再試行せず、既定ではタイムアウトも持たない。`streamFn` を包んで `request_timeout_ms` と `maxRetries: 0` を渡す。
 - 失敗の種類は、pi のエラー文字列ではなく、レスポンスのHTTPステータスとプロバイダの生のイベントで判定する。一時的な失敗は、エラーで終わったアシスタントメッセージを記録から外して `continue()` で再開する。待機中の steer はキューに残る。
+
+### システムプロンプトの区画
+
+- `AgentSessionSpec` は、固定の `systemPrompt` と、名前付きの区画を返す `promptSections()`（`skills`・`luna`・`memory`）を持つ。アダプターは先頭の system メッセージの `sections` に区画を入れる。
+- `run` の開始時と、同じ実行の次のリクエストの前に `promptSections()` を呼び直し、会話に積まれた system メッセージから求めた今の区画と比べる。変わった区画だけを持つ system メッセージを会話の末尾に足す。先頭を書き換えないのは、そこまでのプロンプトキャッシュを保つため。
+- 途中の system メッセージを受け付けないモデルには、pi-ai と各アダプターが、先頭の system メッセージへまとめ直して送る。
+- 開き直した会話には前回の差し替えが残っているため、最初の `run` で今の区画との差を渡し直す。
 
 ### 圧縮と記録
 

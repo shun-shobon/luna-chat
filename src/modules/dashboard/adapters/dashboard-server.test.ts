@@ -157,6 +157,7 @@ const SNAPSHOT: DashboardSnapshot = {
 	homeAssistant: null,
 	startedAt: "2026-10-19T23:00:00.000Z",
 	tasks: { running: 0, tasks: [] },
+	skills: { skills: [], problems: [] },
 	workspace: {
 		disk: { totalBytes: 100, freeBytes: 40 },
 		trash: [{ date: "2026-11-14", deleteOn: "2026-11-28", entries: ["old"] }],

@@ -25,6 +25,7 @@ describe("DashboardService", () => {
 			events: [],
 			generatedAt: "2026-10-20T01:00:00.000Z",
 			homeAssistant: HOME_ASSISTANT_STATUS,
+			skills: { skills: [], problems: ["壊れたskill"] },
 			startedAt: "2026-10-20T00:00:00.000Z",
 			tasks: { running: 0, tasks: [] },
 			workspace: {
@@ -88,6 +89,7 @@ const SOURCES: DashboardSourcePort = {
 	conversations: () => [],
 	events: () => [],
 	homeAssistant: () => HOME_ASSISTANT_STATUS,
+	skills: () => ({ skills: [], problems: ["壊れたskill"] }),
 	tasks: () => ({ running: 0, tasks: [] }),
 	workspace: () => ({
 		disk: { totalBytes: 100, freeBytes: 40 },

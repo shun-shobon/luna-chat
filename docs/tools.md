@@ -26,6 +26,7 @@ Discordへ直接書き込めるのはDiscordの会話だけとする。それ以
 | `view_image`                                                                                              | 画像ファイルを読み、必要なら縮小してエージェントへ渡す                                                                  | ◯       | ◯    | ◯      | ◯      | ◯    |
 | `web_run`                                                                                                 | Web検索・ページの閲覧（ChatGPTのバックエンドを使う）                                                                    | ◯       | ◯    | ◯      | ◯      | ◯    |
 | `image_gen`                                                                                               | 画像の生成・編集。結果を一時ディレクトリへ保存する                                                                      | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `load_skill`                                                                                              | skillの本文の読み込み（[skills.md](./skills.md)）                                                                       | ◯       | ◯    | ◯      | ◯      | ◯    |
 | `wait`                                                                                                    | 指定秒数の待機                                                                                                          | ◯       | ◯    | ◯      | ◯      | ◯    |
 | `read_message_history` / `list_channels` / `list_guild_emojis`                                            | Discordの読み取り（[discord.md](./discord.md)）                                                                         | ◯       | ◯    | ◯      | ◯      | ◯    |
 | `ha_list_entities` / `ha_get_state` / `ha_list_services` / `ha_call_service`                              | Home Assistantの状態の取得と操作（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ                | ◯       | ◯    | ◯      | ◯      | ◯    |
@@ -37,11 +38,9 @@ Discordへ直接書き込めるのはDiscordの会話だけとする。それ以
 | `assist_respond`                                                                                          | Assistへの返答（[home-assistant.md](./home-assistant.md)）                                                              | ×       | ×    | ◯      | ×      | ×    |
 | `task_report`                                                                                             | 作業エージェントからの報告                                                                                              | ×       | ×    | ×      | ×      | ◯    |
 
-ツールの引数に `.agents/skills/<名前>/SKILL.md` のパスが含まれる `read` と `exec_command` の呼び出しを、そのskillの使用として `LUNA_HOME/state/skill-usage.json`（skill名ごとの最終使用時刻と回数）に記録する。日次整理が使われていないskillを見つけるのに使う。
-
 ## 長い結果
 
-汎用ツール（シェル、`read`/`edit`/`write`、`view_image`、`web_run`、`image_gen`）を除くツールの成功した結果が30000文字を超えたら、全文をセッションの一時ディレクトリの `tool-results/` に保存し、エージェントへは結果の代わりに次の文を返す。汎用ツールはそれぞれ出力の上限を持つため対象にしない。失敗の結果は短く、全文が立て直しに要るため対象にしない。
+汎用ツール（シェル、`read`/`edit`/`write`、`view_image`、`web_run`、`image_gen`、`load_skill`）を除くツールの成功した結果が30000文字を超えたら、全文をセッションの一時ディレクトリの `tool-results/` に保存し、エージェントへは結果の代わりに次の文を返す。汎用ツールはそれぞれ出力の上限を持つか、`load_skill` のように全文が要るため対象にしない。失敗の結果は短く、全文が立て直しに要るため対象にしない。
 
 ```text
 Result too large (43239 characters). Full result saved to: /tmp/luna/<セッションID>/tool-results/list_channels-<UUID>.json
@@ -59,7 +58,7 @@ Preview (first 2000 characters):
 
 エージェントのセッションを開くたびに、OSの一時ディレクトリ（Node.jsの `os.tmpdir()`）の下に `luna/<セッションID>/` を作る。エージェントは試行環境・途中のコピー・ダウンロードした素材をここに作り、残したいものをワークスペースへ移す。
 
-- パスはシステムプロンプトの末尾で伝える。
+- パスはシステムプロンプトで伝える。
 - シェルツールの子プロセスには、このパスを `TMPDIR` として渡す。
 - `image_gen` の結果は `generated_images/`、バックグラウンド実行の出力は `background/`、長い結果は `tool-results/` に保存する。
 - Lunaは一時ディレクトリを削除しない。セッションを閉じた後も残り、消すのはOSの一時ファイルの掃除（systemd-tmpfiles の定期削除や起動時の削除など）に任せる。
@@ -128,10 +127,9 @@ type BackgroundExit = {
 - 長い結果の保存は、アダプターが `spec.tools` を pi のツールへ変換するときに包む。保存先の一時ディレクトリがアダプターの中で決まるため。
 - `defineTool` はzodの入力スキーマで1回だけ検証し、パラメータのJSON Schemaは `z.toJSONSchema` で作る。ツール名は集合の中で一意でなければならない。
 - ツールの失敗（検証エラー・例外）は `isError` の結果としてエージェントへ返し、実行は止めない。成功と失敗は `tool.succeeded`・`tool.failed` としてログに残す。
-- 汎用ツール（シェル、`read`/`edit`/`write`、`view_image`、`web_run`、`image_gen`）は、エージェントのアダプターが `spec.harnessTools` に応じて作る。
+- 汎用ツール（シェル、`read`/`edit`/`write`、`view_image`、`web_run`、`image_gen`、`load_skill`）は、エージェントのアダプターが `spec.harnessTools` に応じて作る。
 - JSON文字列の引数の読み直しは、piのツールへ変換するとき（`toPiAgentTool`）に `prepareArguments` として付ける。piが自前のスキーマで検証してからツールを呼ぶため、`defineTool` のzodの検証では間に合わない。pi-coding-agentのツールをそのまま使う `read`/`edit`/`write`/`view_image` には付けない。
 - 一時ディレクトリのパスは、システムプロンプトを組み立てる `session-factory` ではなくアダプターが書き足す。セッションIDがアダプターの中で決まるため。
-- skillの使用記録は `read` と `exec_command` を包んで取る。記録の失敗はログに残してツールの実行は止めない。
 
 ### バックグラウンド実行
 

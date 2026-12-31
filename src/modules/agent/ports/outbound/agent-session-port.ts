@@ -43,7 +43,8 @@ export type HarnessToolName =
 	| "write"
 	| "view_image"
 	| "web_run"
-	| "image_gen";
+	| "image_gen"
+	| "load_skill";
 
 export type AgentSessionKind = "conversation" | "event" | "worker";
 
@@ -52,6 +53,8 @@ export type AgentSessionSpec = Readonly<{
 	label: string;
 	cwd: string;
 	systemPrompt: string;
+	// システムプロンプトの続きを名前付きの区画で返す。リクエストの前に呼び直し、変わった区画だけを会話の途中で差し替える。
+	promptSections: () => Readonly<Record<string, string>>;
 	model: ModelSelection;
 	tools: readonly AgentTool[];
 	harnessTools: readonly HarnessToolName[];

@@ -7,8 +7,12 @@ import type {
 	PrepareRequestContext,
 	StreamFn,
 } from "@earendil-works/pi-agent-core";
-import { cleanupSessionResources } from "@earendil-works/pi-ai";
-import type { Api, Message, Model, Models } from "@earendil-works/pi-ai";
+import {
+	cleanupSessionResources,
+	createInitialSystemMessage,
+	toToolDeclaration,
+} from "@earendil-works/pi-ai";
+import type { Api, Message, Model, Models, SystemMessage } from "@earendil-works/pi-ai";
 import { shouldCompact } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 
@@ -37,6 +41,7 @@ import {
 	parseProviderErrorEvent,
 } from "./pi-error-classification";
 import type { RequestFailureSignals } from "./pi-error-classification";
+import { createSectionUpdate } from "./pi-prompt-sections";
 import type { TranscriptWriter } from "./pi-transcript";
 import type { RestoredConversation } from "./pi-transcript-restore";
 
@@ -153,7 +158,7 @@ export class PiAgentSession implements AgentSession {
 
 		this.#agent = new Agent({
 			initialState: {
-				systemPrompt: input.spec.systemPrompt,
+				messages: [createSystemMessage(input.spec, input.tools)],
 				model: resolveModel(input.models, input.spec.model),
 				thinkingLevel: input.spec.model.thinking,
 				tools: [...input.tools],
@@ -161,6 +166,8 @@ export class PiAgentSession implements AgentSession {
 			convertToLlm: toLlmMessages,
 			transformContext: (messages) => Promise.resolve(this.#transformContext(messages)),
 			streamFn: this.#streamFn,
+			prepareNextTurnWithContext: ({ context }) =>
+				Promise.resolve({ messages: this.#sectionUpdates(context.messages) }),
 			prepareRequest: (request) => Promise.resolve(this.#prepareRequest(request)),
 			steeringMode: "all",
 			followUpMode: "all",
@@ -332,7 +339,10 @@ export class PiAgentSession implements AgentSession {
 		this.#setPhase("running");
 
 		const timestamp = this.#input.now().getTime();
-		await this.#agent.prompt(messages.map((message) => createLunaInputMessage(message, timestamp)));
+		await this.#agent.prompt([
+			...this.#sectionUpdates(this.#agent.state.messages),
+			...messages.map((message) => createLunaInputMessage(message, timestamp)),
+		]);
 
 		let transientAttempts = 0;
 		while (true) {
@@ -455,6 +465,16 @@ export class PiAgentSession implements AgentSession {
 		return { model: this.#agent.state.model, thinkingLevel: this.#agent.state.thinkingLevel };
 	}
 
+	// 先頭の system は書き換えず末尾に足し、そこまでのプロンプトキャッシュを保つ。
+	#sectionUpdates(messages: readonly AgentMessage[]): AgentMessage[] {
+		const update = createSectionUpdate(
+			messages,
+			this.#spec.promptSections(),
+			this.#input.now().getTime(),
+		);
+		return update === undefined ? [] : [update];
+	}
+
 	// 圧縮を重ねても引き継ぎが劣化しないよう、前回の引き継ぎではなく元のメッセージから毎回作り直す。
 	#compactIfNeeded(messages: readonly AgentMessage[]): void {
 		const usage = findLastPromptUsage(messages);
@@ -570,6 +590,15 @@ export class PiAgentSession implements AgentSession {
 			throw new SessionClosedError(this.id);
 		}
 	}
+}
+
+function createSystemMessage(
+	spec: AgentSessionSpec,
+	tools: readonly AnyPiAgentTool[],
+): SystemMessage {
+	const message = createInitialSystemMessage(spec.systemPrompt, tools.map(toToolDeclaration));
+	if (message === undefined) throw new Error("Agent session needs a system prompt");
+	return { ...message, sections: spec.promptSections() };
 }
 
 function extractFinalText(message: AgentMessage | undefined): string | null {

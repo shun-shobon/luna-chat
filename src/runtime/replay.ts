@@ -18,19 +18,23 @@ import {
 	createDiscordWriteToolProvider,
 } from "../modules/discord/adapters/discord-tool-provider";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
+import { createLoadSkillTool } from "../modules/skill/adapters/load-skill-tool";
+import type { SkillCatalog } from "../modules/skill/adapters/skill-catalog";
+import { formatSkillList } from "../modules/skill/domain/skill";
 import { createTaskBoardToolProvider } from "../modules/task/adapters/task-tool-provider";
 import type { WorkerCatalog } from "../modules/task/domain/task";
 import { createToolSet } from "../modules/tool/application/tool-set";
 import { readWorkspaceConfig } from "../modules/workspace/adapters/config-toml";
 import { resolveLunaHome } from "../modules/workspace/adapters/initialize-workspace";
-import { readWorkspaceSkillsPrompt } from "../modules/workspace/adapters/workspace-skills";
 import { readWorkspaceBaseInstructions } from "../modules/workspace/application/workspace-instructions";
 import {
 	createAgentModels,
 	createChatGptBackend,
 	createReplayHarnessTools,
+	createSkillCatalog,
 	workerCatalogOf,
 } from "./agent-runtime";
+import type { SkillDirectories } from "./agent-runtime";
 import { buildSystemPrompt } from "./session-factory";
 import { SESSION_DEVELOPER_INSTRUCTIONS } from "./session-instructions";
 
@@ -45,6 +49,7 @@ const REPLAY_HARNESS_TOOLS: readonly HarnessToolName[] = [
 	"view_image",
 	"web_run",
 	"image_gen",
+	"load_skill",
 ];
 
 const replaySceneSchema = z.strictObject({
@@ -81,6 +86,7 @@ export async function runReplay(input: {
 	requestTimeoutMs: number;
 	scenes: readonly ReplayScene[];
 	scratchRoot: string;
+	skills: SkillCatalog;
 	transcriptDir: string;
 	variants: readonly ReplayVariant[];
 	workers: WorkerCatalog;
@@ -92,6 +98,8 @@ export async function runReplay(input: {
 		calls.push({ tool, arguments: argumentsValue });
 		if (calls.length >= MAX_CALLS_PER_SCENE) void session?.abort();
 	};
+	// 再生での読み込みは使用記録に数えない。
+	const loadSkill = createLoadSkillTool({ catalog: input.skills, onLoaded: () => {} });
 	const runtime = new PiAgentRuntime({
 		models: input.models,
 		transcriptDir: input.transcriptDir,
@@ -102,7 +110,7 @@ export async function runReplay(input: {
 			compaction: { reserveTokens: 16_384, keepRecentTokens: 20_000 },
 		}),
 		createHarnessTools: (spec, context) =>
-			createReplayHarnessTools(spec, context, input.backend, record),
+			createReplayHarnessTools(spec, context, input.backend, loadSkill, record),
 		hasCredentials: () => true,
 		logger: silentLogger,
 		now: () => new Date(),
@@ -121,6 +129,7 @@ export async function runReplay(input: {
 				label: `replay:${scene.id}:${variant.name}`,
 				cwd: input.cwd,
 				systemPrompt: variant.systemPrompt,
+				promptSections: () => ({}),
 				model: input.model,
 				tools,
 				harnessTools: REPLAY_HARNESS_TOOLS,
@@ -194,6 +203,7 @@ export async function runReplayCommand(
 	options: Readonly<{
 		scenesPath: string;
 		outDir: string;
+		skillDirectories: SkillDirectories;
 		variants: ReadonlyArray<Readonly<{ name: string; dir: string }>>;
 	}>,
 ): Promise<void> {
@@ -201,7 +211,12 @@ export async function runReplayCommand(
 	const workspaceDir = resolve(lunaHomeDir, "workspace");
 	const config = await readWorkspaceConfig(resolve(lunaHomeDir, "config.toml"));
 	const scenes = replayScenesSchema.parse(JSON.parse(await readFile(options.scenesPath, "utf8")));
-	const skills = readWorkspaceSkillsPrompt(workspaceDir);
+	const skillCatalog = createSkillCatalog({
+		logger: silentLogger,
+		skillDirectories: options.skillDirectories,
+		workspaceDir,
+	});
+	const skills = formatSkillList(skillCatalog.scan().skills);
 	const variants = await Promise.all(
 		options.variants.map(async (variant) => {
 			const instructions = await readWorkspaceBaseInstructions(resolve(variant.dir));
@@ -229,6 +244,7 @@ export async function runReplayCommand(
 			requestTimeoutMs: config.agent.requestTimeoutMs,
 			scenes,
 			scratchRoot: join(workDir, "scratch"),
+			skills: skillCatalog,
 			transcriptDir: join(workDir, "sessions"),
 			variants,
 			workers: workerCatalogOf(config.models.worker),

@@ -190,6 +190,21 @@ const workspaceSchema = z.object({
 		.readonly(),
 });
 
+const skillLibrarySchema = z.object({
+	skills: z
+		.array(
+			z.object({
+				name: z.string(),
+				description: z.string(),
+				source: z.enum(["workspace", "user", "builtin"]),
+				filePath: z.string(),
+				usage: z.object({ lastUsedAt: z.string(), uses: z.number() }).nullable(),
+			}),
+		)
+		.readonly(),
+	problems: z.array(z.string()).readonly(),
+});
+
 const activityRecordSchema = z.object({
 	seq: z.number(),
 	timestamp: z.string(),
@@ -218,6 +233,7 @@ export const snapshotResponseSchema = z.object({
 	}),
 	automation: automationSchema,
 	homeAssistant: homeAssistantSchema.nullable(),
+	skills: skillLibrarySchema,
 	workspace: workspaceSchema,
 	activity: z.array(activityRecordSchema).readonly(),
 });

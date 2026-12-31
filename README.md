@@ -141,15 +141,15 @@ Lunaは、agyがモデルとの通信に使う未文書のAPIをローカルの�
     ├── users/README.md    # * 利用者ごとのメモの書き方
     ├── HEARTBEAT.md       # ハートビートで確認するチェックリスト
     ├── AGENDA.md          # 続けたいこと・約束・関心の一覧
-    ├── .agents/skills/    # エージェントが必要な時に読む手順
-    │   ├── cron/          # cron.tomlの編集
-    │   ├── heartbeat/     # HEARTBEAT.mdの運用
+    ├── .agents/skills/    # エージェントが必要な時に読む手順（自分で書き足す）
     │   ├── self-review/   # * 週次の見直し（会話を振り返ってLUNA.md・MEMORY.mdを直す）
     │   └── x-status-fetch/  # * Xの投稿の取得
     ├── cron.toml          # 定期実行タスクの設定（週次の見直しを含む）
     ├── intents.toml       # 話題をきっかけにする予定（任意。初回には生成しない）
     └── home-assistant.toml  # 状態変化で起動するHome Assistantのエンティティ（任意。初回には生成しない）
 ```
+
+skillは、`workspace/.agents/skills/` のほかに `~/.agents/skills/` からも読み込みます。cronやハートビートの編集、skillの作成の手順はLunaに組み込まれています。使えるskillと読み込んだ回数は、ダッシュボードの「スキル」タブで確認できます。
 
 週次の見直しは、毎週日曜15:00に直近7日の会話から人の反応を拾い、`LUNA.md`・`MEMORY.md` の変更案を `luna-chat replay` で現行と比べ、よくなった時だけエージェント自身が反映します。変更前のファイルと比較の結果は `workspace/output/self-review/<日付>/` に残ります。止めたい時は `cron.toml` の `self-review-weekly` を `enabled = false` にしてください。
 

@@ -80,6 +80,10 @@ import { IntentMatcher } from "../modules/intent/application/intent-matcher";
 import { createPinoLogger } from "../modules/observability/adapters/pino-logger";
 import { RecentLogBuffer } from "../modules/observability/adapters/recent-log-buffer";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
+import { createLoadSkillTool } from "../modules/skill/adapters/load-skill-tool";
+import { SkillLibrary } from "../modules/skill/adapters/skill-library";
+import { SkillUsageStore } from "../modules/skill/adapters/skill-usage-store";
+import { formatSkillList } from "../modules/skill/domain/skill";
 import { JsonFileTaskStore } from "../modules/task/adapters/json-file-task-store";
 import {
 	createTaskBoardToolProvider,
@@ -109,9 +113,7 @@ import {
 	readWorkspaceSchedule,
 	removeWorkspaceScheduleJob,
 } from "../modules/workspace/adapters/schedule-toml";
-import { SkillUsageStore } from "../modules/workspace/adapters/skill-usage-store";
 import { WorkspaceConfigStore } from "../modules/workspace/adapters/workspace-config-store";
-import { readWorkspaceSkillsPrompt } from "../modules/workspace/adapters/workspace-skills";
 import {
 	TRASH_RETENTION_DAYS,
 	WorkspaceTrash,
@@ -125,10 +127,12 @@ import {
 	createChatGptBackend,
 	modelSelectionsOf,
 	createPiAgentRuntime,
+	createSkillCatalog,
 	createUsagePollers,
 	validateModelSelections,
 	workerCatalogOf,
 } from "./agent-runtime";
+import type { SkillDirectories } from "./agent-runtime";
 import type { RuntimeAdapters } from "./runtime-adapters";
 import { readRuntimeEnvironment } from "./runtime-environment";
 import { buildSystemPrompt, createSessionFactory } from "./session-factory";
@@ -161,6 +165,7 @@ export async function startLunaApplication(
 		startupSignal?: AbortSignal;
 		templatesDir: string;
 		dashboardAssetsDir: string;
+		skillDirectories: SkillDirectories;
 	}>,
 ): Promise<LunaApplication> {
 	const { adapters } = options;
@@ -265,6 +270,17 @@ export async function startLunaApplication(
 	});
 	const releaseTools = sessionProfiles.release;
 	const backend = createChatGptBackend(models);
+	const skillCatalog = createSkillCatalog({
+		logger,
+		skillDirectories: options.skillDirectories,
+		workspaceDir: workspace.workspaceDir,
+	});
+	const skillLibrary = new SkillLibrary({
+		catalog: skillCatalog,
+		logger,
+		now: () => new Date(),
+		usage: new SkillUsageStore(resolve(workspace.lunaHomeDir, "state", "skill-usage.json")),
+	});
 	const memoryViews = new MemoryFileViews(workspace.workspaceDir);
 	const agent = createPiAgentRuntime({
 		backend,
@@ -274,7 +290,10 @@ export async function startLunaApplication(
 		parentEnvironment: process.env,
 		recordToolInput: (sessionId, texts) => memoryViews.recordToolInput(sessionId, texts),
 		requestTimeoutMs: () => config.current.agent.requestTimeoutMs,
-		skillUsage: new SkillUsageStore(resolve(workspace.lunaHomeDir, "state", "skill-usage.json")),
+		loadSkill: createLoadSkillTool({
+			catalog: skillCatalog,
+			onLoaded: (name) => skillLibrary.recordLoaded(name),
+		}),
 	});
 	validateModelSelections(agent, modelSelectionsOf(workspace.config.models));
 	const usagePollers = createUsagePollers({
@@ -294,7 +313,7 @@ export async function startLunaApplication(
 		fastMode: (origin) =>
 			origin.kind === "conversation" && (voice?.isBound(origin.session.key) ?? false),
 		profiles: sessionProfiles.profiles,
-		readSkillsPrompt: () => readWorkspaceSkillsPrompt(workspace.workspaceDir),
+		readSkillList: () => formatSkillList(skillCatalog.scan().skills),
 		trackConversationMemory: (sessionId, files) => memoryViews.track(sessionId, files),
 		workspaceDir: workspace.workspaceDir,
 	});
@@ -565,6 +584,7 @@ export async function startLunaApplication(
 					agent: () => agent.status(),
 					homeAssistant: () => homeAssistant?.watcher.status() ?? null,
 					automation: () => automation.snapshot(),
+					skills: () => skillLibrary.status(),
 					workspace: () => trash.status(),
 					conversationName: (sessionKey) => conversationNames.nameOf(sessionKey),
 					conversations: () => coordinator.snapshot(),
