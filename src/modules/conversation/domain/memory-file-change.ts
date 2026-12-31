@@ -1,5 +1,5 @@
-// LUNA.md・MEMORY.md と、memory/ 以下の日次メモやトピック。ワークスペースからの相対パス。
-export type MemoryFileName = "LUNA.md" | "MEMORY.md" | `memory/${string}.md`;
+// LUNA.md・MEMORY.md と、memory/ 以下の日次メモやトピック、users/ の人ごとのメモ。ワークスペースからの相対パス。
+export type MemoryFileName = "LUNA.md" | "MEMORY.md" | `memory/${string}.md` | `users/${string}.md`;
 
 export function isMemoryFileName(name: string): name is MemoryFileName {
 	return (

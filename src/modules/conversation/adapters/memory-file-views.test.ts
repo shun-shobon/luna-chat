@@ -74,6 +74,50 @@ describe("MemoryFileViews", () => {
 		]);
 	});
 
+	it("人のメモを、短ければ全文、長ければ文字数だけで、1度だけ渡す", async () => {
+		const { views } = await setup({
+			"LUNA.md": "私はルナ",
+			"MEMORY.md": MEMORY,
+			"users/1.md": "あ".repeat(3_000),
+			"users/2.md": "あ".repeat(3_001),
+		});
+		views.track("session-1", files);
+
+		expect(views.notesFor("session-1", ["1", "1", "2", "3"])).toEqual([
+			{ userId: "1", file: "users/1.md", content: "あ".repeat(3_000) },
+			{ userId: "2", file: "users/2.md", characters: 3_001 },
+		]);
+		expect(views.notesFor("session-1", ["1", "2", "3"])).toEqual([]);
+		expect(views.changesFor("session-1")).toEqual([]);
+		expect(views.notesFor("unknown", ["1"])).toEqual([]);
+	});
+
+	it("全文を渡したメモの変化だけを、ほかの記憶と同じく渡す", async () => {
+		const { workspaceDir, views } = await setup({
+			"LUNA.md": "私はルナ",
+			"MEMORY.md": MEMORY,
+			"users/1.md": "- 猫が好き",
+			"users/2.md": "あ".repeat(3_001),
+			"users/3.md": "- 鳥が好き",
+		});
+		views.track("session-1", files);
+		views.notesFor("session-1", ["1", "2"]);
+
+		await appendFile(join(workspaceDir, "users/1.md"), "\n- 犬も好き");
+		await appendFile(join(workspaceDir, "users/2.md"), "\n- 魚も好き");
+		await appendFile(join(workspaceDir, "users/3.md"), "\n- 虫も好き");
+		expect(views.changesFor("session-1")).toEqual([
+			{ file: "users/1.md", added: ["- 犬も好き"], removed: [] },
+		]);
+
+		views.recordToolInput("session-1", ["- 自分で書いた"]);
+		await appendFile(join(workspaceDir, "users/1.md"), "\n- 自分で書いた");
+		expect(views.changesFor("session-1")).toEqual([]);
+		await rm(join(workspaceDir, "users/1.md"));
+		expect(views.changesFor("session-1")).toEqual([{ file: "users/1.md", content: null }]);
+		expect(views.changesFor("session-1")).toEqual([]);
+	});
+
 	it("消えたファイルは null にし、忘れたセッションや知らないセッションには何も返さない", async () => {
 		const { workspaceDir, views } = await setup({ "MEMORY.md": MEMORY });
 		views.track("session-1", files);

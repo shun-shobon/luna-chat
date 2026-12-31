@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type { ConversationSession } from "../../conversation/domain/conversation-session";
 import type { LunaEvent } from "../../event/domain/luna-event";
 import {
@@ -6,6 +8,7 @@ import {
 	parseConversationScopeKey,
 } from "./conversation-scope";
 import type { ConversationScope } from "./conversation-scope";
+import { discordIdSchema } from "./discord-id";
 import type { DiscordMessage, DiscordReactionEmoji } from "./discord-message";
 
 export const DISCORD_EVENT_SOURCE = "discord/main";
@@ -45,6 +48,16 @@ export function createDiscordMessageEvent(
 		occurredAt: message.timestamp,
 		data: { scope: session.context, message },
 	};
+}
+
+const speakerSchema = z.object({
+	message: z.object({ author: z.object({ id: discordIdSchema }) }),
+});
+
+// 投稿した人。編集やリアクションなど、発言でない入力では空。
+export function discordSpeakersOf(event: LunaEvent): readonly string[] {
+	if (event.type !== DISCORD_MESSAGE_CREATED_EVENT_TYPE) return [];
+	return [speakerSchema.parse(event.data).message.author.id];
 }
 
 export function createDiscordMessageEditedEvent(

@@ -3,15 +3,20 @@ import { join, resolve, sep } from "node:path";
 
 import { describeMemoryFileChange, isMemoryFileName } from "../domain/memory-file-change";
 import type { MemoryFileChange, MemoryFileName } from "../domain/memory-file-change";
+import type { UserNotes } from "../domain/user-notes";
 import type { ConversationMemoryPort } from "../ports/conversation-memory-port";
 
 // 自分で書いた行を見分けるために残す、ツール呼び出しの引数の量。古いものから捨てる。
 const OWN_TEXT_LIMIT = 256 * 1024;
+// 全文を渡すメモの長さ（文字数）。docs/SPEC.md で定めたもの。
+const NOTES_LENGTH_LIMIT = 3_000;
 
 type Files = ReadonlyMap<MemoryFileName, string>;
 
 type SessionView = {
 	seen: Files;
+	// メモを渡したか、ないことを確かめた人。
+	readonly introduced: Set<string>;
 	ownTexts: string[];
 	ownLength: number;
 };
@@ -36,7 +41,7 @@ export class MemoryFileViews implements ConversationMemoryPort {
 		const seen = new Map(this.#readAll());
 		setOrDelete(seen, "LUNA.md", files.luna);
 		setOrDelete(seen, "MEMORY.md", files.memory);
-		this.#views.set(sessionId, { seen, ownTexts: [], ownLength: 0 });
+		this.#views.set(sessionId, { seen, introduced: new Set(), ownTexts: [], ownLength: 0 });
 	}
 
 	// セッションのツール呼び出しの引数。ここに含まれる行は、そのセッションへ差分として戻さない。
@@ -55,7 +60,10 @@ export class MemoryFileViews implements ConversationMemoryPort {
 	changesFor(sessionId: string): readonly MemoryFileChange[] {
 		const view = this.#views.get(sessionId);
 		if (view === undefined) return [];
-		const current = this.#readAll();
+		const current = new Map(this.#readAll());
+		for (const file of view.seen.keys()) {
+			if (isUserNotes(file)) setOrDelete(current, file, this.#read(file));
+		}
 		const ownText = view.ownTexts.join("\n");
 		const files = new Set([...view.seen.keys(), ...current.keys()]);
 		const changes = [...files].toSorted().flatMap((file) => {
@@ -69,6 +77,22 @@ export class MemoryFileViews implements ConversationMemoryPort {
 		});
 		view.seen = current;
 		return changes;
+	}
+
+	notesFor(sessionId: string, userIds: readonly string[]): readonly UserNotes[] {
+		const view = this.#views.get(sessionId);
+		if (view === undefined) return [];
+		return [...new Set(userIds)].flatMap((userId): UserNotes[] => {
+			if (view.introduced.has(userId)) return [];
+			const file: MemoryFileName = `users/${userId}.md`;
+			const content = this.#read(file);
+			view.introduced.add(userId);
+			if (content === undefined) return [];
+			if (content.length > NOTES_LENGTH_LIMIT)
+				return [{ userId, file, characters: content.length }];
+			view.seen = new Map([...view.seen, [file, content]]);
+			return [{ userId, file, content }];
+		});
 	}
 
 	forget(sessionId: string): void {
@@ -118,6 +142,10 @@ export class MemoryFileViews implements ConversationMemoryPort {
 			throw error;
 		}
 	}
+}
+
+function isUserNotes(file: MemoryFileName): boolean {
+	return file.startsWith("users/");
 }
 
 function setOrDelete(

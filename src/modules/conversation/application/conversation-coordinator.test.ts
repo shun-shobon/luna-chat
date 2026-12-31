@@ -21,6 +21,7 @@ import type {
 } from "../../tool/ports/agent-session-factory-port";
 import type { ConversationSession } from "../domain/conversation-session";
 import type { MemoryFileChange } from "../domain/memory-file-change";
+import type { UserNotes } from "../domain/user-notes";
 import type { ConversationHistoryPort } from "../ports/conversation-history-port";
 import type { OpenConversation, StoppedConversations } from "../ports/conversation-state-port";
 import { ConversationCoordinator } from "./conversation-coordinator";
@@ -743,6 +744,84 @@ describe("ConversationCoordinator", () => {
 		});
 	});
 
+	describe("話している人のメモ", () => {
+		const notes: UserNotes = { userId: "by-100", file: "users/by-100.md", content: "- 猫が好き" };
+		const notesMessage: AgentInputMessage = {
+			kind: "user_notes",
+			text: JSON.stringify({ notes: [notes] }),
+		};
+
+		it("新しいセッションでは、履歴の後、投稿の前に渡す", async () => {
+			const harness = createHarness({
+				history: { fetchBefore: vi.fn(async () => [event("90", "2026-07-22T23:59:00.000Z")]) },
+			});
+			harness.memory.notesFor.mockReturnValueOnce([notes]);
+
+			harness.accept("100", "2026-07-23T00:00:00.000Z");
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.advance(100);
+
+			// 履歴に出てくるだけの人の分は求めない。
+			expect(harness.memory.notesFor).toHaveBeenCalledExactlyOnceWith("session-1", [
+				"by-100",
+				"by-101",
+			]);
+			expect(harness.runs[0]?.messages.map(({ kind }) => kind)).toEqual([
+				"history",
+				"user_notes",
+				"discord_message",
+				"discord_message",
+				"worker_board",
+			]);
+			expect(harness.runs[0]?.messages[1]).toEqual(notesMessage);
+		});
+
+		it("開いているセッションの次の実行と、実行中の投稿では、記憶の変化の後に渡す", async () => {
+			const harness = createHarness();
+			await harness.startFirstRun("100");
+			const change: MemoryFileChange = { file: "MEMORY.md", added: ["新しい行"], removed: [] };
+
+			harness.memoryChanges.push(change);
+			harness.memory.notesFor.mockReturnValueOnce([notes]);
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.flush();
+			expect(harness.sessions[0]?.steer.mock.calls.map(([message]) => message.kind)).toEqual([
+				"memory_changed",
+				"user_notes",
+				"discord_message",
+			]);
+
+			harness.finishRun(0);
+			await harness.flush();
+			harness.memoryChanges.push(change);
+			harness.memory.notesFor.mockReturnValueOnce([notes]);
+			harness.accept("102", "2026-07-23T00:00:02.000Z");
+			await harness.advance(100);
+			expect(harness.runs[1]?.messages.map(({ kind }) => kind)).toEqual([
+				"memory_changed",
+				"user_notes",
+				"discord_message",
+				"worker_board",
+			]);
+		});
+
+		it("読めなければ記録して、添えずに続ける", async () => {
+			const harness = createHarness();
+			const failure = new Error("EACCES");
+			harness.memory.notesFor.mockImplementationOnce(() => {
+				throw failure;
+			});
+
+			await harness.startFirstRun("100");
+
+			expect(harness.runs[0]?.messages.map(({ kind }) => kind)).toEqual([
+				"discord_message",
+				"worker_board",
+			]);
+			expect(harness.logs).toContainEqual(operationFailed("memory/read_notes", failure));
+		});
+	});
+
 	describe("/luna end", () => {
 		it("セッションがなければ終了を受け付けない", () => {
 			const harness = createHarness();
@@ -1364,6 +1443,7 @@ function createHarness(
 	const memoryChanges: MemoryFileChange[] = [];
 	const memory = {
 		changesFor: vi.fn((_sessionId: string) => memoryChanges.splice(0)),
+		notesFor: vi.fn((_sessionId: string, _userIds: readonly string[]): readonly UserNotes[] => []),
 		forget: vi.fn<(sessionId: string) => void>(),
 	};
 	const settings = {
@@ -1384,6 +1464,8 @@ function createHarness(
 			openSession,
 			releaseTools,
 			restoreSession,
+			speakersOf: (input) =>
+				input.type === "discord.message.created.v1" ? [`by-${input.id}`] : [],
 			states: { save: saveStopped },
 			workers: { recent },
 		},

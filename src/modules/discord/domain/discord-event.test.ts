@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
 	createDiscordConversationSession,
+	createDiscordMessageEditedEvent,
 	createDiscordMessageEvent,
 	DISCORD_EVENT_SOURCE,
 	DISCORD_MESSAGE_CREATED_EVENT_TYPE,
+	discordSpeakersOf,
 	isDiscordConversationSession,
 } from "./discord-event";
 import type { DiscordMessage } from "./discord-message";
@@ -44,6 +46,17 @@ describe("Discord event factory", () => {
 			data: { scope, message },
 		});
 	});
+});
+
+it("投稿した人だけを発言した人とし、編集では空にする", () => {
+	const session = createDiscordConversationSession(scope);
+
+	expect(discordSpeakersOf(createDiscordMessageEvent(session, message))).toEqual(["100"]);
+	expect(
+		discordSpeakersOf(
+			createDiscordMessageEditedEvent(session, { id: "e-1", editedAt: message.timestamp, message }),
+		),
+	).toEqual([]);
 });
 
 describe("isDiscordConversationSession", () => {
