@@ -1,0 +1,16 @@
+/* スキルの一覧。説明は2行まで見せ、開くと全文にする。 */
+
+.skill-description {
+	display: -webkit-box;
+	grid-column: 1 / -1;
+	overflow: hidden;
+	color: var(--muted);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+.skill[open] .skill-description {
+	-webkit-line-clamp: none;
+}

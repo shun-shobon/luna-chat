@@ -12,6 +12,7 @@ import { KpiTiles } from "./sections/header/kpi-tiles";
 import { HomeAssistantPanel } from "./sections/home-assistant/home-assistant-panel";
 import { QuotaPanel } from "./sections/quota/quota-panel";
 import { QuotaTiles } from "./sections/quota/quota-tiles";
+import { SkillsPanel } from "./sections/skills/skills-panel";
 import { isOpenTask } from "./sections/tasks/task-order";
 import { TasksPanel } from "./sections/tasks/tasks-panel";
 import { UsagePanel } from "./sections/usage/usage-panel";
@@ -54,6 +55,8 @@ function TabContent(props: TabContentProps) {
 			return <TasksPanel board={snapshot.tasks} names={snapshot.conversationNames} />;
 		case "automation":
 			return <AutomationPanel automation={snapshot.automation} events={snapshot.events} />;
+		case "skills":
+			return <SkillsPanel library={snapshot.skills} />;
 		case "usage":
 			return (
 				<div className="grid">

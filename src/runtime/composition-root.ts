@@ -584,6 +584,7 @@ export async function startLunaApplication(
 					agent: () => agent.status(),
 					homeAssistant: () => homeAssistant?.watcher.status() ?? null,
 					automation: () => automation.snapshot(),
+					skills: () => skillLibrary.status(),
 					workspace: () => trash.status(),
 					conversationName: (sessionKey) => conversationNames.nameOf(sessionKey),
 					conversations: () => coordinator.snapshot(),

@@ -5,6 +5,7 @@ import type { DiscordConversationName } from "../../discord/domain/conversation-
 import type { EventExecutionStatus } from "../../event/ports/event-execution-port";
 import type { HomeAssistantStatus } from "../../home-assistant/domain/home-assistant-status";
 import type { RecentLogRecord } from "../../observability/ports/logger-port";
+import type { SkillLibraryStatus } from "../../skill/domain/skill";
 import type { TaskBoardStatus } from "../../task/domain/task";
 import type { WorkspaceStatus } from "../../workspace/domain/workspace-status";
 
@@ -17,6 +18,7 @@ export interface DashboardSourcePort {
 	conversations(): readonly ConversationStatus[];
 	events(): readonly EventExecutionStatus[];
 	homeAssistant(): HomeAssistantStatus | null;
+	skills(): SkillLibraryStatus;
 	tasks(): TaskBoardStatus;
 	workspace(): WorkspaceStatus;
 }

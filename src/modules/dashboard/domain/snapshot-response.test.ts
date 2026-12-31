@@ -55,6 +55,18 @@ const SERVER_SNAPSHOT = {
 	events: [],
 	generatedAt: "2026-12-01T00:00:00.000Z",
 	homeAssistant: null,
+	skills: {
+		skills: [
+			{
+				name: "cron",
+				description: "予定を登録する",
+				source: "builtin",
+				filePath: "/app/builtin-skills/cron/SKILL.md",
+				usage: null,
+			},
+		],
+		problems: [],
+	},
 	startedAt: "2026-11-30T23:00:00.000Z",
 	tasks: { running: 0, tasks: [] },
 	workspace: { disk: { totalBytes: 100, freeBytes: 40 }, trash: [] },

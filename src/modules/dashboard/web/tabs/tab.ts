@@ -2,6 +2,7 @@ export const TABS = [
 	{ id: "overview", label: "概要" },
 	{ id: "tasks", label: "タスク" },
 	{ id: "automation", label: "予定" },
+	{ id: "skills", label: "スキル" },
 	{ id: "usage", label: "使用量" },
 	{ id: "activity", label: "出来事" },
 	{ id: "environment", label: "環境" },
