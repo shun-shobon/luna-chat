@@ -43,7 +43,8 @@ export type HarnessToolName =
 	| "write"
 	| "view_image"
 	| "web_run"
-	| "image_gen";
+	| "image_gen"
+	| "load_skill";
 
 export type AgentSessionKind = "conversation" | "event" | "worker";
 

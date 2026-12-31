@@ -31,16 +31,19 @@ import { UsagePoller } from "../modules/agent/adapters/outbound/pi/usage-poller"
 import { createWebRunTool } from "../modules/agent/adapters/outbound/pi/web-run-tool";
 import type {
 	AgentSessionSpec,
+	AgentTool,
 	HarnessToolName,
 	ModelSelection,
 	ProviderUsage,
 	UsageProvider,
 } from "../modules/agent/ports/outbound/agent-session-port";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
+import { SkillCatalog } from "../modules/skill/adapters/skill-catalog";
 import type { WorkerCatalog, WorkerChoice } from "../modules/task/domain/task";
-import { findSkillNames } from "../modules/workspace/adapters/skill-usage-store";
-import type { SkillUsageStore } from "../modules/workspace/adapters/skill-usage-store";
 import type { WorkerSetting, WorkspaceConfig } from "../modules/workspace/domain/workspace-config";
+
+// ワークスペースの外にあるskillの置き場所。
+export type SkillDirectories = Readonly<{ user: string; builtin: string }>;
 
 // ワークスペースのファイルを書き得るツール。引数を記憶ファイルの変化の見分けに使う。
 const WRITING_TOOLS: ReadonlySet<HarnessToolName> = new Set([
@@ -140,15 +143,8 @@ export function createPiAgentRuntime(input: {
 	// ファイルを書き得るツール（シェル、edit、write）の呼び出しの引数の文字列を渡す。
 	recordToolInput: (sessionId: string, texts: readonly string[]) => void;
 	requestTimeoutMs: () => number;
-	skillUsage: SkillUsageStore;
+	loadSkill: AgentTool;
 }): PiAgentRuntime {
-	const recordSkillUse = (names: readonly string[]): void => {
-		input.skillUsage.record(names, new Date()).catch((error: unknown) => {
-			input.logger.error("workspace.skill_usage_write_failed", {
-				error: error instanceof Error ? error.message : String(error),
-			});
-		});
-	};
 	const childEnvironment = withoutSecrets(input.parentEnvironment);
 	return new PiAgentRuntime({
 		models: input.models,
@@ -163,8 +159,10 @@ export function createPiAgentRuntime(input: {
 			},
 		}),
 		createHarnessTools: (spec, context) =>
-			createHarnessTools(spec, context, input.backend, childEnvironment, {
-				recordSkillUse,
+			createHarnessTools(spec, context, {
+				backend: input.backend,
+				environment: childEnvironment,
+				loadSkill: input.loadSkill,
 				recordToolInput: (texts) => input.recordToolInput(context.sessionId, texts),
 			}),
 		hasCredentials: () => existsSync(credentialsPath(input.lunaHomeDir)),
@@ -223,13 +221,14 @@ export function createUsagePollers(input: {
 function createHarnessTools(
 	spec: AgentSessionSpec,
 	context: HarnessToolContext,
-	backend: ChatGptBackend,
-	environment: Readonly<Record<string, string | undefined>>,
-	observers: Readonly<{
-		recordSkillUse: (names: readonly string[]) => void;
+	dependencies: Readonly<{
+		backend: ChatGptBackend;
+		environment: Readonly<Record<string, string | undefined>>;
+		loadSkill: AgentTool;
 		recordToolInput: (texts: readonly string[]) => void;
 	}>,
 ): HarnessToolSet {
+	const { backend, environment, loadSkill, recordToolInput } = dependencies;
 	const wanted = new Set<HarnessToolName>(spec.harnessTools);
 	const shell =
 		wanted.has("exec_command") || wanted.has("write_stdin") || wanted.has("stop_background")
@@ -274,35 +273,29 @@ function createHarnessTools(
 				}),
 			),
 		],
+		["load_skill", toPiAgentTool(loadSkill)],
 	];
 	return {
 		tools: candidates
 			.filter(([name]) => wanted.has(name))
-			.map(([name, tool]) => {
-				const observed = WRITING_TOOLS.has(name)
-					? observeToolInput(tool, observers.recordToolInput)
-					: tool;
-				return name === "read" || name === "exec_command"
-					? observeSkillUse(observed, observers.recordSkillUse)
-					: observed;
-			}),
+			.map(([name, tool]) =>
+				WRITING_TOOLS.has(name) ? observeToolInput(tool, recordToolInput) : tool,
+			),
 		background: shell?.background ?? NO_BACKGROUND,
 		dispose: async () => await shell?.dispose(),
 	};
 }
 
-// SKILL.md を読んだ呼び出しを、skill が使われた記録として残す。
-function observeSkillUse(
-	tool: AnyPiAgentTool,
-	recordSkillUse: (names: readonly string[]) => void,
-): AnyPiAgentTool {
-	return {
-		...tool,
-		execute: async (toolCallId, params, signal, onUpdate) => {
-			recordSkillUse(findSkillNames(params));
-			return await tool.execute(toolCallId, params, signal, onUpdate);
+export function createSkillCatalog(
+	input: Readonly<{ skillDirectories: SkillDirectories; logger: LoggerPort; workspaceDir: string }>,
+): SkillCatalog {
+	return new SkillCatalog({
+		directories: {
+			...input.skillDirectories,
+			workspace: resolve(input.workspaceDir, ".agents", "skills"),
 		},
-	};
+		logger: input.logger,
+	});
 }
 
 // 再生では外へ作用するツールを動かさず、読むだけのツールとWeb検索だけを本物にする。
@@ -310,12 +303,14 @@ export function createReplayHarnessTools(
 	spec: AgentSessionSpec,
 	context: HarnessToolContext,
 	backend: ChatGptBackend,
+	loadSkill: AgentTool,
 	onCall: (name: HarnessToolName, argumentsValue: unknown) => void,
 ): HarnessToolSet {
 	const read = createReadTool(spec.cwd);
 	const live: ReadonlyArray<readonly [HarnessToolName, AnyPiAgentTool]> = [
 		["read", read],
 		["view_image", createViewImageTool(read)],
+		["load_skill", toPiAgentTool(loadSkill)],
 		[
 			"web_run",
 			toPiAgentTool(

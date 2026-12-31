@@ -142,6 +142,7 @@ describe("createSessionFactory", () => {
 					"view_image",
 					"web_run",
 					"image_gen",
+					"load_skill",
 				],
 				fastMode: expect.any(Function),
 			});
@@ -240,7 +241,7 @@ describe("createSessionFactory", () => {
 		await harness.open(conversationOrigin("http:client-1", "http"));
 		const promptSections = harness.agent.open.mock.calls[0]?.[0].promptSections;
 
-		harness.readSkillsPrompt.mockReturnValue("NEW SKILLS");
+		harness.readSkillList.mockReturnValue("NEW SKILLS");
 		await writeFile(join(workspaceDir, "MEMORY.md"), "New memory.");
 
 		expect(promptSections?.()).toEqual({
@@ -316,7 +317,7 @@ function createHarness(workspaceDir: string) {
 	};
 	const tools = byProfile(tool);
 	const toolSets = byProfile((name) => toolSet(tools[name]));
-	const readSkillsPrompt = vi.fn(() => "SKILLS");
+	const readSkillList = vi.fn(() => "SKILLS");
 	const trackConversationMemory =
 		vi.fn<
 			(
@@ -343,7 +344,7 @@ function createHarness(workspaceDir: string) {
 			},
 			worker: profile("worker", "worker"),
 		},
-		readSkillsPrompt,
+		readSkillList,
 		trackConversationMemory,
 		workspaceDir,
 	});
@@ -352,7 +353,7 @@ function createHarness(workspaceDir: string) {
 		fastOrigins,
 		models,
 		open,
-		readSkillsPrompt,
+		readSkillList,
 		restore,
 		session,
 		tools,

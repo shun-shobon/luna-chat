@@ -28,6 +28,7 @@ const HARNESS_TOOLS: readonly HarnessToolName[] = [
 	"view_image",
 	"web_run",
 	"image_gen",
+	"load_skill",
 ];
 
 export type SessionProfile = Readonly<{
@@ -81,7 +82,7 @@ export function createSessionFactory(input: {
 	fastMode: (origin: ToolOrigin) => boolean;
 	profiles: SessionProfiles;
 	// 途中の増減に追従するため、リクエストのたびに呼ばれる。
-	readSkillsPrompt: () => string;
+	readSkillList: () => string;
 	// 会話セッションが記憶ファイルのどの版を見て始めたかを覚えさせる。
 	trackConversationMemory: (
 		sessionId: string,
@@ -106,7 +107,7 @@ export function createSessionFactory(input: {
 			cwd: input.workspaceDir,
 			systemPrompt: joinInstructions(profile.developerInstructions),
 			// LUNA.md と MEMORY.md は開いた時の版のまま渡す。会話への変化は memory_changed で届ける。
-			promptSections: () => buildPromptSections({ ...instructions, skills: input.readSkillsPrompt() }),
+			promptSections: () => buildPromptSections({ ...instructions, skills: input.readSkillList() }),
 			model: selected,
 			tools: profile.tools.bind({ ownerId, origin }),
 			harnessTools: HARNESS_TOOLS,

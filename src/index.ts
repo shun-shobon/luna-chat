@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 
 import { defineCommand, runMain } from "citty";
@@ -9,6 +10,12 @@ import { parseReplayVariants, runReplayCommand } from "./runtime/replay";
 import { runtimeAdapters } from "./runtime/runtime-adapters";
 
 type LunaApplication = Awaited<ReturnType<typeof startLunaApplication>>;
+
+const skillDirectories = {
+	user: resolve(homedir(), ".agents", "skills"),
+	// ビルドで src/builtin-skills を dist/builtin-skills に写すため、どちらから起動しても隣にある。
+	builtin: resolve(import.meta.dirname, "builtin-skills"),
+};
 
 let application: LunaApplication | undefined;
 const startupAbortController = new AbortController();
@@ -44,6 +51,7 @@ const start = defineCommand({
 				templatesDir: resolve(import.meta.dirname, "../templates"),
 				// フロントエンドは pnpm run build（開発時は pnpm run dev）が dist/dashboard に出力する。
 				dashboardAssetsDir: resolve(import.meta.dirname, "../dist/dashboard"),
+				skillDirectories,
 			});
 		} catch (error: unknown) {
 			if (startupAbortController.signal.aborted) return;
@@ -76,6 +84,7 @@ const replay = defineCommand({
 		await runReplayCommand({
 			scenesPath: args.scenes,
 			outDir: args.out,
+			skillDirectories,
 			variants: parseReplayVariants(args._),
 		});
 	},

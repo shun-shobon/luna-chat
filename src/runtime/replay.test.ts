@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import {
 	createModels,
@@ -12,6 +12,8 @@ import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ChatGptBackend } from "../modules/agent/adapters/outbound/pi/chatgpt-backend";
+import { createRecordingLogger } from "../modules/observability/testing/recording-logger";
+import { SkillCatalog } from "../modules/skill/adapters/skill-catalog";
 import type { WorkerCatalog } from "../modules/task/domain/task";
 import { blindResults, parseReplayVariants, runReplay } from "./replay";
 import type { ReplayResult } from "./replay";
@@ -94,6 +96,7 @@ describe("runReplay", () => {
 		faux.setResponses([
 			capture(
 				[
+					fauxToolCall("load_skill", { name: "cron" }),
 					fauxToolCall("exec_command", { cmd: "rm -rf /" }),
 					fauxToolCall("send_message", {
 						target: { kind: "channel", channelId: "200" },
@@ -114,6 +117,7 @@ describe("runReplay", () => {
 			requestTimeoutMs: 10_000,
 			scenes: [{ id: "s1", inputs: [{ kind: "discord_message", text: "{}" }] }],
 			scratchRoot: join(transcriptDir, "scratch"),
+			skills: skillCatalog(transcriptDir),
 			transcriptDir,
 			variants: [
 				{ name: "current", systemPrompt: "OLD" },
@@ -133,6 +137,7 @@ describe("runReplay", () => {
 				variant: "current",
 				status: "completed",
 				calls: [
+					{ tool: "load_skill", arguments: { name: "cron" } },
 					{ tool: "exec_command", arguments: { cmd: "rm -rf /" } },
 					{
 						tool: "send_message",
@@ -164,6 +169,7 @@ describe("runReplay", () => {
 			requestTimeoutMs: 10_000,
 			scenes: [{ id: "s1", inputs: [{ kind: "discord_message", text: "{}" }] }],
 			scratchRoot: join(transcriptDir, "scratch"),
+			skills: skillCatalog(transcriptDir),
 			transcriptDir,
 			variants: [{ name: "current", systemPrompt: "OLD" }],
 			workers: REPLAY_WORKERS,
@@ -173,6 +179,17 @@ describe("runReplay", () => {
 		expect(result?.calls).toHaveLength(12);
 	});
 });
+
+function skillCatalog(root: string): SkillCatalog {
+	return new SkillCatalog({
+		directories: {
+			workspace: join(root, "workspace-skills"),
+			user: join(root, "user-skills"),
+			builtin: resolve(import.meta.dirname, "../builtin-skills"),
+		},
+		logger: createRecordingLogger(),
+	});
+}
 
 async function setup() {
 	const faux = fauxProvider({ models: [{ id: "faux-1", name: "Faux One" }] });
