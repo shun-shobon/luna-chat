@@ -74,7 +74,8 @@ src/
 | `task`           | タスク状態、作業エージェントの実行の続け方と再開、公開範囲、通知の届け先                     | `create`、`message`、`cancel`、`report`、`search`、`show`、`listFor`、`start`、`stopIntake`、`drain`                      | JSONファイルストア、`task_*` ツール                                                               |
 | `intent`         | 話題をきっかけにする予定の照合、発火回数とcooldown                                           | `match`                                                                                                                   | `intents.toml`、状態のJSONファイル                                                                |
 | `home-assistant` | HAのツール、WebSocketの接続、状態変化の絞り込みとcooldown、Assistの発話と応答待ち            | ツールプロバイダ、`StateChangeWatcher`（`start`・`stop`・`status`）、`AssistService`（`submit`・`stopIntake`）            | fetch（REST）、Node.js標準の `WebSocket`、`home-assistant.toml`、Honoのルート                     |
-| `workspace`      | ディレクトリ初期化、設定ファイル（TOML）の読み書き・監視、ゴミ箱、skillの使用記録            | 初期化、プロンプト読み込み、スケジュール読み書き                                                                          | ファイルシステム、`smol-toml`、Zod                                                                |
+| `skill`          | skillの探索と一覧、読み込み、使用記録                                                        | `SkillCatalog`（`scan`）、`SkillLibrary`（`recordLoaded`・`status`）、`load_skill`                                        | pi-coding-agent、ファイルシステム                                                                 |
+| `workspace`      | ディレクトリ初期化、設定ファイル（TOML）の読み書き・監視、ゴミ箱                             | 初期化、プロンプト読み込み、スケジュール読み書き                                                                          | ファイルシステム、`smol-toml`、Zod                                                                |
 | `voice`          | ボイスチャンネルの参加・紐づけ・モード、聞き取りとターン確定、表の返事と割り込み、裏への依頼 | ツールプロバイダ、`VoiceChannelService`（`isBound`・`onBatchSettled`・`stop`）                                            | `@discordjs/voice`、`opusscript`、speech.cpp（WebSocket・HTTP）、pi-ai の `classify`              |
 | `dashboard`      | 各モジュールの状態とセッション別トークン記録の集約、閲覧用ページ                             | `snapshot`、`TokenUsagePort`（`dailyUsage`）                                                                              | Hono（`/`、`/assets/*`、`/api/snapshot`、`/api/usage`）、セッション記録のファイル、React のページ |
 | `observability`  | 構造化ログ出力、ログレベル制御、秘匿情報のマスキング、直近ログの保持                         | ロガーポート、直近ログの一覧                                                                                              | 標準出力（pino、JSON Lines）、メモリ上のリングバッファ                                            |
@@ -96,7 +97,8 @@ automation   ──► event / workspace
 event        ──► tool / agent（型のみ）
 task         ──► tool / event（型のみ） / agent（型のみ）
 tool         ──► agent（型のみ）
-dashboard    ──► agent / automation / conversation / event / task / home-assistant / observability（型のみ）
+skill        ──► agent（型のみ）
+dashboard    ──► agent / automation / conversation / event / task / skill / home-assistant / observability（型のみ）
 voice        ──► tool / agent（型のみ） / conversation（型のみ） / event（型のみ） / workspace（型のみ）
 all          ──► observability
 runtime      ──► 全モジュール (composition root)
@@ -186,4 +188,4 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 
 ## ビルド
 
-`pnpm run build` により、`src/index.ts` をESMの `dist/index.mjs` へバンドルする。依存パッケージはバンドルせず、実行時に `node_modules` から読み込む。`package.json` の `bin`（`luna-chat`）はこのファイルを指す。初期テンプレートは、エントリポイントの位置を基準にパッケージ内の `templates/` から読み込む。
+`pnpm run build` により、`src/index.ts` をESMの `dist/index.mjs` へバンドルする。依存パッケージはバンドルせず、実行時に `node_modules` から読み込む。`package.json` の `bin`（`luna-chat`）はこのファイルを指す。初期テンプレートは、エントリポイントの位置を基準にパッケージ内の `templates/` から読み込む。組み込みのskillは `src/builtin-skills/` を `dist/builtin-skills/` に写し、エントリポイントの隣から読み込む。
