@@ -97,7 +97,7 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 | `voice_transcript`                                    | `discord.voice.transcript.v1` の `LunaEvent`                               | 音声モードを終えた時の残りの会話記録                                              |
 | `event`                                               | 上記以外の `LunaEvent`                                                     | その他のイベント                                                                  |
 | `history`                                             | `LunaEvent[]`                                                              | 会話セッションの最初の実行（初回コンテキストがある場合）                          |
-| `worker_board`                                        | `WorkerSummary[]`（[sessions.md](./sessions.md)）                          | 会話とイベント実行の各実行の開始時と、作業エージェントが動き始めた時              |
+| `worker_board`                                        | `WorkerSummary[]`（[sessions.md](./sessions.md)）                          | 会話の初回・復元・一覧変更時、イベントの各実行時、作業エージェントの起動時        |
 | `session_end`                                         | `{ date: string, sessionId: string }`（ローカル日付、記録のセッションID）  | セッション記憶保存                                                                |
 | `memory_checkpoint`                                   | `{ date: string, sessionId: string }`                                      | 会話の途中の記憶保存                                                              |
 | `conversation_resumed`                                | `luna.conversation.resumed.v1` の `LunaEvent`                              | 再起動の後（[再起動をまたぐ会話](#再起動をまたぐ会話)）                           |
