@@ -46,6 +46,7 @@ type Joined = {
 type VoiceChannelServiceDependencies = Readonly<{
 	gateway: VoiceGatewayPort;
 	synthesizer: SpeechSynthesizerPort;
+	openerSynthesizer: SpeechSynthesizerPort;
 	speechTags: boolean;
 	classifier: InterruptClassifierPort & TurnClassifierPort;
 	openResponder(): Promise<VoiceResponder>;
@@ -68,7 +69,7 @@ export class VoiceChannelService {
 
 	constructor(private readonly dependencies: VoiceChannelServiceDependencies) {
 		this.#openers = new OpenerVoices({
-			synthesizer: dependencies.synthesizer,
+			synthesizer: dependencies.openerSynthesizer,
 			tags: dependencies.speechTags,
 			logger: dependencies.logger,
 		});
@@ -153,7 +154,10 @@ export class VoiceChannelService {
 		const turns = new TurnTracker(
 			{
 				classifier: this.dependencies.classifier,
-				lunaSaid: () => joined?.voice?.justSaid ?? "",
+				scene: () => ({
+					conversation: joined?.voice?.recentConversation ?? [],
+					peopleInCall: joined?.link.humanCount ?? 0,
+				}),
 				speakerName: (userId) =>
 					joined === undefined ? Promise.resolve(userId) : this.#speakerName(joined, userId),
 				logger: this.dependencies.logger,

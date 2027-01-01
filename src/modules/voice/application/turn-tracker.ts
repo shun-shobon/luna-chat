@@ -17,7 +17,7 @@ export type Turn = Readonly<{
 
 type TurnTrackerDependencies = Readonly<{
 	classifier: TurnClassifierPort;
-	lunaSaid(): string;
+	scene(): Readonly<{ conversation: readonly string[]; peopleInCall: number }>;
 	speakerName(userId: string): Promise<string>;
 	logger: LoggerPort;
 	now(): number;
@@ -132,7 +132,10 @@ export class TurnTracker {
 		const wait: Wait = { controller, timer: setTimeout(commit, turnWaitMs) };
 		pending.wait = wait;
 		this.dependencies.classifier
-			.judgeTurn({ heard: turn.text, lunaSaid: this.dependencies.lunaSaid() }, controller.signal)
+			.judgeTurn(
+				{ speaker: turn.speaker, heard: turn.text, ...this.dependencies.scene() },
+				controller.signal,
+			)
 			.then((verdict) => {
 				if (controller.signal.aborted) return;
 				judged = true;

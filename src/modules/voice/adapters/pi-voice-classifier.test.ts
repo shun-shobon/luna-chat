@@ -2,7 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PiVoiceClassifier } from "./pi-voice-classifier";
 
-const QUESTION = { heard: "ちょっと待って", lunaSaying: "明日は晴れるみたいだよ。" };
+const CONVERSATION = ["[09:05:03] ハル: 明日の天気は？", "[09:05:08] You: うん。"];
+const QUESTION = {
+	speaker: "ユウ",
+	heard: "ちょっと待って",
+	lunaSaying: "明日は晴れるみたいだよ。",
+	answeringTo: "ハル",
+	conversation: CONVERSATION,
+};
+const TURN = { speaker: "ハル", heard: "あの", conversation: CONVERSATION, peopleInCall: 2 };
 
 type Handler = (body: unknown, signal: AbortSignal | undefined) => Promise<Response> | Response;
 
@@ -69,7 +77,7 @@ afterEach(() => {
 });
 
 describe("PiVoiceClassifier", () => {
-	it("聞こえた声と読み上げ中の文を Decisions API の3択で尋ね、選ばれた判定を返す", async () => {
+	it("聞こえた声を会話の流れと一緒に Decisions API の3択で尋ね、選ばれた判定を返す", async () => {
 		const { fetch, requests } = fetchWith(() => decision("interruption"));
 
 		const verdict = await (
@@ -81,7 +89,13 @@ describe("PiVoiceClassifier", () => {
 		expect(requests[0]?.headers.get("authorization")).toBe("Bearer sk-test");
 		expect(requests[0]?.body).toMatchObject({
 			model: "gpt-6-luna",
-			input: JSON.stringify({ luna_is_saying: QUESTION.lunaSaying, heard: QUESTION.heard }),
+			input: JSON.stringify({
+				recent_conversation: CONVERSATION,
+				answering_to: "ハル",
+				luna_is_saying: "明日は晴れるみたいだよ。",
+				speaker: "ユウ",
+				heard: "ちょっと待って",
+			}),
 			questions: [
 				{
 					type: "choice",
@@ -100,15 +114,17 @@ describe("PiVoiceClassifier", () => {
 
 		const verdict = await (
 			await classifier(fetch)
-		).judgeTurn(
-			{ heard: "友達と。それから。", lunaSaid: "誰と行ったの？" },
-			new AbortController().signal,
-		);
+		).judgeTurn({ ...TURN, heard: "友達と。それから。" }, new AbortController().signal);
 
 		expect(verdict).toEqual({ finished: 0.8, opener });
 		expect(fetch).toHaveBeenCalledTimes(1);
 		expect(requests[0]?.body).toMatchObject({
-			input: JSON.stringify({ luna_said: "誰と行ったの？", heard: "友達と。それから" }),
+			input: JSON.stringify({
+				people_in_call: 2,
+				recent_conversation: CONVERSATION,
+				speaker: "ハル",
+				heard: "友達と。それから",
+			}),
 			questions: [
 				{ type: "predicate", name: "finished" },
 				{ type: "choice", name: "opener" },
@@ -117,15 +133,14 @@ describe("PiVoiceClassifier", () => {
 	});
 
 	it("ターンの判定で答えが足りないか、知らないひとことが返ったら例外にする", async () => {
-		const question = { heard: "あの", lunaSaid: "" };
 		const missing = fetchWith(() => decision("interruption"));
 		await expect(
-			(await classifier(missing.fetch)).judgeTurn(question, new AbortController().signal),
+			(await classifier(missing.fetch)).judgeTurn(TURN, new AbortController().signal),
 		).rejects.toThrow(/did not return/u);
 
 		const unknown = fetchWith(() => turnAnswer(0.8, "wow"));
 		await expect(
-			(await classifier(unknown.fetch)).judgeTurn(question, new AbortController().signal),
+			(await classifier(unknown.fetch)).judgeTurn(TURN, new AbortController().signal),
 		).rejects.toThrow(/invalid_value/u);
 	});
 

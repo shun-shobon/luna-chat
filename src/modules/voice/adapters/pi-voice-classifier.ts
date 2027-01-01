@@ -22,40 +22,41 @@ import type { TurnClassifierPort, TurnQuestion, TurnVerdict } from "../ports/tur
 const VerdictSchema = z.enum(["interruption", "backchannel", "not_to_luna"]);
 
 const INTERRUPT_INSTRUCTIONS =
-	"An AI is speaking aloud in a voice chat. While it was saying luna_is_saying, a person said heard (a speech-to-text transcript that can contain recognition errors, usually Japanese). Decide whether the AI should stop talking and listen to them now.";
+	"An AI is one of the people in a voice chat. recent_conversation is what was said just before, oldest first, with the AI as You. The AI is now answering answering_to, or passing on a report when that is empty: it is saying luna_is_saying aloud, or is about to start when that is empty. Meanwhile speaker said heard (a speech-to-text transcript that can contain recognition errors, usually Japanese). Decide whether the AI should stop and listen to speaker now.";
 
 const INTERRUPT_CRITERIA: Readonly<Record<InterruptVerdict, string>> = {
 	interruption:
-		"They want the AI to stop and listen: they ask or tell it something, correct it, disagree, change the subject, or answer a question it asked with more than a short acknowledgement.",
+		"speaker wants the AI to stop and listen. Whoever they are, they call the AI by name, ask or tell it something, answer its question, correct it, disagree with it, or tell it to stop or be quiet; or speaker is answering_to and goes on with their story or says anything of substance.",
 	backchannel:
-		"A short listener response that shows they follow and want it to go on, such as うん, へえ, なるほど, そうなんだ, or laughing.",
+		"A few words that show speaker follows and wants the AI to go on, such as うん, へえ, なるほど, そうなんだ, いいね, or laughing.",
 	not_to_luna:
-		"Speech not meant for the AI: talking to someone else in the call, to themselves, or to someone off the call.",
+		"Speech not meant for the AI: speaker is someone other than answering_to and is talking or joking with the other people or cheering; or speaker is talking to themselves or to someone off the call.",
 };
 
 const OpenerSchema = z.enum(["none", "un", "hee", "uun", "sokka"]);
 
+const TURN_SETTING =
+	"An AI is one of the people in a voice chat. recent_conversation is what was said just before, oldest first, with the AI as You; people_in_call is how many people are there besides the AI. speaker has just paused, and heard is the speech-to-text transcript of this turn so far, usually casual spoken Japanese with fillers, restarts and recognition errors.";
+
 const FINISHED_QUESTION = {
 	type: "bool",
-	instructions:
-		"A person is talking with an AI in a voice chat and has just paused briefly. heard is a speech-to-text transcript of what they have said in this turn so far, usually casual spoken Japanese with fillers, restarts and recognition errors. luna_said is what the AI said just before it, or empty. Decide from how the last clause ends whether they have finished their turn, so the AI should answer now, or paused partway and are about to continue.",
+	instructions: `${TURN_SETTING} Decide from how the last clause of heard ends whether speaker has finished this turn, so that the others may speak now, or paused partway and is about to go on. Use recent_conversation only to understand what heard is about.`,
 	criteria: {
-		true: "The last clause completes a thought: a request, question, answer, greeting, thanks, calling the AI by its name, or a remark or opinion, however rambling the way there. Spoken Japanese often closes softly, as in 〜かな, 〜なあ, 〜と思ってる, 〜気がする, 〜んだよね, 〜って感じ, or trails off with けど or から after the main point is already said.",
+		true: "The last clause completes what it says. A turn that ends by asking something, as in どうするの, なんだっけ, どう思う or 〜って言われたらどうする, or by calling the AI, is finished however long the story before it. So is a request, an answer, a greeting, thanks, a short reaction, or a remark or opinion, however rambling the way there. Spoken Japanese often closes softly, as in 〜かな, 〜なあ, 〜と思ってる, 〜気がする, 〜んだよね, 〜って感じ, or trails off with けど or から after the main point is already said.",
 		false:
-			"The last clause is left open: it stops at a particle, a noun with no predicate, a connective such as て, たら, ので or とか that leads into what comes next, a filler, a stalling phrase such as そうだなあ or なんだろう, or an announcement that something is about to be said, such as 聞きたいことがあって or 思ったんだけどさ; the main point has not come yet.",
+			"The last clause is left open: it stops at a particle, a noun with no predicate, a condition such as 〜した場合 or 〜って言われた時に, a connective such as て, たら, ので or とか that leads into what comes next, a filler, a stalling phrase such as そうだなあ or なんだろう, or an announcement such as 聞きたいことがあって or 思ったんだけどさ; or heard is nothing but an opening word such as でも, やっぱ, だから, あとの or その.",
 	},
 } as const satisfies ClassifierQuestion;
 const OPENER_QUESTION = {
 	type: "choice",
-	instructions:
-		"Pick the short sound the AI would naturally make first, while it works out its reply to heard.",
+	instructions: `${TURN_SETTING} The AI needs a moment before it can answer. Decide whether it should make a short listening sound right now. A good listener makes one now and then, where it shows that something the speaker told them has landed, and otherwise waits quietly for its turn to speak.`,
 	criteria: {
-		none: "No sound: heard is a greeting, thanks, a goodbye, a call by name, a request to stop or wait, a question the AI can answer at once, something not meant for the AI, or the person is still partway.",
-		un: "うん: they shared a thought, opinion or plan, or asked the AI to do something. The usual choice for a remark.",
-		hee: "へえ: they told news or a fact that is new, surprising or interesting.",
-		uun: "うーん: they asked the AI a question that takes real thought, such as for advice or an opinion.",
+		none: "The AI just listens. Choose this when one of the last few You lines already has such a sound; someone in recent_conversation asked it to stop making them; people are talking among themselves, joking around or cheering; or heard is a question the AI can answer at once, a request, a greeting, a reaction, or something short.",
+		un: "うん: speaker has just told the AI about a thought, plan or situation of their own, and the AI has been quiet for a while.",
+		hee: "へえ: speaker told the AI news or a fact that is new, surprising or interesting.",
+		uun: "うーん: speaker asked the AI a question that takes real thought, such as for advice or an opinion.",
 		sokka:
-			"そっか: they told of trouble, tiredness, a change of plans, or the reason for something.",
+			"そっか: speaker told the AI of trouble, tiredness, a change of plans, or the reason for something.",
 	},
 } as const satisfies ClassifierQuestion;
 // 認識モデルは文の途中でも句点を付けることがある。言い終えた印と読ませないよう外して渡す。
@@ -90,7 +91,13 @@ export class PiVoiceClassifier implements InterruptClassifierPort, TurnClassifie
 
 	async classify(question: InterruptQuestion, signal: AbortSignal): Promise<InterruptVerdict> {
 		const { turn: answer } = await this.#ask(
-			{ luna_is_saying: question.lunaSaying, heard: question.heard },
+			{
+				recent_conversation: [...question.conversation],
+				answering_to: question.answeringTo,
+				luna_is_saying: question.lunaSaying,
+				speaker: question.speaker,
+				heard: question.heard,
+			},
 			{
 				turn: {
 					type: "choice",
@@ -108,7 +115,12 @@ export class PiVoiceClassifier implements InterruptClassifierPort, TurnClassifie
 
 	async judgeTurn(question: TurnQuestion, signal: AbortSignal): Promise<TurnVerdict> {
 		const { finished, opener } = await this.#ask(
-			{ luna_said: question.lunaSaid, heard: question.heard.replace(TRAILING_PERIODS, "") },
+			{
+				people_in_call: question.peopleInCall,
+				recent_conversation: [...question.conversation],
+				speaker: question.speaker,
+				heard: question.heard.replace(TRAILING_PERIODS, ""),
+			},
 			{ finished: FINISHED_QUESTION, opener: OPENER_QUESTION },
 			signal,
 		);

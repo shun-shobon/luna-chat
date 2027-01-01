@@ -102,6 +102,9 @@ function setup(
 			},
 		},
 		synthesizer: textSynthesizer,
+		openerSynthesizer: {
+			synthesize: async (text) => ({ pcm: Buffer.from(`等速:${text}`) }),
+		},
 		speechTags: true,
 		classifier,
 		openResponder,
@@ -412,8 +415,8 @@ describe("VoiceChannelService", () => {
 			expect(accepted).toEqual([]);
 		});
 
-		it("言い終えたかの判定に、直前にエージェントが声に出した返事を添える", async () => {
-			const { service, link, classifier, speak, commitTurn, frontCall } = setup();
+		it("言い終えたかの判定に、それまでの会話と人数を添える", async () => {
+			const { service, link, classifier, speak, commitTurn, frontCall } = setup({ humans: 3 });
 			await service.join({ target: { channelId: "500" }, mode: "voice" }, from(TEXT_SESSION));
 			await speak("旅行に行ってきたよ");
 			frontCall(0).say("誰と行ったの？");
@@ -425,8 +428,16 @@ describe("VoiceChannelService", () => {
 			await speak("友達と。");
 
 			expect(classifier.judgeTurn.mock.calls.map(([question]) => question)).toEqual([
-				{ heard: "旅行に行ってきたよ", lunaSaid: "" },
-				{ heard: "友達と。", lunaSaid: "誰と行ったの？" },
+				{ speaker: "ハル", heard: "旅行に行ってきたよ", conversation: [], peopleInCall: 3 },
+				{
+					speaker: "ハル",
+					heard: "友達と。",
+					conversation: [
+						expect.stringMatching(/ハル: 旅行に行ってきたよ$/u),
+						expect.stringMatching(/You: 誰と行ったの？$/u),
+					],
+					peopleInCall: 3,
+				},
 			]);
 		});
 
@@ -438,7 +449,7 @@ describe("VoiceChannelService", () => {
 			await vi.advanceTimersByTimeAsync(0);
 			await settleMicrotasks();
 
-			expect(link().plays.map((play) => play.text)).toEqual(["[impressed]へえー。"]);
+			expect(link().plays.map((play) => play.text)).toEqual(["等速:[impressed]へえー。"]);
 			frontCall(0).say("名前は決めた？");
 			frontCall(0).end();
 			await settleMicrotasks();

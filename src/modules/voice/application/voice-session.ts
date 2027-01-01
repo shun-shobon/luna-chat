@@ -1,7 +1,7 @@
 import type { LoggerPort } from "../../observability/ports/logger-port";
 import type { Opener } from "../domain/opener";
 import { SentenceSplitter } from "../domain/sentence-splitter";
-import { VoiceRecord } from "../domain/voice-record";
+import { formatRecordLine, VoiceRecord } from "../domain/voice-record";
 import type { VoiceRecordEntry } from "../domain/voice-record";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
 import type { SpeechSegment } from "../ports/voice-gateway-port";
@@ -13,6 +13,8 @@ import type { ResponderTrigger, VoiceResponder } from "./voice-responder";
 
 // 表に渡す会話記録の長さ。古い話題まで読ませると返事が遅くなる。
 const RECORD_ENTRIES_FOR_FRONT = 40;
+// 判定は発話のたびに走るので、話の流れが分かる分だけを渡す。
+const CLASSIFIER_RECORD_ENTRIES = 30;
 const DUCKED_VOLUME = 0.3;
 
 type VoiceSessionDependencies = Readonly<{
@@ -60,6 +62,7 @@ export class VoiceSession {
 		this.#judge = new InterruptJudge(
 			{
 				classifier: dependencies.classifier,
+				speakerName: dependencies.speakerName,
 				logger: dependencies.logger,
 				now: dependencies.now,
 			},
@@ -67,9 +70,8 @@ export class VoiceSession {
 		);
 	}
 
-	get justSaid(): string {
-		const last = this.#record.recent(RECORD_ENTRIES_FOR_FRONT).findLast(isSpoken);
-		return last?.kind === "said" ? [...last.played, last.cut ?? ""].join("") : "";
+	get recentConversation(): readonly string[] {
+		return this.#record.recent(CLASSIFIER_RECORD_ENTRIES).map(formatRecordLine);
 	}
 
 	speechStarted(userId: string): void {
@@ -77,7 +79,11 @@ export class VoiceSession {
 		this.#speaking.add(userId);
 		if (this.dependencies.output.speaking) {
 			if (!this.#judge.isJudging(userId)) {
-				this.#judge.start(userId, this.#reply?.speech.current() ?? "");
+				this.#judge.start(userId, {
+					lunaSaying: this.#reply?.speech.current() ?? "",
+					answeringTo: this.#reply?.turn?.speaker ?? "",
+					conversation: this.recentConversation,
+				});
 				this.dependencies.output.setVolume(DUCKED_VOLUME);
 				if (this.#reply?.speech.playingOpener ?? false) {
 					this.#reply?.speech.pause();
@@ -363,10 +369,6 @@ export class VoiceSession {
 		this.#unreadReport = false;
 		this.#startReply({ kind: "report" }, undefined, true);
 	}
-}
-
-function isSpoken(entry: VoiceRecordEntry): boolean {
-	return entry.kind === "said" || entry.kind === "heard";
 }
 
 function elapsed(from: number, to: number | undefined): number | undefined {

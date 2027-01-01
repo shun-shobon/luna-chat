@@ -34,7 +34,7 @@ function setup() {
 		classify: vi.fn<InterruptClassifierPort["classify"]>(async () => "interruption"),
 	};
 	const openers = new Map<Opener, OpenerVoice>([
-		["un", { text: "うん、うん。", audio: { pcm: Buffer.from("うん、うん。") } }],
+		["un", { text: "うん。", audio: { pcm: Buffer.from("うん。") } }],
 	]);
 	const verdict: { finished: number; opener: Opener | null } = { finished: 0.7, opener: null };
 	const delegated: Array<Readonly<{ request: string; transcript: readonly VoiceRecordEntry[] }>> =
@@ -45,7 +45,7 @@ function setup() {
 	const turns = new TurnTracker(
 		{
 			classifier: { judgeTurn: async () => ({ ...verdict }) },
-			lunaSaid: () => "",
+			scene: () => ({ conversation: [], peopleInCall: 2 }),
 			speakerName,
 			logger,
 			now: () => Date.now(),
@@ -295,7 +295,13 @@ describe("VoiceSession", () => {
 			expect(delegated[1]).toEqual({
 				request: "明日の東京で傘が要るか",
 				transcript: [
-					{ kind: "said", at: AT, played: ["調べるね。"], cut: null, dropped: [] },
+					{
+						kind: "said",
+						at: AT,
+						played: ["調べるね。"],
+						cut: null,
+						dropped: [],
+					},
 					heard("42", "傘はいる？"),
 				],
 			});
@@ -373,7 +379,13 @@ describe("VoiceSession", () => {
 			await settleMicrotasks();
 
 			expect(classifier.classify).toHaveBeenCalledWith(
-				{ heard: "ちょっと待った", lunaSaying: "二文目。" },
+				{
+					speaker: "ユウ",
+					heard: "ちょっと待った",
+					lunaSaying: "二文目。",
+					answeringTo: "ハル",
+					conversation: ["[12:00:00] ハル: ルナ、昔話をお願い"],
+				},
 				expect.any(AbortSignal),
 			);
 			expect(playback.stops()).toBe(1);
@@ -487,7 +499,7 @@ describe("VoiceSession", () => {
 			verdict.opener = "un";
 			await speak("42", "明日は早起きするんだ");
 			await commitTurn();
-			expect(playback.plays.map((play) => play.text)).toEqual(["うん、うん。"]);
+			expect(playback.plays.map((play) => play.text)).toEqual(["うん。"]);
 
 			call(front, 0).say("[cheerful]何時に起きるの？");
 			call(front, 0).end();
@@ -497,9 +509,7 @@ describe("VoiceSession", () => {
 			await finishPlaying();
 
 			await speak("42", "六時");
-			expect(call(front, 1).recordLines()).toContain(
-				"[12:00:00] You: うん、うん。何時に起きるの？",
-			);
+			expect(call(front, 1).recordLines()).toContain("[12:00:00] You: うん。何時に起きるの？");
 			expect(logger.entries).toContainEqual(
 				expect.objectContaining({
 					event: "voice.turn.latency",
@@ -648,7 +658,13 @@ describe("VoiceSession", () => {
 
 			expect(transcript).toEqual([
 				heard("42", "ルナ、こんにちは"),
-				{ kind: "said", at: AT, played: [], cut: "こんにちは。", dropped: [] },
+				{
+					kind: "said",
+					at: AT,
+					played: [],
+					cut: "こんにちは。",
+					dropped: [],
+				},
 			]);
 			expect(call(front, 0).signal.aborted).toBe(true);
 			expect(front.closed()).toBe(true);

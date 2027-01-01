@@ -11,6 +11,8 @@ const TURN_WAIT_MS = 500;
 const UNFINISHED_TURN_WAIT_MS = 3000;
 const SILENCE_MS = 800;
 
+const SCENE = { conversation: ["[09:05:03] You: どこに着いた？"], peopleInCall: 2 };
+
 const LIKELY: TurnVerdict = { finished: 0.7, opener: "un" };
 const PARTWAY: TurnVerdict = { finished: 0.2, opener: null };
 
@@ -26,7 +28,7 @@ function setup() {
 	const tracker = new TurnTracker(
 		{
 			classifier: { judgeTurn },
-			lunaSaid: () => "どこに着いた？",
+			scene: () => SCENE,
 			speakerName,
 			logger,
 			now: () => clock.now,
@@ -134,7 +136,7 @@ describe("TurnTracker", () => {
 
 		expect(commits).toMatchObject([{ text: "駅に着いたんだけど。" }]);
 		expect(judgeTurn).toHaveBeenCalledExactlyOnceWith(
-			{ heard: "駅に着いたんだけど。", lunaSaid: "どこに着いた？" },
+			{ speaker: "話者1", heard: "駅に着いたんだけど。", ...SCENE },
 			expect.any(AbortSignal),
 		);
 	});
