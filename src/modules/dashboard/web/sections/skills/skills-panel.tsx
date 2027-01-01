@@ -4,6 +4,7 @@ import { EmptyState } from "../../components/empty-state";
 import { Panel } from "../../components/panel";
 import { CodeBlock } from "../../components/text-block";
 import { Elapsed } from "../../components/time-text";
+import { sessionLimitLabel } from "./session-limit-label";
 import { groupSkills } from "./skill-groups";
 
 function SkillUsageText({ usage }: Readonly<{ usage: Skill["usage"] }>) {
@@ -19,11 +20,14 @@ function SkillUsageText({ usage }: Readonly<{ usage: Skill["usage"] }>) {
 }
 
 function SkillRow({ skill }: Readonly<{ skill: Skill }>) {
+	const sessionLimit = sessionLimitLabel(skill.sessions);
+
 	return (
 		<details className="skill">
 			<summary className="schedule-row">
 				<b>{skill.name}</b>
 				<span className="sublabel">
+					{sessionLimit == null ? null : `${sessionLimit}・`}
 					<SkillUsageText usage={skill.usage} />
 				</span>
 				<span className="skill-description">{skill.description}</span>

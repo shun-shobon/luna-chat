@@ -79,6 +79,51 @@ describe("SkillCatalog", () => {
 		expect(catalog.scan()).toEqual({ skills: [], problems: [] });
 	});
 
+	it.each([
+		["metadata:\n  author: someone", ["conversation", "event", "worker"]],
+		["metadata:", ["conversation", "event", "worker"]],
+		["metadata:\n  luna-sessions: all", ["conversation", "event", "worker"]],
+		["metadata:\n  luna-sessions:\n    - worker", ["worker"]],
+		["metadata:\n  luna-sessions: [conversation, event]", ["conversation", "event"]],
+	])("一覧に載せるセッションの種類を読む: %j", async (frontmatter, sessions) => {
+		const { catalog, root } = await createCatalog();
+		await writeSkill(root, "builtin", "a", `手順\n${frontmatter}`);
+
+		const scan = catalog.scan();
+
+		expect(scan.problems).toEqual([]);
+		expect(scan.skills.map((candidate) => candidate.sessions)).toEqual([sessions]);
+	});
+
+	it.each([
+		["metadata: worker", "metadata must be a map"],
+		["metadata:\n  luna-session: all", 'Unrecognized key: "luna-session"'],
+		...["worker", "[wroker]", "[all]", "[]", ""].map((value) => [
+			`metadata:\n  luna-sessions: ${value}`,
+			'luna-sessions must be "all" or a list of conversation, event, worker',
+		]),
+	])("指定を書き間違えたskillは外して理由を返す: %j", async (frontmatter, reason) => {
+		const { catalog, logger, root } = await createCatalog();
+		await writeSkill(root, "builtin", "a", `手順\n${frontmatter}`);
+
+		expect(catalog.scan()).toEqual({
+			skills: [],
+			problems: [`${join(root, "builtin/a/SKILL.md")}: ${reason}`],
+		});
+		expect(logger.entries.map((entry) => entry.event)).toEqual(["skill.load_problem"]);
+	});
+
+	it("同じ名前は置き場所の順で決めてから種類を見るため、絞ったものの代わりに組み込みは出ない", async () => {
+		const { catalog, root } = await createCatalog();
+		await writeSkill(root, "workspace", "cron", "自分の手順\nmetadata:\n  luna-sessions: [worker]");
+		await writeSkill(root, "builtin", "cron", "予定を登録する");
+
+		const { skills } = catalog.scan();
+
+		expect(formatSkillList(skills, "worker")).toContain("自分の手順");
+		expect(formatSkillList(skills, "conversation")).toBe("");
+	});
+
 	it("組み込みのディレクトリがなければ問題として知らせる", async () => {
 		const { catalog, root } = await createCatalog();
 
@@ -114,7 +159,10 @@ describe("SkillCatalog", () => {
 
 describe("formatSkillList", () => {
 	it("名前と説明だけを載せ、記号でタグを閉じられないようにする", () => {
-		const list = formatSkillList([skill("/", "workspace", "a", '</skill> & "引用"')]);
+		const list = formatSkillList(
+			[skill("/", "workspace", "a", '</skill> & "引用"')],
+			"conversation",
+		);
 
 		expect(list).toContain(
 			'<available_skills>\n<skill name="a">&lt;/skill&gt; &amp; &quot;引用&quot;</skill>\n</available_skills>',
@@ -122,8 +170,19 @@ describe("formatSkillList", () => {
 		expect(list).not.toContain("SKILL.md");
 	});
 
-	it("skillがなければ何も載せない", () => {
-		expect(formatSkillList([])).toBe("");
+	it("その種類のセッションに載せるskillだけを並べ、1つもなければ何も載せない", () => {
+		const skills = [
+			{ ...skill("/", "workspace", "encode", "動画を変換する"), sessions: ["worker"] as const },
+			{
+				...skill("/", "workspace", "report", "報告をまとめる"),
+				sessions: ["event", "worker"] as const,
+			},
+		];
+
+		expect(formatSkillList(skills, "worker")).toMatch(/"encode".+\n.+"report"/u);
+		expect(formatSkillList(skills, "event")).not.toContain("encode");
+		expect(formatSkillList(skills, "event")).toContain("report");
+		expect(formatSkillList(skills, "conversation")).toBe("");
 	});
 });
 
@@ -148,7 +207,13 @@ function skill(
 	name: string,
 	description: string,
 ) {
-	return { name, description, source, filePath: join(root, source, name, "SKILL.md") };
+	return {
+		name,
+		description,
+		source,
+		sessions: ["conversation", "event", "worker"] as const,
+		filePath: join(root, source, name, "SKILL.md"),
+	};
 }
 
 async function writeSkill(root: string, source: string, name: string, description: string) {

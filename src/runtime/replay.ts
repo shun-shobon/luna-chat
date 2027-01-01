@@ -218,7 +218,7 @@ export async function runReplayCommand(
 		skillDirectories: options.skillDirectories,
 		workspaceDir,
 	});
-	const skills = formatSkillList(skillCatalog.scan().skills);
+	const skills = formatSkillList(skillCatalog.scan().skills, "conversation");
 	const variants = await Promise.all(
 		options.variants.map(async (variant) => {
 			const instructions = await readWorkspaceBaseInstructions(resolve(variant.dir));

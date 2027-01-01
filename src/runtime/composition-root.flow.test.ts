@@ -269,6 +269,64 @@ memo = "レビューする"
 			messages: [{ to: { label: "discord:guild_channel:300:200" }, text: "最初の報告" }],
 		});
 	});
+
+	it("作業エージェントに絞ったskillは会話の一覧に載らないが、名前を知っていればどちらからも読み込める", async () => {
+		const { handle, harness } = await createFlowHarness();
+		const skillDir = join(harness.workspaceDir, ".agents/skills/encode");
+		await mkdir(skillDir, { recursive: true });
+		await writeFile(
+			join(skillDir, "SKILL.md"),
+			"---\nname: encode\ndescription: 動画を軽くする\nmetadata:\n  luna-sessions:\n    - worker\n---\n\n画質を確かめる\n",
+		);
+		const { client, send } = harness.discord;
+		const sent = Promise.withResolvers<undefined>();
+		send.mockImplementationOnce(async () => {
+			sent.resolve(undefined);
+			return { id: "500" };
+		});
+		const channel = { kind: "channel", channelId: "200" };
+		const respond: FauxResponseStep = (context) => {
+			const lastReply = context.messages.findLastIndex(({ role }) => role === "assistant");
+			const text = JSON.stringify(
+				context.messages
+					.slice(lastReply + 1)
+					.filter(({ role }) => role === "user" || role === "toolResult"),
+			);
+			const inputs = JSON.stringify(context.messages.filter(({ role }) => role === "user"));
+			const toolCall = (name: string, args: JsonObject) =>
+				fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+			if (text.includes("画質を確かめる")) {
+				return inputs.includes("圧縮の依頼")
+					? toolCall("session_message", { to: channel, text: "最初の報告" })
+					: toolCall("session_start", { title: "動画", instructions: "圧縮の依頼" });
+			}
+			if (text.includes("最初の報告")) {
+				return toolCall("send_message", { target: channel, content: "できたよ" });
+			}
+			if (text.includes("圧縮の依頼") || text.includes("軽くして")) {
+				return toolCall("load_skill", { name: "encode" });
+			}
+			return fauxAssistantMessage([fauxText("以上")]);
+		};
+		handle.setResponses(Array.from({ length: 12 }, () => respond));
+
+		const application = await harness.start();
+		const gateway: EventEmitter = client;
+		gateway.emit("messageCreate", { ...discordMessage(), content: "軽くして" });
+		await sent.promise;
+		await application.shutdown();
+
+		const transcripts = await readTranscripts(join(harness.lunaHome, "sessions"));
+		const conversation = transcripts.find((text) => text.includes('"kind":"discord_message"'));
+		const worker = transcripts.find((text) => text.includes('"kind":"worker_assignment"'));
+		expect(conversation).toContain("画質を確かめる");
+		expect(conversation).not.toContain("動画を軽くする");
+		expect(worker).toContain("動画を軽くする");
+		const usage: unknown = JSON.parse(
+			await readFile(join(harness.lunaHome, "state", "skill-usage.json"), "utf8"),
+		);
+		expect(usage).toMatchObject({ encode: { uses: 2 } });
+	});
 });
 
 async function createFlowHarness() {

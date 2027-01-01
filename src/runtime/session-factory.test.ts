@@ -143,6 +143,7 @@ describe("createSessionFactory", () => {
 							memory: "# MEMORY.md\n\nRemember.",
 						},
 			);
+			expect(harness.readSkillList).toHaveBeenCalledWith(kind);
 			// 会話だけが記憶ファイルの変化を受け取るため、システムプロンプトに入れた版を覚えさせる。
 			expect(harness.trackConversationMemory.mock.calls).toEqual(
 				kind === "conversation" ? [["session-1", { luna: "I am Luna.", memory: "Remember." }]] : [],
@@ -332,7 +333,7 @@ function createHarness(workspaceDir: string, assist: Partial<SessionProfile> = {
 	};
 	const tools = byProfile(tool);
 	const toolSets = byProfile((name) => toolSet(tools[name]));
-	const readSkillList = vi.fn(() => "SKILLS");
+	const readSkillList = vi.fn((_session: AgentSessionKind) => "SKILLS");
 	const trackConversationMemory =
 		vi.fn<
 			(
