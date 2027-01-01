@@ -51,6 +51,7 @@ export class VoiceSession {
 	readonly #judge: InterruptJudge;
 	readonly #speaking = new Set<string>();
 	#reply: Reply | undefined;
+	#waitingTurn: Turn | undefined;
 	#unreadReport = false;
 	#deliveredSeq = 0;
 	#closed = false;
@@ -77,22 +78,8 @@ export class VoiceSession {
 	speechStarted(userId: string): void {
 		if (this.#closed) return;
 		this.#speaking.add(userId);
-		if (this.dependencies.output.speaking) {
-			if (!this.#judge.isJudging(userId)) {
-				this.#judge.start(userId, {
-					lunaSaying: this.#reply?.speech.current() ?? "",
-					answeringTo: this.#reply?.turn?.speaker ?? "",
-					conversation: this.recentConversation,
-				});
-				this.dependencies.output.setVolume(DUCKED_VOLUME);
-				if (this.#reply?.speech.playingOpener ?? false) {
-					this.#reply?.speech.pause();
-				}
-			}
-			return;
-		}
-		if (this.#reply?.speech.released ?? false) this.#reply?.speech.pause();
-		this.turns.speechStarted(userId);
+		// 前の声の扱いがまだ決まっていなければ、決まった後に #endHearing が聞き始める。
+		if (!this.#judge.isJudging(userId)) this.#startHearing(userId);
 	}
 
 	speechProgress(userId: string, text: string): void {
@@ -110,7 +97,7 @@ export class VoiceSession {
 	}
 
 	draft(turn: Turn): void {
-		if (this.#closed) return;
+		if (this.#closed || this.#isAnsweringOther(turn.userId)) return;
 		this.#startReply({ kind: "turn", speaker: turn.speaker }, turn, false);
 	}
 
@@ -139,19 +126,23 @@ export class VoiceSession {
 			if (reply.settledEarly !== undefined) this.#finishReply(reply, reply.settledEarly);
 			return;
 		}
+		if (this.#isAnsweringOther(turn.userId)) {
+			this.#waitingTurn = turn;
+			return;
+		}
 		this.#startReply({ kind: "turn", speaker: turn.speaker }, turn, true, opener);
 	}
 
 	discard(): void {
 		this.#resumeReply();
-		this.#maybeTellReport();
+		this.#startNext();
 	}
 
 	report(text: string): void {
 		if (this.#closed) return;
 		this.#record.add({ kind: "report", at: this.dependencies.clock(), text });
 		this.#unreadReport = true;
-		this.#maybeTellReport();
+		this.#startNext();
 	}
 
 	async close(): Promise<readonly VoiceRecordEntry[]> {
@@ -165,6 +156,30 @@ export class VoiceSession {
 		await this.dependencies.responder.close();
 		const rest = this.#record.since(this.#deliveredSeq);
 		return rest.some((entry) => entry.kind === "heard" || entry.kind === "said") ? rest : [];
+	}
+
+	#startHearing(userId: string): void {
+		const reply = this.#reply;
+		// 確定していない発話の続きは、ターンとして受け取らないと途中で確定してしまう。
+		const continuing = this.turns.has(userId);
+		const holdsFloor = this.dependencies.output.speaking || this.#isAnsweringOther(userId);
+		if (reply !== undefined && !continuing && holdsFloor) {
+			this.#judge.start(userId, {
+				lunaSaying: reply.speech.current() ?? "",
+				answeringTo: reply.turn?.speaker ?? "",
+				conversation: this.recentConversation,
+			});
+			this.dependencies.output.setVolume(DUCKED_VOLUME);
+			if (reply.speech.playingOpener) reply.speech.pause();
+			return;
+		}
+		if ((reply?.speech.released ?? false) && !this.#isAnsweringOther(userId)) reply?.speech.pause();
+		this.turns.speechStarted(userId);
+	}
+
+	#isAnsweringOther(userId: string): boolean {
+		const reply = this.#reply;
+		return reply?.turn !== undefined && reply.speech.released && reply.turn.userId !== userId;
 	}
 
 	#resumeReply(): void {
@@ -183,8 +198,10 @@ export class VoiceSession {
 		if (this.#closed) return;
 		if (hearing.kind === "interruption") {
 			this.#forwardToTurns(userId, segment);
+			if (this.#speaking.has(userId)) this.#startHearing(userId);
 			return;
 		}
+		if (this.#speaking.has(userId)) this.#startHearing(userId);
 		this.#resumeReply();
 		if (hearing.kind === "aside") {
 			this.#record.add({
@@ -196,7 +213,7 @@ export class VoiceSession {
 				aside: hearing.aside,
 			});
 		}
-		this.#maybeTellReport();
+		this.#startNext();
 	}
 
 	#startReply(
@@ -292,6 +309,7 @@ export class VoiceSession {
 
 	#release(reply: Reply): void {
 		reply.committedAt = this.dependencies.now();
+		if (reply.turn !== undefined) this.#waitingTurn = undefined;
 		reply.speech.release();
 		for (const request of reply.held.splice(0)) this.#delegate(request);
 	}
@@ -329,7 +347,7 @@ export class VoiceSession {
 		this.#recordSaid(reply, spoken);
 		this.#logLatency(reply);
 		if (this.#reply === reply) this.#reply = undefined;
-		this.#maybeTellReport();
+		this.#startNext();
 	}
 
 	#recordSaid(reply: Reply, spoken: Spoken): void {
@@ -355,9 +373,8 @@ export class VoiceSession {
 		});
 	}
 
-	#maybeTellReport(): void {
+	#startNext(): void {
 		if (
-			!this.#unreadReport ||
 			this.#closed ||
 			this.#reply !== undefined ||
 			!this.turns.idle ||
@@ -366,6 +383,12 @@ export class VoiceSession {
 		) {
 			return;
 		}
+		const waiting = this.#waitingTurn;
+		if (waiting !== undefined) {
+			this.#startReply({ kind: "turn", speaker: waiting.speaker }, waiting, true);
+			return;
+		}
+		if (!this.#unreadReport) return;
 		this.#unreadReport = false;
 		this.#startReply({ kind: "report" }, undefined, true);
 	}

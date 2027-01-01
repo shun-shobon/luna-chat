@@ -57,6 +57,10 @@ export class TurnTracker {
 		return this.#pending.size === 0;
 	}
 
+	has(userId: string): boolean {
+		return this.#pending.has(userId);
+	}
+
 	speechStarted(userId: string): void {
 		const pending = this.#pending.get(userId);
 		if (pending === undefined) return;

@@ -493,6 +493,113 @@ describe("VoiceSession", () => {
 		});
 	});
 
+	describe("割り込んだ後も話し続けている声", () => {
+		it("割り込みの判定を待つ間に次の声が始まったら、その続きが終わるまで確定しない", async () => {
+			const context = setup();
+			const { session, front, playback, commitTurn } = context;
+			await speakingSecondSentence(context);
+			session.speechStarted("42");
+
+			session.segment("42", speechSegment("ちょっと待って、"));
+			session.speechStarted("42");
+			await settleMicrotasks();
+			await commitTurn();
+			call(front, 1).say("どうしたの？");
+			await settleMicrotasks();
+			expect(playback.plays).toHaveLength(2);
+
+			session.segment("42", speechSegment("その話は聞いた"));
+			await settleMicrotasks();
+			expect(call(front, 2).recordLines().at(-1)).toBe(
+				"[12:00:00] ハル: ちょっと待って、その話は聞いた",
+			);
+		});
+
+		it("相づちの判定を待つ間に次の声が始まったら、その声も改めて判定する", async () => {
+			const context = setup();
+			const { session, playback, classifier } = context;
+			await speakingSecondSentence(context);
+			classifier.classify.mockResolvedValueOnce("backchannel");
+			session.speechStarted("7");
+
+			session.segment("7", speechSegment("うん"));
+			session.speechStarted("7");
+			await settleMicrotasks();
+			expect(playback.stops()).toBe(0);
+			session.segment("7", speechSegment("いや、違うって"));
+			await settleMicrotasks();
+
+			expect(classifier.classify).toHaveBeenCalledTimes(2);
+			expect(playback.stops()).toBe(1);
+		});
+	});
+
+	describe("返事を待つ間に別の人が話した声", () => {
+		async function answeringHaru() {
+			const context = setup();
+			await context.speak("42", "ルナ、つなぎ方を教えて");
+			await context.commitTurn();
+			return context;
+		}
+
+		it("エージェント向けでなければ、先の人への返事をそのまま話す", async () => {
+			const { session, front, playback, classifier } = await answeringHaru();
+			classifier.classify.mockResolvedValue("not_to_luna");
+
+			session.speechStarted("7");
+			session.segment("7", speechSegment("いいね"));
+			await settleMicrotasks();
+			call(front, 0).say("設定を開いてね。");
+			call(front, 0).end();
+			await settleMicrotasks();
+
+			expect(classifier.classify).toHaveBeenCalledWith(
+				expect.objectContaining({ speaker: "ユウ", answeringTo: "ハル", lunaSaying: "" }),
+				expect.any(AbortSignal),
+			);
+			expect(call(front, 0).signal.aborted).toBe(false);
+			expect(front.calls).toHaveLength(1);
+			expect(playback.plays.map((play) => play.text)).toEqual(["設定を開いてね。"]);
+		});
+
+		it("エージェントに話しかけていれば、先の返事をやめて聞く", async () => {
+			const { session, front } = await answeringHaru();
+
+			session.speechStarted("7");
+			session.segment("7", speechSegment("ルナ、ちょっと待って"));
+			await settleMicrotasks();
+
+			expect(call(front, 0).signal.aborted).toBe(true);
+			expect(call(front, 1).recordLines()).toEqual([
+				"[12:00:00] ハル: ルナ、つなぎ方を教えて",
+				"[12:00:00] ユウ: ルナ、ちょっと待って",
+			]);
+		});
+
+		it("先に話し終えていた別の人には、今の返事を話し終えてから答える", async () => {
+			const { session, front, playback, verdict, speak, commitTurn, finishPlaying } = setup();
+			await speak("7", "今日は寒いね");
+			verdict.finished = 1;
+			await speak("42", "ルナ、つなぎ方を教えて");
+			await vi.advanceTimersByTimeAsync(0);
+			const answer = call(front, 1);
+			await commitTurn();
+			expect(answer.signal.aborted).toBe(false);
+			expect(front.calls).toHaveLength(2);
+
+			answer.say("設定を開いてね。");
+			answer.end();
+			await settleMicrotasks();
+			await finishPlaying();
+
+			expect(playback.plays.map((play) => play.text)).toEqual(["設定を開いてね。"]);
+			expect(call(front, 2).prompt).toContain("ユウ just finished speaking.");
+			expect(call(front, 2).recordLines()).toContain("[12:00:00] ユウ: 今日は寒いね");
+			session.report("終わった");
+			expect(front.calls).toHaveLength(3);
+		});
+	});
+
 	describe("最初のひとこと", () => {
 		it("返事の声がまだなければ先にひとことを出し、続けて返事を話して、両方を記録に残す", async () => {
 			const { front, playback, verdict, speak, commitTurn, finishPlaying, logger } = setup();
