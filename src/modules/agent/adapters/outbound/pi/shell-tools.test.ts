@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir, rmdir } from "node:fs/promises";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -42,6 +42,102 @@ describe.concurrent("exec_command", () => {
 
 		expect(outputOf(fromCwd)).toBe(`${shell.workspace}\n`);
 		expect(outputOf(fromSub)).toBe(`${path.join(shell.workspace, "sub")}\n`);
+	});
+
+	it("cdした先を次のコマンドへ引き継ぎ、移った時だけ結果に示す", async ({ shell }) => {
+		const sub = path.join(shell.workspace, "sub's dir");
+		await mkdir(sub);
+
+		const moved = await shell.execCommand({ cmd: `cd "sub's dir"; exit 0`, login: false });
+		const next = await shell.execCommand({ cmd: "pwd -P", login: false });
+		const relative = await shell.execCommand({ cmd: "pwd -P", workdir: "..", login: false });
+		const after = await shell.execCommand({ cmd: "pwd -P" });
+		const background = await shell.startBackground({ cmd: "pwd -P" });
+
+		expect(moved.text).toContain(`\nWorking directory is now ${sub}\n`);
+		expect(next.text).not.toContain("Working directory");
+		expect(outputOf(next)).toBe(`${sub}\n`);
+		expect(outputOf(relative)).toBe(`${shell.workspace}\n`);
+		expect(outputOf(after)).toContain(`${sub}\n`);
+		await expect(shell.nextExit()).resolves.toMatchObject({
+			id: background.id,
+			output_tail: `${sub}\n`,
+		});
+		await expect(readdir(path.join(shell.workspace, "scratch"))).resolves.toEqual([
+			"background",
+			"cwd",
+		]);
+	});
+
+	it.for([
+		["失敗したコマンド", { cmd: "cd sub && false" }],
+		["workdirを指定したコマンド", { cmd: "cd sub", workdir: "." }],
+		["サブシェルの中", { cmd: "(cd sub)" }],
+	] as const)("%sのcdは引き継がない", async ([, args], { shell }) => {
+		await mkdir(path.join(shell.workspace, "sub"));
+
+		const result = await shell.execCommand({ login: false, ...args });
+		const next = await shell.execCommand({ cmd: "pwd -P", login: false });
+
+		expect(result.text).not.toContain("Working directory");
+		expect(outputOf(next)).toBe(`${shell.workspace}\n`);
+	});
+
+	it("続きをwrite_stdinで受け取ったコマンドのcdも引き継ぐ", async ({ shell }) => {
+		await mkdir(path.join(shell.workspace, "sub"));
+
+		const running = await shell.execCommand({
+			cmd: "cd sub; read -r line",
+			tty: true,
+			yield_time_ms: 0,
+			login: false,
+		});
+		const sessionId = sessionIdOf(running);
+		await shell.writeStdin({ session_id: sessionId, chars: "\n", yield_time_ms: 10_000 });
+		const next = await shell.execCommand({ cmd: "pwd -P", login: false });
+
+		expect(outputOf(next)).toBe(`${path.join(shell.workspace, "sub")}\n`);
+	});
+
+	it("並行して動いた、移動しないコマンドはcdを打ち消さない", async ({ shell }) => {
+		await mkdir(path.join(shell.workspace, "sub"));
+
+		await Promise.all([
+			shell.execCommand({ cmd: "while [ ! -e scratch/cwd ]; do sleep 0.01; done", login: false }),
+			shell.execCommand({ cmd: "cd sub", login: false }),
+		]);
+		const next = await shell.execCommand({ cmd: "pwd -P", login: false });
+
+		expect(outputOf(next)).toBe(`${path.join(shell.workspace, "sub")}\n`);
+	});
+
+	it("開き直したセッションは、前に移った作業ディレクトリから続ける", async ({ shell }) => {
+		await mkdir(path.join(shell.workspace, "sub"));
+		await shell.execCommand({ cmd: "cd sub", login: false });
+
+		const reopened = shell.createTools();
+		try {
+			const result = await shell.execCommand({ cmd: "pwd -P", login: false }, undefined, reopened);
+			expect(outputOf(result)).toBe(`${path.join(shell.workspace, "sub")}\n`);
+		} finally {
+			await reopened.dispose();
+		}
+	});
+
+	it("作業ディレクトリが消えていたら実行せずに知らせ、次からワークスペースで実行する", async ({
+		shell,
+	}) => {
+		const sub = path.join(shell.workspace, "sub");
+		await mkdir(sub);
+		await shell.execCommand({ cmd: "cd sub", login: false });
+		await rmdir(sub);
+
+		const failed = await shell.execCommand({ cmd: "echo ran", login: false });
+		const next = await shell.execCommand({ cmd: "pwd -P", login: false });
+
+		expect(failed.isError).toBe(true);
+		expect(failed.text).toContain(`Working directory ${sub} no longer exists`);
+		expect(outputOf(next)).toBe(`${shell.workspace}\n`);
 	});
 
 	it("存在しないworkdirはエラー結果を返す", async ({ shell }) => {

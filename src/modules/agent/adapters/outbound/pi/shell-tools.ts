@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, open } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, open, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import * as path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -55,7 +56,7 @@ export type ShellToolsOptions = Readonly<{
 	cwd: string;
 	// 子プロセスへ渡す環境変数。秘密情報を除くのは呼び出し側の責務。
 	env: Readonly<Record<string, string | undefined>>;
-	// バックグラウンド実行の出力を background/ に置く、セッションの一時ディレクトリ。
+	// 作業ディレクトリの記録と、background/ にバックグラウンド実行の出力を置く、セッションの一時ディレクトリ。
 	scratchDir: string;
 	background: HarnessBackgroundListener;
 	maxSessions?: number;
@@ -98,10 +99,15 @@ const MAX_OUTPUT_TOKENS_PARAMETER = {
 const EXEC_COMMAND_PARAMETERS: JsonObject = {
 	type: "object",
 	properties: {
-		cmd: { type: "string", description: "Shell command to execute." },
+		cmd: {
+			type: "string",
+			description:
+				"Shell command to execute. When it exits with code 0, the directory it ends in becomes the working directory of later commands. This does not apply with workdir or run_in_background.",
+		},
 		workdir: {
 			type: "string",
-			description: "Working directory for the command. Defaults to the turn cwd.",
+			description:
+				"Working directory for this command only. Defaults to the current working directory, which starts at the workspace and follows cd. Relative paths resolve against it.",
 		},
 		tty: {
 			type: "boolean",
@@ -172,6 +178,8 @@ type ShellSession = {
 	readonly stdinOpen: boolean;
 	readonly exited: Promise<void>;
 	readonly outputClosed: Promise<void>;
+	// 終わった時の作業ディレクトリを引き継がないコマンドでは undefined。
+	readonly cwdReport: CwdReport | undefined;
 	exitCode: number | null;
 	pending: HeadTailBuffer;
 	lastUsed: number;
@@ -179,6 +187,12 @@ type ShellSession = {
 	queue: Promise<void>;
 	termination: Promise<void> | null;
 };
+
+type CwdReport = Readonly<{
+	startedIn: string;
+	// シェルが終わる時に、その時の作業ディレクトリを書き出すファイル。
+	path: string;
+}>;
 
 type BackgroundProcess = {
 	readonly id: string;
@@ -205,6 +219,9 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 	const sessions = new Map<number, ShellSession>();
 	const backgroundProcesses = new Map<string, BackgroundProcess>();
 	const terminations = new Set<Promise<void>>();
+	// 記録から開き直したセッションも同じ場所で続けられるよう、一時ディレクトリに残す。
+	const cwdRecordPath = path.join(options.scratchDir, "cwd");
+	let cwd = readCwdRecord(cwdRecordPath) ?? options.cwd;
 	let useCounter = 0;
 	let disposed = false;
 
@@ -353,6 +370,20 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 		void trackTermination(session);
 	};
 
+	// コマンドが別のディレクトリで終わっていれば、次のコマンドの作業ディレクトリにして返す。
+	const followCwd = async (session: ShellSession): Promise<string | null> => {
+		const { cwdReport } = session;
+		if (cwdReport === undefined) return null;
+		const reported = await readCwdReport(cwdReport.path);
+		// 移動しなかったコマンドでは変えない。並行して動いた別のコマンドの cd を打ち消さないため。
+		if (session.exitCode !== 0 || reported === undefined || reported === cwdReport.startedIn) {
+			return null;
+		}
+		cwd = reported;
+		await writeFile(cwdRecordPath, reported);
+		return reported;
+	};
+
 	const execCommand = async (
 		argumentsValue: unknown,
 		signal: AbortSignal,
@@ -361,14 +392,23 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 		if (!parsed.success) {
 			return parseFailure(parsed.error);
 		}
+		const args = parsed.data;
+		const followsCwd = args.workdir == null || args.workdir === "";
+		let workdir = path.resolve(cwd, args.workdir ?? "");
+		if (followsCwd) {
+			const resolved = await resolveDirectory(workdir);
+			if (resolved === undefined) {
+				cwd = options.cwd;
+				await rm(cwdRecordPath, { force: true });
+				return errorResult(
+					`exec_command failed: Working directory ${workdir} no longer exists, so the command was not run. Later commands run in ${options.cwd}.`,
+				);
+			}
+			workdir = resolved;
+		}
 		if (disposed) {
 			return errorResult("exec_command failed: shell tools are disposed");
 		}
-		const args = parsed.data;
-		const workdir =
-			args.workdir == null || args.workdir === ""
-				? options.cwd
-				: path.resolve(options.cwd, args.workdir);
 		if (args.run_in_background ?? false) {
 			if (
 				args.tty !== undefined ||
@@ -385,7 +425,15 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 			return errorResult("exec_command failed: timeout_seconds requires run_in_background");
 		}
 		const stdinOpen = args.tty ?? false;
-		const child = spawn(SHELL_PATH, [(args.login ?? true) ? "-lc" : "-c", args.cmd], {
+		const cwdReport = followsCwd
+			? {
+					startedIn: workdir,
+					path: path.join(options.scratchDir, `cwd-${randomBytes(4).toString("hex")}`),
+				}
+			: undefined;
+		const script =
+			cwdReport === undefined ? args.cmd : `${reportCwdOnExit(cwdReport.path)}; ${args.cmd}`;
+		const child = spawn(SHELL_PATH, [(args.login ?? true) ? "-lc" : "-c", script], {
 			cwd: workdir,
 			env: childEnv,
 			stdio: [stdinOpen ? "pipe" : "ignore", "pipe", "pipe"],
@@ -404,7 +452,14 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 		}
 
 		pruneSessionsIfNeeded();
-		const session = startSession(allocateSessionId(), pid, child, stdinOpen, useCounter++);
+		const session = startSession({
+			id: allocateSessionId(),
+			pid,
+			child,
+			stdinOpen,
+			cwdReport,
+			lastUsed: useCounter++,
+		});
 		sessions.set(session.id, session);
 
 		const { output, wallTimeMs } = await runExclusive(session, () =>
@@ -419,13 +474,16 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 			),
 		);
 		const exitCode = session.exitCode;
+		let movedTo: string | null = null;
 		if (exitCode != null) {
 			finishSession(session);
+			movedTo = await followCwd(session);
 		}
 		return {
 			text: formatResponse({
 				wallTimeMs,
 				exitCode,
+				movedTo,
 				sessionId: exitCode == null ? session.id : null,
 				output,
 				maxOutputTokens: resolveMaxOutputTokens(args.max_output_tokens),
@@ -482,8 +540,10 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 		}
 
 		const exitCode = session.exitCode;
+		let movedTo: string | null = null;
 		if (exitCode != null) {
 			finishSession(session);
+			movedTo = await followCwd(session);
 		} else if (sessions.get(session.id) !== session) {
 			return unknownSession;
 		}
@@ -491,6 +551,7 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 			text: formatResponse({
 				wallTimeMs: result.wallTimeMs,
 				exitCode,
+				movedTo,
 				sessionId: exitCode == null ? session.id : null,
 				output: result.output,
 				maxOutputTokens: resolveMaxOutputTokens(args.max_output_tokens),
@@ -558,13 +619,57 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 	};
 }
 
-function startSession(
-	id: number,
-	pid: number,
-	child: ChildProcess,
-	stdinOpen: boolean,
-	lastUsed: number,
-): ShellSession {
+// コマンドの中の exit でも書き出せるよう、後ろに続けずに trap で書く。コマンドが自分で EXIT の trap を置くと書き出されない。
+function reportCwdOnExit(reportPath: string): string {
+	return `trap ${quoteForShell(`builtin pwd -P 2>/dev/null >|${quoteForShell(reportPath)}`)} EXIT`;
+}
+
+function quoteForShell(text: string): string {
+	return `'${text.replaceAll("'", String.raw`'\''`)}'`;
+}
+
+async function readCwdReport(reportPath: string): Promise<string | undefined> {
+	try {
+		const text = await readFile(reportPath, "utf8");
+		await rm(reportPath);
+		// 終わる前に作業ディレクトリが消えると空になる。
+		return text === "" ? undefined : text.slice(0, -1);
+	} catch (error) {
+		if (hasErrorCode(error, "ENOENT")) return undefined;
+		throw error;
+	}
+}
+
+function readCwdRecord(recordPath: string): string | undefined {
+	try {
+		return readFileSync(recordPath, "utf8");
+	} catch (error) {
+		if (hasErrorCode(error, "ENOENT")) return undefined;
+		throw error;
+	}
+}
+
+// シェルが返すパスと比べられるよう、シンボリックリンクを解決する。なければ undefined。
+async function resolveDirectory(directory: string): Promise<string | undefined> {
+	try {
+		return await realpath(directory);
+	} catch (error) {
+		if (hasErrorCode(error, "ENOENT")) return undefined;
+		throw error;
+	}
+}
+
+function startSession({
+	id,
+	pid,
+	child,
+	stdinOpen,
+	cwdReport,
+	lastUsed,
+}: Pick<
+	ShellSession,
+	"id" | "pid" | "child" | "stdinOpen" | "cwdReport" | "lastUsed"
+>): ShellSession {
 	const exited = Promise.withResolvers<void>();
 	const outputClosed = Promise.withResolvers<void>();
 	const session: ShellSession = {
@@ -572,6 +677,7 @@ function startSession(
 		pid,
 		child,
 		stdinOpen,
+		cwdReport,
 		exited: exited.promise,
 		outputClosed: outputClosed.promise,
 		exitCode: null,
@@ -751,6 +857,7 @@ function formatResponse(
 	response: Readonly<{
 		wallTimeMs: number;
 		exitCode: number | null;
+		movedTo: string | null;
 		sessionId: number | null;
 		output: HeadTailBuffer;
 		maxOutputTokens: number;
@@ -763,6 +870,9 @@ function formatResponse(
 	];
 	if (response.exitCode != null) {
 		header.push(`Process exited with code ${String(response.exitCode)}`);
+	}
+	if (response.movedTo != null) {
+		header.push(`Working directory is now ${response.movedTo}`);
 	}
 	if (response.sessionId != null) {
 		header.push(`Process running with session ID ${String(response.sessionId)}`);
