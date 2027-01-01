@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import * as http from "node:http";
 import * as https from "node:https";
 
+import { toBuffer, waitForDrain } from "../cli/cli-support";
 import {
 	cliGenerationRequestSchema,
 	cliRequestTypeSchema,
@@ -505,13 +506,6 @@ function parseJson(raw: Buffer): unknown {
 	}
 }
 
-function toBuffer(chunk: unknown): Buffer {
-	if (Buffer.isBuffer(chunk)) return chunk;
-	if (typeof chunk === "string") return Buffer.from(chunk);
-	if (chunk instanceof Uint8Array) return Buffer.from(chunk);
-	throw new Error("Antigravity relay received a non-binary chunk");
-}
-
 async function readBody(request: http.IncomingMessage): Promise<Buffer> {
 	const declared = Number(request.headers["content-length"] ?? "0");
 	if (declared > MAX_REQUEST_BYTES)
@@ -534,23 +528,4 @@ async function readLimited(response: http.IncomingMessage, limit: number): Promi
 		if (body.length < limit) body = Buffer.concat([body, toBuffer(rawChunk)]).subarray(0, limit);
 	}
 	return body.toString("utf8");
-}
-
-async function waitForDrain(response: http.ServerResponse): Promise<void> {
-	await new Promise<void>((resolve, reject) => {
-		const cleanup = () => {
-			response.off("drain", onDrain);
-			response.off("close", onClose);
-		};
-		const onDrain = () => {
-			cleanup();
-			resolve();
-		};
-		const onClose = () => {
-			cleanup();
-			reject(new Error("Antigravity CLI disconnected from the relay"));
-		};
-		response.once("drain", onDrain);
-		response.once("close", onClose);
-	});
 }

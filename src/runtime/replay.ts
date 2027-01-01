@@ -234,7 +234,7 @@ export async function runReplayCommand(
 		}),
 	);
 
-	const models = createAgentModels(lunaHomeDir);
+	const { models } = createAgentModels(lunaHomeDir);
 	// 再生の記録を本物の会話記録に混ぜないよう、一時ディレクトリへ書いて最後に消す。
 	const workDir = await mkdtemp(join(tmpdir(), "luna-replay-"));
 	try {

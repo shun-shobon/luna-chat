@@ -297,7 +297,7 @@ async function createFlowHarness() {
 			createAgentModels: () => {
 				const models = createModels();
 				models.setProvider(handle.provider);
-				return models;
+				return { models, prepareRequest: () => {} };
 			},
 		},
 	);

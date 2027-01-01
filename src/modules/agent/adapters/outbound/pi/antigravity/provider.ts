@@ -1,18 +1,17 @@
 import { createProvider } from "@earendil-works/pi-ai";
-import type {
-	Model,
-	Provider,
-	SimpleStreamOptions,
-	TranscriptContext,
-} from "@earendil-works/pi-ai";
+import type { Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 
-import { checkAntigravityLogin } from "./agy-cli";
-import { AGY_PROCESS_IDLE_TIMEOUT_MS, AgyProcessPool } from "./agy-pool";
+import { ProcessPool } from "../cli/process-pool";
+import type { CliProvider } from "../cli/provider";
+import { checkAntigravityLogin, prepareAntigravity } from "./agy-cli";
 import type { AgyProcess } from "./agy-process";
-import { ANTIGRAVITY_MODELS, BASE_URL, PROVIDER_ID } from "./model-catalog";
+import { ANTIGRAVITY_MODELS, antigravitySelection, BASE_URL, PROVIDER_ID } from "./model-catalog";
 import type { API_ID } from "./model-catalog";
 import { streamAntigravity } from "./stream";
 import type { AntigravityRuntime } from "./stream";
+
+// 会話の続き（ツールの結果を返す次の要求など）は数分以内に来ることが多い。Claude Code のプロセスの保持と同じ長さにする。
+const AGY_PROCESS_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 export type AntigravityProviderOptions = Readonly<{
 	// agy の --gemini-dir。luna のシェルから人やエージェントが使う agy と、ログインや設定を混ぜない。
@@ -22,18 +21,20 @@ export type AntigravityProviderOptions = Readonly<{
 }>;
 
 // 資格情報は agy が持つ。luna は読みも保存もせず、agy が中継に送る要求の認証ヘッダーを転送するだけ。
-export function antigravityProvider(options: AntigravityProviderOptions): Provider<typeof API_ID> {
+export function antigravityProvider(
+	options: AntigravityProviderOptions,
+): CliProvider<typeof API_ID> {
 	const runtime: AntigravityRuntime = {
 		dataDir: options.dataDir,
 		upstream: options.upstream,
-		pool: new AgyProcessPool<AgyProcess>({ idleTimeoutMs: AGY_PROCESS_IDLE_TIMEOUT_MS }),
+		pool: new ProcessPool<AgyProcess>({ idleTimeoutMs: AGY_PROCESS_IDLE_TIMEOUT_MS }),
 	};
 	const stream = (
 		model: Model<typeof API_ID>,
 		context: TranscriptContext,
 		streamOptions?: SimpleStreamOptions,
 	) => streamAntigravity(model, context, streamOptions, runtime);
-	return createProvider<typeof API_ID>({
+	const provider = createProvider<typeof API_ID>({
 		id: PROVIDER_ID,
 		name: "Antigravity",
 		baseUrl: BASE_URL,
@@ -61,4 +62,15 @@ export function antigravityProvider(options: AntigravityProviderOptions): Provid
 		models: ANTIGRAVITY_MODELS,
 		api: { stream, streamSimple: stream },
 	});
+	return {
+		provider,
+		prepareRequest: (model, _context, streamOptions) => {
+			void prepareAntigravity({
+				...runtime,
+				env: streamOptions.env,
+				timeoutMs: streamOptions.timeoutMs,
+				selection: antigravitySelection(model.id, streamOptions.reasoning),
+			}).catch(() => {});
+		},
+	};
 }

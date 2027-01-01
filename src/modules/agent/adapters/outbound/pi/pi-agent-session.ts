@@ -20,9 +20,7 @@ import type {
 	Message,
 	Model,
 	Models,
-	SimpleStreamOptions,
 	SystemMessage,
-	TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { z } from "zod";
 
@@ -38,6 +36,7 @@ import type {
 	AgentSessionStatus,
 	ModelSelection,
 } from "../../../ports/outbound/agent-session-port";
+import type { PrepareRequest } from "./cli/provider";
 import { createLunaInputMessage, toLlmMessages } from "./luna-input-message";
 import {
 	applyCompaction,
@@ -116,13 +115,6 @@ export function resolveModel(models: Models, selection: ModelSelection): Model<A
 	return model;
 }
 
-// 次に同じ会話の続きを送る提供元へ、送る前に済ませられる用意を頼む。
-export type PrepareProviderRequest = (
-	model: Model<Api>,
-	context: TranscriptContext,
-	options: SimpleStreamOptions,
-) => void;
-
 export type PiAgentSessionInput = Readonly<{
 	id: string;
 	spec: AgentSessionSpec;
@@ -137,7 +129,7 @@ export type PiAgentSessionInput = Readonly<{
 	restored: RestoredConversation | undefined;
 	logger: LoggerPort;
 	now(): Date;
-	prepareRequest: PrepareProviderRequest;
+	prepareRequest: PrepareRequest;
 	onRunCompleted(): void;
 	onRunFailed(reason: AgentRunFailureReason, message: string): void;
 	onClosed(sessionId: string): void;

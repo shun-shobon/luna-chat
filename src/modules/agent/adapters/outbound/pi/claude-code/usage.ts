@@ -6,12 +6,8 @@ import { createInterface } from "node:readline";
 import { z } from "zod";
 
 import type { ProviderUsage, UsageWindow } from "../../../../ports/outbound/agent-session-port";
-import {
-	claudeEnvironment,
-	conflictingEnvironment,
-	getClaudeStatus,
-	killProcessTree,
-} from "./claude-cli";
+import { killProcessGroup } from "../cli/cli-support";
+import { claudeEnvironment, conflictingEnvironment, getClaudeStatus } from "./claude-cli";
 import type { Env } from "./claude-cli";
 
 const USAGE_TIMEOUT_MS = 60_000;
@@ -116,7 +112,7 @@ async function requestUsage(
 		{ cwd: tmpdir(), env, detached: true, stdio: ["pipe", "pipe", "ignore"] },
 	);
 	const abort = () => {
-		killProcessTree(child);
+		killProcessGroup(child);
 	};
 	signal.addEventListener("abort", abort, { once: true });
 	child.stdin.on("error", () => {
@@ -134,7 +130,7 @@ async function requestUsage(
 		return await Promise.race([readUsageResponse(child, signal), spawnFailure(child)]);
 	} finally {
 		signal.removeEventListener("abort", abort);
-		killProcessTree(child);
+		killProcessGroup(child);
 	}
 }
 

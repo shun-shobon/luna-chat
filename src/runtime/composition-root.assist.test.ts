@@ -121,7 +121,7 @@ async function createAssistHarness() {
 			createAgentModels: () => {
 				const models = createModels();
 				models.setProvider(handle.provider);
-				return models;
+				return { models, prepareRequest: () => {} };
 			},
 			startHttpEventServer: (input) => {
 				input.configure?.(app);
