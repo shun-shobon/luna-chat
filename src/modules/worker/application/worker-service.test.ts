@@ -614,10 +614,31 @@ describe("WorkerService", () => {
 	});
 
 	describe("一覧と検索", () => {
-		it("動作中のものと24時間以内に動いたものを新しい順に載せ、長い本文を切り詰める", async () => {
+		it("一覧には動作中のものと24時間以内に動いたものの状態だけを、開始の新しい順に載せる", async () => {
 			const harness = await createHarness({
 				workers: [
 					stored({ id: "old", updatedAt: YESTERDAY }),
+					stored({ id: "first", createdAt: YESTERDAY, updatedAt: NOW, lastStop: STOP }),
+					stored({
+						id: "second",
+						createdAt: NOW,
+						updatedAt: NOW,
+						running: true,
+						messages: [message({ id: "m1", text: "途中の報告" })],
+						lastStop: { ...STOP, reason: "run_failed" },
+					}),
+				],
+			});
+
+			expect(harness.service.recent()).toEqual([
+				{ workerId: "second", title: "second", running: true, stopReason: null },
+				{ workerId: "first", title: "first", running: false, stopReason: "finished" },
+			]);
+		});
+
+		it("検索の結果では長い本文を切り詰め、1件の閲覧では全文を返す", async () => {
+			const harness = await createHarness({
+				workers: [
 					stored({
 						id: "recent",
 						updatedAt: NOW,
@@ -627,7 +648,7 @@ describe("WorkerService", () => {
 				],
 			});
 
-			expect(harness.service.recent()).toMatchObject([
+			expect(harness.service.search(ANY)).toMatchObject([
 				{
 					workerId: "recent",
 					lastMessage: { text: "あ".repeat(1000), truncated: true },
@@ -658,14 +679,7 @@ describe("WorkerService", () => {
 				],
 			});
 
-			const found = harness.service.search({
-				query: undefined,
-				running: undefined,
-				since: undefined,
-				until: undefined,
-				limit: 20,
-				...search,
-			});
+			const found = harness.service.search({ ...ANY, ...search });
 
 			expect(found.map((worker) => worker["workerId"])).toEqual(expected);
 		});
@@ -689,6 +703,14 @@ type FakeSession = {
 };
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
+
+const ANY = {
+	query: undefined,
+	running: undefined,
+	since: undefined,
+	until: undefined,
+	limit: 20,
+};
 
 const STOP = {
 	at: YESTERDAY,

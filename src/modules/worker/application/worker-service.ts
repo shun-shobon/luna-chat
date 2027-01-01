@@ -26,6 +26,7 @@ import {
 	matchesSearch,
 	pendingMessagesOf,
 	summarizeWorker,
+	toBoardEntry,
 	toMessageJson,
 	waitingSendersOf,
 	workerModelOf,
@@ -250,7 +251,7 @@ export class WorkerService implements WorkerMailboxPort {
 	}
 
 	recent(): readonly JsonObject[] {
-		return this.#recentWorkers().slice(0, BOARD_LIMIT).map(summarizeWorker);
+		return this.#board();
 	}
 
 	snapshot(): WorkerBoardStatus {
@@ -264,6 +265,15 @@ export class WorkerService implements WorkerMailboxPort {
 		return [...this.#workers.values()].toSorted(
 			(left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
 		);
+	}
+
+	// 更新の順に並べると、報告のたびに順番が変わって渡し直すことになる。
+	#board(excludedId?: string): readonly JsonObject[] {
+		return this.#recentWorkers()
+			.filter(({ id }) => id !== excludedId)
+			.slice(0, BOARD_LIMIT)
+			.toSorted((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+			.map(toBoardEntry);
 	}
 
 	#recentWorkers(): Worker[] {
@@ -372,12 +382,7 @@ export class WorkerService implements WorkerMailboxPort {
 		const resume = resumeOf(worker);
 		const board: AgentInputMessage = {
 			kind: "worker_board",
-			text: JSON.stringify(
-				this.#recentWorkers()
-					.filter(({ id }) => id !== workerId)
-					.slice(0, BOARD_LIMIT)
-					.map(summarizeWorker),
-			),
+			text: JSON.stringify(this.#board(workerId)),
 		};
 		if (!restored) {
 			this.#markDelivered(workerId);

@@ -142,7 +142,7 @@ type SessionStoppedData = {
 | `session_message`   | メッセージごとの `LunaEvent` | メッセージが届いた時。複数あれば届いた順に並べる                                        |
 | `session_stopped`   | `LunaEvent`                  | メッセージを送った作業エージェントが停止した時                                          |
 | `trigger`           | `LunaEvent`                  | この作業エージェントを届け先にした trigger が発火した時（[triggers.md](./triggers.md)） |
-| `worker_board`      | `WorkerSummary[]`            | 停止中から動作中になった時                                                              |
+| `worker_board`      | `WorkerBoardEntry[]`         | 停止中から動作中になった時                                                              |
 
 ```ts
 type WorkerAssignment = {
@@ -172,10 +172,23 @@ type WorkerMessage = {
 
 作業エージェントは、どこで開始したものも、すべての会話・イベント実行・作業エージェントから見える。DMで開始したものも同じで、その内容をほかの場所で話してよいかはエージェントが判断する。
 
-`worker_board` には、動作中のものと更新から24時間以内のものを、更新が新しい順に最大20件載せる。受け取る作業エージェント自身は除く。それより前のものは `session_list` で探す。
+`worker_board` には、動作中のものと更新から24時間以内のものを、更新が新しいものから最大20件選び、開始が新しい順に載せる。受け取る作業エージェント自身は除く。それより前のものは `session_list` で探す。
 
 - 会話では、セッションを開いた時と記録から開き直した時に、空でも最新の一覧を渡す。その後はイベントをまとめて渡す時とバックグラウンド実行の完了通知で続ける時に一覧を取得し、前回渡した一覧と異なる場合だけ、差分ではなく一覧全体を渡す。最後の1件が外れたら `[]` を渡す。一覧の変化だけで会話は始めない。圧縮などで一覧が見えない時は `session_list` で確かめる。
 - イベント実行では各実行の開始時に、作業エージェントには停止中から動作中になった時に渡す。
+
+```ts
+type WorkerBoardEntry = {
+	workerId: string;
+	title: string;
+	running: boolean;
+	stopReason: "finished" | "run_failed" | "interrupted" | "stopped" | null; // 動作中なら null
+};
+```
+
+報告やメッセージの本文は載せず、必要な時に `session_show` で読む。一覧は作業と関係のない会話にも渡り、本文を載せると入力の多くを占めるためである。報告やメッセージの送受信だけでは一覧は変わらず、渡し直さない。
+
+`session_list` と `session_show` は次の形で返す。
 
 ```ts
 type WorkerSummary = {

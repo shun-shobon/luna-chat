@@ -97,7 +97,7 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 | `voice_transcript`                                    | `discord.voice.transcript.v1` の `LunaEvent`                               | 音声モードを終えた時の残りの会話記録                                              |
 | `event`                                               | 上記以外の `LunaEvent`                                                     | その他のイベント                                                                  |
 | `history`                                             | `LunaEvent[]`                                                              | 会話セッションの最初の実行（初回コンテキストがある場合）                          |
-| `worker_board`                                        | `WorkerSummary[]`（[sessions.md](./sessions.md)）                          | 会話の初回・復元・一覧変更時、イベントの各実行時、作業エージェントの起動時        |
+| `worker_board`                                        | `WorkerBoardEntry[]`（[sessions.md](./sessions.md)）                       | 会話の初回・復元・一覧変更時、イベントの各実行時、作業エージェントの起動時        |
 | `session_end`                                         | `{ date: string, sessionId: string }`（ローカル日付、記録のセッションID）  | セッション記憶保存                                                                |
 | `memory_checkpoint`                                   | `{ date: string, sessionId: string }`                                      | 会話の途中の記憶保存                                                              |
 | `conversation_resumed`                                | `luna.conversation.resumed.v1` の `LunaEvent`                              | 再起動の後（[再起動をまたぐ会話](#再起動をまたぐ会話)）                           |
@@ -123,7 +123,7 @@ Assistの会話は、途中の保存もセッション記憶保存も行わず�
 Discordの会話は、Lunaを再起動しても同じセッションとして続ける。止める時は、待機中でも実行中でもすぐに中断して閉じ、記憶は保存しない。起動したら、開いていた会話をすべて記録から開き直し（[agent.md](./agent.md#記録からの再開)）、再開したことを `conversation_resumed` 入力で伝えて動かす。何が途中だったかを仕組みでは見分けず、続きをするか、何もせずに終わるかはエージェントが決める。
 
 - `conversation_resumed` の本文は `luna.conversation.resumed.v1` の `LunaEvent` で、`data` は `{ stoppedAt }` とする。
-- 停止している間の投稿は届かず、止める直前に届いた入力（別のセッションからのメッセージや trigger を含む）も、モデルが読む前なら失われる。止めたバックグラウンド実行の `background_exit` も届かない。エージェントには、最後に見たメッセージより後の投稿を `read_message_history` で、作業エージェントの報告を `worker_board` で確かめ、途中だった作業は済んだことを調べてから続けるよう伝える。
+- 停止している間の投稿は届かず、止める直前に届いた入力（別のセッションからのメッセージや trigger を含む）も、モデルが読む前なら失われる。止めたバックグラウンド実行の `background_exit` も届かない。エージェントには、最後に見たメッセージより後の投稿を `read_message_history` で、作業エージェントの報告を `worker_board` と `session_show` で確かめ、途中だった作業は済んだことを調べてから続けるよう伝える。
 - システムプロンプトは、開き直す時点の開発者指示・`LUNA.md`・`MEMORY.md` で作り直す。`/luna model` の設定と、編集やリアクションを受け付けるメッセージは引き継ぐ。
 - 記録が見つからない・読めない場合は、warnログ `conversation.session_restore_failed` を記録し、新しいセッションに初回コンテキストと `conversation_resumed` を渡す。入力を集めている間に止まり、まだセッションがなかった会話も同じとする。
 - 開いていた会話の一覧は、止める時に `LUNA_HOME/state/conversations.json` へ書き、起動した時に読んで消す。強制終了では書かれないため、会話は再開しない。再開した会話がプロセスを落とし続けることもない。ファイルが壊れていたら、エラーログ `conversation.state_invalid` を記録し、再開せずに起動する。
