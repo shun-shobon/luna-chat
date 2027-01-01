@@ -26,7 +26,7 @@ async function setup(scenario: string[]) {
 		await fake.cleanup();
 	});
 	Object.assign(process.env, fake.env);
-	const provider = antigravityProvider({ dataDir: fake.dataDir, upstream: upstream.url });
+	const { provider } = antigravityProvider({ dataDir: fake.dataDir, upstream: upstream.url });
 	return { fake, upstream, provider };
 }
 
@@ -44,7 +44,8 @@ describe("antigravityProvider", () => {
 	it("Antigravity のモデルを antigravity として載せる", () => {
 		const models = createModels();
 		models.setProvider(
-			antigravityProvider({ dataDir: "/luna-home/antigravity", upstream: "http://127.0.0.1:9" }),
+			antigravityProvider({ dataDir: "/luna-home/antigravity", upstream: "http://127.0.0.1:9" })
+				.provider,
 		);
 
 		expect(models.getModel("antigravity", "gemini-4-hydrogen")?.api).toBe("antigravity-cloud-code");

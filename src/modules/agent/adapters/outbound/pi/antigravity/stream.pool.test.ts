@@ -5,12 +5,15 @@ import { describe, expect } from "vitest";
 import { z } from "zod";
 
 import { waitFor } from "../../../../../../shared/testing/wait-for";
+import { prepareAntigravity } from "./agy-cli";
+import { antigravitySelection } from "./model-catalog";
 import {
 	SESSION_METHODS,
 	TEXT_REPLY,
 	acpMethods,
 	contextOf,
 	firstTurn,
+	hydrogen,
 	it,
 	launch,
 	launches,
@@ -50,6 +53,29 @@ describe.concurrent("streamAntigravity の常駐する agy", () => {
 		expect(second.message.diagnostics).toEqual([
 			expect.objectContaining({ details: { checkpoints: 1, duplicateGenerations: 0 } }),
 		]);
+	});
+
+	it("先に用意した agy で最初の要求を受け、起動も initialize も繰り返さない", async ({ setup }) => {
+		const env = await setup((_, response) => {
+			respondSse(response, TEXT_REPLY);
+		});
+
+		await prepareAntigravity({
+			dataDir: env.agy.dataDir,
+			upstream: env.upstream.url,
+			pool: env.pool,
+			env: env.agy.env,
+			timeoutMs: 10_000,
+			selection: antigravitySelection(hydrogen.id, "high"),
+		});
+		await waitFor(async () => {
+			expect(await acpMethods(env.agy)).toEqual(["initialize"]);
+		});
+		const { message } = await run(env);
+
+		expect(message.stopReason).toBe("stop");
+		expect(await launches(env.agy)).toHaveLength(1);
+		expect(await acpMethods(env.agy)).toEqual(["initialize", ...SESSION_METHODS]);
 	});
 
 	it("agy が session/close を示したときだけ、要求の終わりにセッションを閉じる", async ({

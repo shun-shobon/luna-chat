@@ -6,9 +6,11 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai";
 import type { TranscriptContext } from "@earendil-works/pi-ai";
-import { describe, expect, it } from "vitest";
+import type { FauxResponseStep } from "@earendil-works/pi-ai/providers/faux";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ModelStreamEvent, ModelStreamSpec } from "../../../ports/outbound/model-stream-port";
+import type { PrepareRequest } from "./cli/provider";
 import { PiModelStreams } from "./pi-model-stream";
 
 const SPEC: ModelStreamSpec = {
@@ -23,11 +25,16 @@ const SPEC: ModelStreamSpec = {
 	],
 };
 
-function setup() {
-	const faux = fauxProvider({ models: [{ id: "faux-1", name: "Faux One" }] });
+function setup(provider = "faux") {
+	const faux = fauxProvider({ provider, models: [{ id: "faux-1", name: "Faux One" }] });
 	const models = createModels();
 	models.setProvider(faux.provider);
-	return { faux, streams: new PiModelStreams({ models, requestTimeoutMs: 5000 }) };
+	const prepareRequest = vi.fn<PrepareRequest>();
+	return {
+		faux,
+		prepareRequest,
+		streams: new PiModelStreams({ models, prepareRequest, requestTimeoutMs: 5000 }),
+	};
 }
 
 async function collect(events: AsyncIterable<ModelStreamEvent>): Promise<ModelStreamEvent[]> {
@@ -66,6 +73,44 @@ describe("PiModelStreams", () => {
 		});
 		expect(JSON.stringify(contexts[0])).toContain("記録");
 		expect(JSON.stringify(contexts[0])).toContain("delegate");
+		await stream.close();
+	});
+
+	it("Claude Code では要求ごとにセッションを分け、次の要求の分をいつも先に用意する", async () => {
+		const { faux, prepareRequest, streams } = setup("claude-code");
+		const used: (string | undefined)[] = [];
+		const answer: FauxResponseStep = (_context, options) => {
+			used.push(options?.sessionId);
+			return fauxAssistantMessage([fauxText("はい")]);
+		};
+		faux.setResponses([answer, answer]);
+		const stream = streams.open({ ...SPEC, model: { ...SPEC.model, provider: "claude-code" } });
+
+		await collect(stream.stream("一つ目", new AbortController().signal));
+		await collect(stream.stream("二つ目", new AbortController().signal));
+
+		const prepared = prepareRequest.mock.calls.map(([, , options]) => options.sessionId);
+		expect(prepared).toHaveLength(3);
+		expect(new Set(prepared).size).toBe(3);
+		expect(used).toEqual(prepared.slice(0, 2));
+		await stream.close();
+	});
+
+	it("ほかの提供元では、同じセッションを使い続ける", async () => {
+		const { faux, prepareRequest, streams } = setup();
+		const used: (string | undefined)[] = [];
+		const answer: FauxResponseStep = (_context, options) => {
+			used.push(options?.sessionId);
+			return fauxAssistantMessage([fauxText("はい")]);
+		};
+		faux.setResponses([answer, answer]);
+		const stream = streams.open(SPEC);
+
+		await collect(stream.stream("一つ目", new AbortController().signal));
+		await collect(stream.stream("二つ目", new AbortController().signal));
+
+		expect(new Set(used).size).toBe(1);
+		expect(prepareRequest).toHaveBeenCalledOnce();
 		await stream.close();
 	});
 

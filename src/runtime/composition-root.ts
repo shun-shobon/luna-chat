@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Models } from "@earendil-works/pi-ai";
 import type { Client } from "discord.js";
 
+import type { PrepareRequest } from "../modules/agent/adapters/outbound/pi/cli/provider";
 import { PiModelStreams } from "../modules/agent/adapters/outbound/pi/pi-model-stream";
 import type { ModelSelection } from "../modules/agent/ports/outbound/agent-session-port";
 import { ChildProcessCheckRunner } from "../modules/automation/adapters/child-process-check-runner";
@@ -256,7 +257,7 @@ export async function startLunaApplication(
 			recordSent: (caller, sent) => requireWorkers(workers).recordSent(caller, sent),
 		},
 	});
-	const models = adapters.createAgentModels(workspace.lunaHomeDir);
+	const { models, prepareRequest } = adapters.createAgentModels(workspace.lunaHomeDir);
 	const voice =
 		workspace.config.voice === undefined
 			? undefined
@@ -264,6 +265,7 @@ export async function startLunaApplication(
 					setting: workspace.config.voice,
 					model: () => config.current.models.voice,
 					models,
+					prepareRequest,
 					workspaceDir: workspace.workspaceDir,
 					client,
 					accept: (input) => conversation?.accept(input) ?? false,
@@ -323,6 +325,7 @@ export async function startLunaApplication(
 		lunaHomeDir: workspace.lunaHomeDir,
 		logger,
 		models,
+		prepareRequest,
 		parentEnvironment: process.env,
 		recordToolInput: (sessionId, texts) => memoryViews.recordToolInput(sessionId, texts),
 		requestTimeoutMs: () => config.current.agent.requestTimeoutMs,
@@ -845,6 +848,7 @@ async function createVoice(
 		setting: VoiceSetting;
 		model: () => ModelSelection;
 		models: Models;
+		prepareRequest: PrepareRequest;
 		workspaceDir: string;
 		client: Client;
 		accept(input: AcceptedConversationEvent): boolean;
@@ -859,6 +863,7 @@ async function createVoice(
 	});
 	const modelStreams = new PiModelStreams({
 		models: input.models,
+		prepareRequest: input.prepareRequest,
 		requestTimeoutMs: VOICE_FRONT_TIMEOUT_MS,
 	});
 	return new VoiceChannelService({

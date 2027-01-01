@@ -11,11 +11,9 @@ import { CLOUD_CODE_UPSTREAM } from "../modules/agent/adapters/outbound/pi/antig
 import { antigravityProvider } from "../modules/agent/adapters/outbound/pi/antigravity/provider";
 import { fetchAntigravityUsage } from "../modules/agent/adapters/outbound/pi/antigravity/usage";
 import { ChatGptBackend } from "../modules/agent/adapters/outbound/pi/chatgpt-backend";
-import {
-	claudeCodeProvider,
-	createClaudeCodePreparation,
-} from "../modules/agent/adapters/outbound/pi/claude-code/provider";
+import { claudeCodeProvider } from "../modules/agent/adapters/outbound/pi/claude-code/provider";
 import { fetchClaudeCodeUsage } from "../modules/agent/adapters/outbound/pi/claude-code/usage";
+import type { PrepareRequest } from "../modules/agent/adapters/outbound/pi/cli/provider";
 import { FileCredentialStore } from "../modules/agent/adapters/outbound/pi/file-credential-store";
 import { createImageGenTool } from "../modules/agent/adapters/outbound/pi/image-gen-tool";
 import { PiAgentRuntime } from "../modules/agent/adapters/outbound/pi/pi-agent-runtime";
@@ -79,19 +77,35 @@ function antigravityDataDir(lunaHomeDir: string): string {
 	return resolve(lunaHomeDir, "antigravity");
 }
 
-export function createAgentModels(lunaHomeDir: string): Models {
+export type AgentModels = Readonly<{
+	models: Models;
+	// リクエストより先に、提供元が済ませられる用意を頼む。
+	prepareRequest: PrepareRequest;
+}>;
+
+export function createAgentModels(lunaHomeDir: string): AgentModels {
+	const claudeCode = claudeCodeProvider({ configDir: claudeCodeConfigDir(lunaHomeDir) });
+	const antigravity = antigravityProvider({
+		dataDir: antigravityDataDir(lunaHomeDir),
+		upstream: CLOUD_CODE_UPSTREAM,
+	});
 	const models = createModels({
 		credentials: new FileCredentialStore(credentialsPath(lunaHomeDir)),
 	});
 	models.setProvider(openaiCodexProvider());
-	models.setProvider(claudeCodeProvider({ configDir: claudeCodeConfigDir(lunaHomeDir) }));
-	models.setProvider(
-		antigravityProvider({
-			dataDir: antigravityDataDir(lunaHomeDir),
-			upstream: CLOUD_CODE_UPSTREAM,
-		}),
-	);
-	return models;
+	models.setProvider(claudeCode.provider);
+	models.setProvider(antigravity.provider);
+	return {
+		models,
+		prepareRequest: (model, context, options) => {
+			const cli = [claudeCode, antigravity].find(({ provider }) => provider.id === model.provider);
+			try {
+				cli?.prepareRequest(model, context, options);
+			} catch {
+				// 起動の条件の不備などは、次のリクエストが同じ失敗として報告する。
+			}
+		},
+	};
 }
 
 export function workerCatalogOf(setting: WorkerSetting): WorkerCatalog {
@@ -145,6 +159,7 @@ export function createPiAgentRuntime(input: {
 	lunaHomeDir: string;
 	logger: LoggerPort;
 	models: Models;
+	prepareRequest: PrepareRequest;
 	parentEnvironment: NodeJS.ProcessEnv;
 	// ファイルを書き得るツール（シェル、edit、write）の呼び出しの引数の文字列を渡す。
 	recordToolInput: (sessionId: string, texts: readonly string[]) => void;
@@ -169,10 +184,7 @@ export function createPiAgentRuntime(input: {
 				recordToolInput: (texts) => input.recordToolInput(context.sessionId, texts),
 			}),
 		hasCredentials: () => existsSync(credentialsPath(input.lunaHomeDir)),
-		prepareRequest: createClaudeCodePreparation({
-			configDir: claudeCodeConfigDir(input.lunaHomeDir),
-			logger: input.logger,
-		}),
+		prepareRequest: input.prepareRequest,
 		logger: input.logger,
 		now: () => new Date(),
 	});

@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, expect, it } from "vitest";
 
@@ -39,10 +38,8 @@ describe("ツール呼び出しの後の先読み", () => {
 		expect(await processCount()).toBe(3);
 	}, 5_000);
 
-	it("要求の途中でセッションが閉じられたら、応答がツール呼び出しでも先読みしない", async () => {
-		const { processCount } = await toolTurn(undefined, true);
-		await delay(300);
-		expect(await processCount()).toBe(1);
+	it("要求の途中でセッションが閉じられたら、その要求を失敗にし、プロセスを残さない", async () => {
+		await expect(toolTurn(undefined, true)).rejects.toThrow("The process was closed");
 		expect(cachedClaudeProcessCount()).toBe(0);
 	}, 10_000);
 

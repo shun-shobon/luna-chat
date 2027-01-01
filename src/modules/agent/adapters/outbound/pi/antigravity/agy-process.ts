@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import { abortReason, killProcessGroup } from "../cli/cli-support";
 import { AcpConnection, AcpError } from "./acp";
 import type { CliGenerationRequest, StreamEnvelope } from "./cloud-code";
 import type { AntigravitySelection } from "./model-catalog";
@@ -58,11 +59,6 @@ export type GenerationRequest = Readonly<{
 }>;
 
 export type GenerationReport = Readonly<{ checkpoints: number; duplicateGenerations: number }>;
-
-function abortReason(signal: AbortSignal): Error {
-	const reason: unknown = signal.reason;
-	return reason instanceof Error ? reason : new Error("Antigravity request aborted");
-}
 
 // 1回の要求の中断・時間切れ・失敗をまとめる。常駐する agy を共有しても、待つのは自分の要求の失敗だけにする。
 export class RequestGuard {
@@ -288,7 +284,7 @@ export class AgyProcess {
 
 	// Node.js の終了時に同期で止める。非同期の片付けは走らない。
 	killNow(): void {
-		this.#kill();
+		killProcessGroup(this.#child);
 		rmSync(this.#cwd, { recursive: true, force: true });
 	}
 
@@ -365,20 +361,6 @@ export class AgyProcess {
 		void this.close().catch(() => {});
 	}
 
-	// 終わっていなければプロセスグループごと止め、止めたかを返す。
-	#kill(): boolean {
-		const pid = this.#child.pid;
-		if (this.#child.exitCode != null || this.#child.signalCode != null || pid === undefined) {
-			return false;
-		}
-		try {
-			process.kill(-pid, "SIGKILL");
-		} catch {
-			this.#child.kill("SIGKILL");
-		}
-		return true;
-	}
-
 	// 要求の間だけ子プロセス・パイプ・中継が Node.js を生かす。待機中の常駐は終了を妨げない。
 	#hold(active: boolean): void {
 		const handles: { ref(): unknown; unref(): unknown }[] = [this.#child, this.#relay];
@@ -393,7 +375,7 @@ export class AgyProcess {
 
 	async #shutdown(): Promise<void> {
 		this.#broken ??= new Error("Antigravity CLI was closed");
-		if (this.#kill()) await this.#exited;
+		if (killProcessGroup(this.#child)) await this.#exited;
 		this.#acp.close(new Error("Antigravity CLI was closed"));
 		await this.#relay.close();
 		await rm(this.#cwd, { recursive: true, force: true });

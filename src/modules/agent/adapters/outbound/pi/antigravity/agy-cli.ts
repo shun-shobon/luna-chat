@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
-import { access, readFile } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { z } from "zod";
 
-import type { AgyProcessPool } from "./agy-pool";
+import { findExecutable } from "../cli/cli-support";
+import type { HeldProcess, ProcessPool } from "../cli/process-pool";
 import { AgyProcess, AntigravityLoginRequiredError, RequestGuard } from "./agy-process";
 import type { AgyLaunch, GenerationReport, GenerationRequest } from "./agy-process";
 
@@ -54,24 +54,6 @@ export type AgyRunInput = Readonly<{
 	signal?: AbortSignal;
 	timeoutMs?: number;
 }>;
-
-async function executable(path: string): Promise<boolean> {
-	try {
-		await access(path, fsConstants.X_OK);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-async function resolveAgy(env: Env): Promise<string | undefined> {
-	for (const directory of (env["PATH"] ?? "").split(delimiter)) {
-		if (directory === "") continue;
-		const candidate = join(directory, AGY_COMMAND);
-		if (await executable(candidate)) return candidate;
-	}
-	return undefined;
-}
 
 function childEnvironment(input: Env | undefined): Record<string, string> {
 	const env: Record<string, string> = {};
@@ -139,7 +121,7 @@ async function prepareLaunch(input: AgyRunInput): Promise<AgyLaunch> {
 			...(await conflictingConfig(input.dataDir)),
 		]);
 	}
-	const command = await resolveAgy(env);
+	const command = await findExecutable(AGY_COMMAND, env["PATH"]);
 	if (command === undefined) {
 		await assertRoutingConfig(input.dataDir);
 		throw new AntigravityNotInstalledError();
@@ -171,7 +153,7 @@ function launchKey(launch: AgyLaunch, configModel: string): string {
 export type GenerationInput = AgyRunInput &
 	GenerationRequest &
 	Readonly<{
-		pool: AgyProcessPool<AgyProcess>;
+		pool: ProcessPool<AgyProcess>;
 	}>;
 
 export async function runAntigravityGeneration(input: GenerationInput): Promise<GenerationReport> {
@@ -179,26 +161,40 @@ export async function runAntigravityGeneration(input: GenerationInput): Promise<
 	return await input.pool.use(
 		launchKey(launch, input.selection.configModel),
 		input.signal,
-		async (held) => {
-			const guard = new RequestGuard(input);
-			try {
-				// 使い回すプロセスでも、専有するたびに設定を読み直す。経路の設定が変わったら、そのプロセスも捨てる。
-				await assertRoutingConfig(input.dataDir);
-				let agy = await held.current();
-				if (agy === undefined) {
-					agy = await AgyProcess.start(launch, guard);
-					held.keep(agy);
-				}
-				return await agy.generate(guard, input);
-			} catch (error) {
-				// 失敗した要求のあとは agy の状態を信用しない。次の要求で起動し直す。
-				await held.discard();
-				throw error;
-			} finally {
-				guard.dispose();
-			}
-		},
+		async (held) =>
+			await withAgy(held, launch, input, async (agy, guard) => await agy.generate(guard, input)),
 	);
+}
+
+// 要求が来る前に agy を起動しておく。
+export async function prepareAntigravity(
+	input: AgyRunInput & Pick<GenerationInput, "pool" | "selection">,
+): Promise<void> {
+	const launch = await prepareLaunch(input);
+	input.pool.warm(launchKey(launch, input.selection.configModel), async (held) => {
+		await withAgy(held, launch, input, async () => {});
+	});
+}
+
+async function withAgy<T>(
+	held: HeldProcess<AgyProcess>,
+	launch: AgyLaunch,
+	input: AgyRunInput,
+	operation: (agy: AgyProcess, guard: RequestGuard) => Promise<T>,
+): Promise<T> {
+	const guard = new RequestGuard(input);
+	try {
+		// 使い回すプロセスでも、専有するたびに設定を読み直す。経路の設定が変わったら、そのプロセスも捨てる。
+		await assertRoutingConfig(input.dataDir);
+		let agy = await held.current();
+		if (agy === undefined) {
+			agy = await AgyProcess.start(launch, guard);
+			held.keep(agy);
+		}
+		return await operation(agy, guard);
+	} finally {
+		guard.dispose();
+	}
 }
 
 export type LoginState = "ready" | "not_installed" | "logged_out";

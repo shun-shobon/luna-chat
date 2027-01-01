@@ -18,13 +18,13 @@ import type {
 	ProviderUsageStatus,
 	UsageProvider,
 } from "../../../ports/outbound/agent-session-port";
+import type { PrepareRequest } from "./cli/provider";
 import { saveLongResults } from "./long-result-file";
 import { PiAgentSession, resolveModel } from "./pi-agent-session";
 import type {
 	HarnessBackgroundListener,
 	HarnessToolSet,
 	PiCompactionSettings,
-	PrepareProviderRequest,
 } from "./pi-agent-session";
 import { toPiAgentTool } from "./pi-tool-adapter";
 import {
@@ -50,7 +50,7 @@ export type PiAgentRuntimeOptions = Readonly<{
 	sessionSettings(): Readonly<{ requestTimeoutMs: number; compaction: PiCompactionSettings }>;
 	createHarnessTools(spec: AgentSessionSpec, context: HarnessToolContext): HarnessToolSet;
 	hasCredentials(): boolean;
-	prepareRequest: PrepareProviderRequest;
+	prepareRequest: PrepareRequest;
 	logger: LoggerPort;
 	now(): Date;
 }>;

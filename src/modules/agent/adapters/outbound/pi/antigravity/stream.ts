@@ -14,8 +14,8 @@ import type {
 	TranscriptContext,
 } from "@earendil-works/pi-ai";
 
+import type { ProcessPool } from "../cli/process-pool";
 import { runAntigravityGeneration } from "./agy-cli";
-import type { AgyProcessPool } from "./agy-pool";
 import type { AgyProcess } from "./agy-process";
 import { buildGeminiRequest, buildUpstreamBody } from "./cloud-code";
 import type { ResponsePart, StreamEnvelope, UsageMetadata } from "./cloud-code";
@@ -26,7 +26,7 @@ export type AntigravityRuntime = Readonly<{
 	// agy の --gemini-dir。Luna 専用のログインと設定がここに入る。
 	dataDir: string;
 	upstream: string;
-	pool: AgyProcessPool<AgyProcess>;
+	pool: ProcessPool<AgyProcess>;
 }>;
 
 function emptyUsage(): AssistantMessage["usage"] {

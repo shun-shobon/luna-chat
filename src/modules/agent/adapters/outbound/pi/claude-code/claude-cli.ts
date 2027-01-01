@@ -1,15 +1,17 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { registerSessionResourceCleanup } from "@earendil-works/pi-ai";
 import { z } from "zod";
 
+import { abortReason, findExecutable, killProcessGroup } from "../cli/cli-support";
+import { ProcessPool } from "../cli/process-pool";
+import type { HeldProcess } from "../cli/process-pool";
 import { usageCreditsChargeError } from "./billing";
 import type { RateLimitInfo } from "./billing";
 import { INERT_MCP_SCRIPT } from "./inert-mcp";
@@ -82,24 +84,6 @@ type RunClaudeOutput = {
 	rateLimit?: RateLimitInfo;
 };
 
-async function executable(path: string): Promise<boolean> {
-	try {
-		await access(path, fsConstants.X_OK);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-async function resolveClaudeExecutable(env: Env): Promise<string | undefined> {
-	for (const directory of (env["PATH"] ?? "").split(delimiter)) {
-		if (directory === "") continue;
-		const candidate = join(directory, CLAUDE_COMMAND);
-		if (await executable(candidate)) return candidate;
-	}
-	return undefined;
-}
-
 export function claudeEnvironment(env: Env): Record<string, string> {
 	const output: Record<string, string> = {};
 	for (const [key, value] of Object.entries(env)) {
@@ -129,7 +113,7 @@ async function captureProcess(
 	});
 
 	const abort = () => {
-		killProcessTree(child);
+		killProcessGroup(child);
 		// 子孫がパイプを握り続けると close が来ないため、読み取り側を閉じて決着させる。
 		child.stdout.destroy();
 		child.stderr.destroy();
@@ -182,7 +166,7 @@ export async function getClaudeStatus(
 	signal?: AbortSignal,
 ): Promise<ClaudeStatus> {
 	const env = claudeEnvironment(envInput);
-	const command = await resolveClaudeExecutable(env);
+	const command = await findExecutable(CLAUDE_COMMAND, env["PATH"]);
 	if (command === undefined) {
 		return { available: false, loggedIn: false, subscription: false, detail: INSTALL_HINT };
 	}
@@ -263,19 +247,6 @@ async function childExit(child: ChildProcess, event: "exit" | "close"): Promise<
 	});
 }
 
-export function killProcessTree(child: ChildProcess): void {
-	if (child.exitCode != null || child.pid === undefined) return;
-	try {
-		process.kill(-child.pid, "SIGKILL");
-	} catch {
-		try {
-			child.kill("SIGKILL");
-		} catch {
-			// 確認の間に終わった。
-		}
-	}
-}
-
 class AsyncQueue<T> {
 	private readonly values: T[] = [];
 	private readonly waiters: ((value: IteratorResult<T, undefined>) => void)[] = [];
@@ -321,7 +292,7 @@ class AsyncQueue<T> {
 			};
 			const onAbort = () => {
 				finish(() => {
-					reject(abortReason(signal));
+					if (signal) reject(abortReason(signal));
 				});
 			};
 			const timer = setTimeout(() => {
@@ -333,11 +304,6 @@ class AsyncQueue<T> {
 			signal?.addEventListener("abort", onAbort, { once: true });
 		});
 	}
-}
-
-function abortReason(signal: AbortSignal | undefined): Error {
-	const reason: unknown = signal?.reason;
-	return reason instanceof Error ? reason : new Error("Claude Code request aborted");
 }
 
 function envFlagEnabled(value: string | undefined): boolean {
@@ -771,7 +737,7 @@ export function rewriteInitialRequest(
 }
 
 const CLAUDE_PROCESS_MAX_AGE_MS = 5 * 60 * 1000;
-const MAX_CACHED_CLAUDE_PROCESSES = 4;
+const MAX_IDLE_CLAUDE_PROCESSES = 4;
 
 type ClaudeLaunchPlan = {
 	env: Record<string, string>;
@@ -824,18 +790,15 @@ function launchPlan(input: RunClaudeInput): ClaudeLaunchPlan {
 type ExitOutcome = { code?: number; error?: Error };
 
 class ClaudeProcess {
-	busy = false;
-	readonly createdAt = Date.now();
-	lastUsed = this.createdAt;
-
+	private readonly createdAt = Date.now();
+	// 流し終えた履歴。続きとして受けられなければ undefined。
 	private tipHash: string | undefined;
-	private expiryTimer: NodeJS.Timeout | undefined;
 	private closed = false;
 	private delivered = false;
 	private stderr = "";
 
 	private constructor(
-		readonly fingerprint: string,
+		private readonly fingerprint: string,
 		private readonly root: string,
 		private readonly child: ChildProcess,
 		private readonly relay: TurnRelay,
@@ -955,7 +918,7 @@ class ClaudeProcess {
 			);
 		} catch (error) {
 			relay?.abort();
-			if (child !== undefined && child.exitCode == null) killProcessTree(child);
+			if (child !== undefined && child.exitCode == null) killProcessGroup(child);
 			await relay?.close();
 			await rm(root, { recursive: true, force: true });
 			throw error;
@@ -966,26 +929,13 @@ class ClaudeProcess {
 		return !this.closed && this.child.exitCode == null && (this.child.stdin?.writable ?? false);
 	}
 
-	isExpired(now = Date.now()): boolean {
-		return now - this.createdAt >= CLAUDE_PROCESS_MAX_AGE_MS;
+	get broken(): boolean {
+		return !this.isAlive() || Date.now() - this.createdAt >= CLAUDE_PROCESS_MAX_AGE_MS;
 	}
 
-	canContinue(input: RunClaudeInput): boolean {
-		if (this.tipHash === undefined || input.frames.length === 0) return false;
-		return frameHistoryHash(input.frames.slice(0, -1)) === this.tipHash;
-	}
-
-	clearExpiryTimer(): void {
-		if (this.expiryTimer) clearTimeout(this.expiryTimer);
-		this.expiryTimer = undefined;
-	}
-
-	armExpiryTimer(expire: () => void): void {
-		this.clearExpiryTimer();
-		this.lastUsed = Date.now();
-		const remainingLifetime = CLAUDE_PROCESS_MAX_AGE_MS - (this.lastUsed - this.createdAt);
-		this.expiryTimer = setTimeout(expire, Math.max(0, remainingLifetime));
-		this.expiryTimer.unref();
+	// 起動の条件が同じで、流し終えた履歴の次に来る要求なら受けられる。
+	accepts(plan: ClaudeLaunchPlan, history: NativeFrame[]): boolean {
+		return this.fingerprint === plan.fingerprint && this.tipHash === frameHistoryHash(history);
 	}
 
 	commit(input: RunClaudeInput, message: NativeMessage): boolean {
@@ -1197,9 +1147,8 @@ class ClaudeProcess {
 	private closeNow(): void {
 		if (this.closed) return;
 		this.closed = true;
-		this.clearExpiryTimer();
 		this.relay.abort();
-		if (this.child.exitCode == null) killProcessTree(this.child);
+		if (this.child.exitCode == null) killProcessGroup(this.child);
 	}
 
 	private async exitError(fallback: string): Promise<Error> {
@@ -1212,340 +1161,88 @@ class ClaudeProcess {
 	}
 }
 
-type AcquiredProcess = {
-	worker: ClaudeProcess;
-	retained: boolean;
-	continuation: boolean;
-	sessionId: string | undefined;
-};
+// 会話（セッションID）ごとに、次の要求を受けるプロセスを1つ持つ。
+const processes = new ProcessPool<ClaudeProcess>({
+	idleTimeoutMs: CLAUDE_PROCESS_MAX_AGE_MS,
+	maxIdle: MAX_IDLE_CLAUDE_PROCESSES,
+});
 
-const processCache = new Map<string, ClaudeProcess>();
-let managerTail: Promise<void> = Promise.resolve();
-
-async function withManagerLock<T>(operation: () => Promise<T> | T): Promise<T> {
-	const previous = managerTail;
-	const { promise, resolve: release } = Promise.withResolvers<undefined>();
-	managerTail = promise;
-	await previous;
-	try {
-		return await operation();
-	} finally {
-		release(undefined);
-	}
-}
-
-async function expireProcess(sessionId: string, worker: ClaudeProcess): Promise<void> {
-	const expired = await withManagerLock(() => {
-		if (processCache.get(sessionId) !== worker || worker.busy || !worker.isExpired()) return false;
-		processCache.delete(sessionId);
-		return true;
-	});
-	if (expired) await worker.close();
-}
-
-async function discardProcess({
-	sessionId,
-	worker,
-}: Pick<AcquiredProcess, "sessionId" | "worker">): Promise<void> {
-	if (sessionId !== undefined && processCache.get(sessionId) === worker) {
-		await withManagerLock(() => {
-			if (processCache.get(sessionId) === worker) processCache.delete(sessionId);
-		});
-	}
-	await worker.close();
-}
-
-async function acquireProcess(
-	input: RunClaudeInput,
-	plan: ClaudeLaunchPlan,
-): Promise<AcquiredProcess> {
-	return await withManagerLock(async () => {
-		const sessionId = input.sessionId;
-		const cached = sessionId === undefined ? undefined : processCache.get(sessionId);
-		if (sessionId !== undefined && cached && !cached.busy) {
-			cached.clearExpiryTimer();
-			if (
-				cached.isAlive() &&
-				!cached.isExpired() &&
-				cached.fingerprint === plan.fingerprint &&
-				cached.canContinue(input)
-			) {
-				cached.busy = true;
-				return { worker: cached, retained: true, continuation: true, sessionId };
-			}
-			processCache.delete(sessionId);
-			await cached.close();
-		}
-
-		// 同時に来た要求にキャッシュの会話を触らせない。セッション ID の無い要求と同じく使い捨てのプロセスにする。
-		const retained = sessionId !== undefined && !(cached?.busy ?? false) && (await makeCacheRoom());
-		const worker = await ClaudeProcess.create(input, plan);
-		worker.busy = true;
-		if (retained) processCache.set(sessionId, worker);
-		return { worker, retained, continuation: false, sessionId };
-	});
-}
-
-// 管理のロックの中で呼ぶ。すべて使用中なら空けられない。
-async function makeCacheRoom(): Promise<boolean> {
-	while (processCache.size >= MAX_CACHED_CLAUDE_PROCESSES) {
-		const victim = [...processCache.entries()]
-			.filter(([, worker]) => !worker.busy)
-			.toSorted((left, right) => left[1].lastUsed - right[1].lastUsed)[0];
-		if (!victim) return false;
-		processCache.delete(victim[0]);
-		await victim[1].close();
-	}
-	return true;
-}
-
-// 要求の途中でセッションが閉じられたかの印。閉じた後に先読みのプロセスを作って取り残さないために使う。
-type SessionLease = { closed: boolean };
-
-const sessionLeases = new Map<string, Set<SessionLease>>();
-
-function openLease(sessionId: string): SessionLease {
-	const lease: SessionLease = { closed: false };
-	const leases = sessionLeases.get(sessionId) ?? new Set();
-	leases.add(lease);
-	sessionLeases.set(sessionId, leases);
-	return lease;
-}
-
-function releaseLease(sessionId: string, lease: SessionLease): void {
-	const leases = sessionLeases.get(sessionId);
-	leases?.delete(lease);
-	if (leases?.size === 0) sessionLeases.delete(sessionId);
-}
-
-const preparations = new Map<string, Promise<void>>();
-
-// 次の要求が来るまでの間に、それを受けるプロセスを起動して履歴を流しておく。
-// 失敗は報告しない。次の要求が自分で起動し直し、同じ失敗をその要求の失敗として返す。
-function prepareNextProcess(
-	input: RunClaudeInput,
-	plan: ClaudeLaunchPlan,
-	history: NativeFrame[],
-	sessionId: string,
-	lease: SessionLease,
-): void {
-	const { signal: _signal, onEvent: _onEvent, ...prepareInput } = input;
-	const task = (async () => {
-		const worker = await withManagerLock(async () => {
-			if (lease.closed || processCache.has(sessionId) || !(await makeCacheRoom())) {
-				return undefined;
-			}
-			const created = await ClaudeProcess.create(prepareInput, plan);
-			created.busy = true;
-			processCache.set(sessionId, created);
-			return created;
-		});
-		if (worker === undefined) return;
-		try {
-			await worker.prepare(history);
-		} catch {
-			await discardProcess({ sessionId, worker });
-			return;
-		}
-		worker.busy = false;
-		worker.armExpiryTimer(() => {
-			void expireProcess(sessionId, worker);
-		});
-	})()
-		.catch(() => undefined)
-		.finally(() => {
-			releaseLease(sessionId, lease);
-			if (preparations.get(sessionId) === task) preparations.delete(sessionId);
-		});
-	preparations.set(sessionId, task);
-}
-
-// 要求がまだない時に、次の要求を受けるプロセスを用意する。frames は次の要求より前の履歴とする。
-export function prepareClaudeProcess(input: RunClaudeInput): void {
-	const { sessionId } = input;
-	if (sessionId === undefined || preparations.has(sessionId) || processCache.has(sessionId)) return;
-	prepareNextProcess(input, launchPlan(input), input.frames, sessionId, openLease(sessionId));
-}
-
-async function waitForPreparation(sessionId: string, signal?: AbortSignal): Promise<void> {
-	const preparation = preparations.get(sessionId);
-	if (preparation === undefined) return;
-	if (signal === undefined) {
-		await preparation;
-		return;
-	}
-	signal.throwIfAborted();
-	const { promise: aborted, reject } = Promise.withResolvers<never>();
-	const onAbort = () => {
-		reject(abortReason(signal));
-	};
-	signal.addEventListener("abort", onAbort, { once: true });
-	try {
-		await Promise.race([preparation, aborted]);
-	} finally {
-		signal.removeEventListener("abort", onAbort);
-	}
-}
-
-// 1つのセッション、または全セッションの温まったプロセスを閉じる。
-// 用意の途中のプロセスもキャッシュにあるので閉じる。まだ作っていない用意は印を見て作らない。
+// 1つのセッション、または全セッションのプロセスを閉じる。
 export async function closeClaudeProcesses(sessionId?: string): Promise<void> {
-	for (const [id, leases] of sessionLeases) {
-		if (sessionId !== undefined && id !== sessionId) continue;
-		for (const lease of leases) lease.closed = true;
-		sessionLeases.delete(id);
-	}
-	const workers = await withManagerLock(() => {
-		if (sessionId !== undefined) {
-			const worker = processCache.get(sessionId);
-			processCache.delete(sessionId);
-			return worker ? [worker] : [];
-		}
-		const all = [...processCache.values()];
-		processCache.clear();
-		return all;
-	});
-	await Promise.allSettled(
-		workers.map(async (worker) => {
-			await worker.close();
-		}),
-	);
+	await processes.close(sessionId);
 }
 
 export function cachedClaudeProcessCount(): number {
-	return processCache.size;
+	return processes.size;
 }
 
 registerSessionResourceCleanup((sessionId) => {
-	void closeClaudeProcesses(sessionId);
+	void closeClaudeProcesses(sessionId).catch(() => {});
 });
 
-type SpareState = {
-	spare: Promise<ClaudeProcess | undefined> | undefined;
-	refreshTimer: NodeJS.Timeout | undefined;
-};
-
-const spareSessions = new Map<string, SpareState>();
-
-// 毎回の要求が履歴の続きにならず温まったプロセスを使い回せないセッションのため、次の要求を受ける起動済みのプロセスを1つ控える。
-// 控えたプロセスは使い回しの枠（processCache）に入れず、使ったら捨てる。会話の温まったプロセスを追い出さないため。
-export function keepSpareClaudeProcess(sessionId: string): () => Promise<void> {
-	const state: SpareState = { spare: undefined, refreshTimer: undefined };
-	spareSessions.set(sessionId, state);
-	return async () => {
-		if (spareSessions.get(sessionId) === state) spareSessions.delete(sessionId);
-		clearTimeout(state.refreshTimer);
-		const spare = state.spare;
-		state.spare = undefined;
-		await (await spare)?.close();
-	};
-}
-
-function launchSpare(
-	sessionId: string,
-	state: SpareState,
+// history の次の要求を受けるプロセスを起動し、履歴を流しておく。
+async function startPrepared(
+	held: HeldProcess<ClaudeProcess>,
 	input: RunClaudeInput,
 	plan: ClaudeLaunchPlan,
-): void {
-	if (spareSessions.get(sessionId) !== state) return;
-	clearTimeout(state.refreshTimer);
-	const { signal: _signal, onEvent: _onEvent, ...spareInput } = input;
-	// 起動の失敗はここでは報告しない。次の要求が自分で起動し直し、同じ失敗をその要求の失敗として返す。
-	const spare = ClaudeProcess.create(spareInput, plan).catch(() => undefined);
-	state.spare = spare;
-	void spare.then((worker) => {
-		// 控えから外れたものは、外した側（要求・解放・入れ替え）が閉じる。
-		if (worker === undefined || state.spare !== spare || spareSessions.get(sessionId) !== state) {
-			return;
-		}
-		state.refreshTimer = setTimeout(() => {
-			if (state.spare !== spare) return;
-			launchSpare(sessionId, state, spareInput, plan);
-			void worker.close();
-		}, CLAUDE_PROCESS_MAX_AGE_MS);
-		state.refreshTimer.unref();
+	history: NativeFrame[],
+): Promise<void> {
+	// 用意は要求より長く続くので、要求の中断に巻き込まない。
+	const { signal: _signal, ...launchInput } = input;
+	const worker = await ClaudeProcess.create(launchInput, plan);
+	held.keep(worker);
+	await worker.prepare(history);
+}
+
+// 要求が来る前に、次の要求を受けるプロセスを用意する。frames は次の要求より前の履歴とする。
+export function prepareClaudeProcess(input: RunClaudeInput): void {
+	if (input.sessionId === undefined) return;
+	const plan = launchPlan(input);
+	processes.warm(input.sessionId, async (held) => {
+		if ((await held.current())?.accepts(plan, input.frames) ?? false) return;
+		await held.discard();
+		await startPrepared(held, input, plan, input.frames);
 	});
-}
-
-async function takeSpare(
-	state: SpareState,
-	plan: ClaudeLaunchPlan,
-): Promise<ClaudeProcess | undefined> {
-	const pending = state.spare;
-	state.spare = undefined;
-	clearTimeout(state.refreshTimer);
-	const spare = await pending;
-	if (spare === undefined) return undefined;
-	if (spare.fingerprint === plan.fingerprint && spare.isAlive() && !spare.isExpired()) return spare;
-	await spare.close();
-	return undefined;
-}
-
-async function runWithSpare(
-	input: RunClaudeInput,
-	plan: ClaudeLaunchPlan,
-	sessionId: string,
-	state: SpareState,
-): Promise<RunClaudeOutput> {
-	const worker = (await takeSpare(state, plan)) ?? (await ClaudeProcess.create(input, plan));
-	launchSpare(sessionId, state, input, plan);
-	try {
-		return await worker.run(input, false);
-	} finally {
-		await worker.close();
-	}
 }
 
 export async function runClaudeRequest(input: RunClaudeInput): Promise<RunClaudeOutput> {
 	input.signal?.throwIfAborted();
 	const plan = launchPlan(input);
-	const spareState = input.sessionId === undefined ? undefined : spareSessions.get(input.sessionId);
-	if (input.sessionId !== undefined && spareState !== undefined) {
-		return await runWithSpare(input, plan, input.sessionId, spareState);
-	}
-	const lease = input.sessionId === undefined ? undefined : openLease(input.sessionId);
-	let leaseHandedOff = false;
-	try {
-		if (input.sessionId !== undefined) await waitForPreparation(input.sessionId, input.signal);
-		const acquired = await acquireProcess(input, plan);
+	if (input.sessionId === undefined) {
+		const worker = await ClaudeProcess.create(input, plan);
 		try {
-			const output = await acquired.worker.run(input, acquired.continuation);
-			const stable = acquired.worker.commit(input, output.message);
-			const { sessionId } = acquired;
-			if (
-				stable &&
-				acquired.retained &&
-				sessionId !== undefined &&
-				processCache.get(sessionId) === acquired.worker
-			) {
-				acquired.worker.busy = false;
-				acquired.worker.armExpiryTimer(() => {
-					void expireProcess(sessionId, acquired.worker);
-				});
-			} else {
-				await discardProcess(acquired);
-				if (!stable && acquired.retained && sessionId !== undefined && lease !== undefined) {
-					const history = [...input.frames, assistantFrame(output.message)];
-					prepareNextProcess(input, plan, history, sessionId, lease);
-					leaseHandedOff = true;
-				}
-			}
-			return output;
-		} catch (error) {
-			await discardProcess(acquired);
-			// 温まったプロセスは古い隠れた状態を持ち得る。出力も API への到達も無ければ見せても課金してもいないので、新しいプロセスで一度だけやり直す。
-			if (
-				acquired.continuation &&
-				!acquired.worker.startedOutput &&
-				!(input.signal?.aborted ?? false)
-			) {
-				return await runClaudeRequest(input);
-			}
-			throw error;
-		}
-	} finally {
-		if (lease !== undefined && input.sessionId !== undefined && !leaseHandedOff) {
-			releaseLease(input.sessionId, lease);
+			return await worker.run(input, false);
+		} finally {
+			await worker.close();
 		}
 	}
+	return await processes.use(input.sessionId, input.signal, async (held) => {
+		const { worker, output } = await runHeld(held, input, plan);
+		if (!worker.commit(input, output.message)) {
+			await held.discard();
+			const history = [...input.frames, assistantFrame(output.message)];
+			held.continueWith(async () => await startPrepared(held, input, plan, history));
+		}
+		return output;
+	});
+}
+
+async function runHeld(
+	held: HeldProcess<ClaudeProcess>,
+	input: RunClaudeInput,
+	plan: ClaudeLaunchPlan,
+): Promise<Readonly<{ worker: ClaudeProcess; output: RunClaudeOutput }>> {
+	const warm = await held.current();
+	if (warm !== undefined && warm.accepts(plan, input.frames.slice(0, -1))) {
+		try {
+			return { worker: warm, output: await warm.run(input, true) };
+		} catch (error) {
+			// 温まったプロセスは古い隠れた状態を持ち得る。出力も API への到達も無ければ見せても課金してもいないので、新しいプロセスで一度だけやり直す。
+			if (warm.startedOutput || (input.signal?.aborted ?? false)) throw error;
+		}
+	}
+	await held.discard();
+	const worker = await ClaudeProcess.create(input, plan);
+	held.keep(worker);
+	return { worker, output: await worker.run(input, false) };
 }

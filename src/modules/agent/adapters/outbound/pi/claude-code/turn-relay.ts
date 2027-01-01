@@ -4,6 +4,7 @@ import * as https from "node:https";
 
 import { z } from "zod";
 
+import { toBuffer, waitForDrain } from "../cli/cli-support";
 import { parseAnthropicStreamEvent } from "./native-types";
 import type { AnthropicStreamEvent, NativeMessage } from "./native-types";
 
@@ -408,38 +409,6 @@ export class TurnRelay {
 			upstreamRequest?.destroy();
 		}
 	}
-}
-
-function toBuffer(chunk: unknown): Buffer {
-	if (Buffer.isBuffer(chunk)) return chunk;
-	if (typeof chunk === "string") return Buffer.from(chunk);
-	if (chunk instanceof Uint8Array) return Buffer.from(chunk);
-	throw new Error("Claude Code turn relay received a non-binary chunk");
-}
-
-async function waitForDrain(response: http.ServerResponse): Promise<void> {
-	await new Promise<void>((resolve, reject) => {
-		const cleanup = () => {
-			response.off("drain", onDrain);
-			response.off("close", onClose);
-			response.off("error", onError);
-		};
-		const onDrain = () => {
-			cleanup();
-			resolve();
-		};
-		const onClose = () => {
-			cleanup();
-			reject(new Error("Claude Code disconnected from the turn relay"));
-		};
-		const onError = (error: Error) => {
-			cleanup();
-			reject(error);
-		};
-		response.once("drain", onDrain);
-		response.once("close", onClose);
-		response.once("error", onError);
-	});
 }
 
 async function readBody(request: http.IncomingMessage): Promise<Buffer> {

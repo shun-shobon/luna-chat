@@ -32,9 +32,10 @@ import type {
 	AgentTool,
 	AgentToolResult,
 } from "../../../ports/outbound/agent-session-port";
+import type { PrepareRequest } from "./cli/provider";
 import { PiAgentRuntime } from "./pi-agent-runtime";
 import type { HarnessToolContext } from "./pi-agent-runtime";
-import type { HarnessToolSet, PrepareProviderRequest } from "./pi-agent-session";
+import type { HarnessToolSet } from "./pi-agent-session";
 import { SessionBusyError, SessionClosedError } from "./pi-agent-session";
 
 const NOW = new Date("2026-11-14T12:00:00+09:00");
@@ -67,7 +68,7 @@ type Setup = Readonly<{
 	hasCredentials: { value: boolean };
 	logger: RecordingLogger;
 	sessionSettings: ReturnType<typeof vi.fn>;
-	prepareRequest: Mock<PrepareProviderRequest>;
+	prepareRequest: Mock<PrepareRequest>;
 }>;
 
 async function setup(
@@ -111,7 +112,7 @@ async function setup(
 			summaryTokens: options.summaryTokens ?? 100,
 		},
 	}));
-	const prepareRequest = vi.fn<PrepareProviderRequest>();
+	const prepareRequest = vi.fn<PrepareRequest>();
 	const runtime = new PiAgentRuntime({
 		models,
 		transcriptDir,

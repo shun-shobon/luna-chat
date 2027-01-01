@@ -7,7 +7,7 @@ import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { test } from "vitest";
 import { z } from "zod";
 
-import { AgyProcessPool } from "./agy-pool";
+import { ProcessPool } from "../cli/process-pool";
 import type { AgyProcess } from "./agy-process";
 import { ANTIGRAVITY_MODELS } from "./model-catalog";
 import type { API_ID } from "./model-catalog";
@@ -20,7 +20,7 @@ function findModel(id: string): Model<typeof API_ID> {
 	if (model === undefined) throw new Error(`missing ${id}`);
 	return model;
 }
-const hydrogen = findModel("gemini-4-hydrogen");
+export const hydrogen = findModel("gemini-4-hydrogen");
 export const neon = findModel("gemini-4-neon");
 
 const LOOKUP_TOOL = {
@@ -56,7 +56,7 @@ const upstreamBodySchema = z.object({
 	request: z.record(z.string(), z.unknown()),
 });
 
-type Setup = Readonly<{ agy: FakeAgy; upstream: FakeUpstream; pool: AgyProcessPool<AgyProcess> }>;
+type Setup = Readonly<{ agy: FakeAgy; upstream: FakeUpstream; pool: ProcessPool<AgyProcess> }>;
 
 // 同時に走るテストが互いの偽物を片付けないよう、後始末をテストごとに持つ。
 // oxlint-disable-next-line eslint/no-empty-pattern -- vitest は fixture の第1引数に分割代入を求める。
@@ -77,7 +77,7 @@ export const it = test.extend("setup", ({}, { onCleanup }) => {
 		const environment = {
 			agy: await createFakeAgy(scenario),
 			upstream: await createFakeUpstream(generate),
-			pool: new AgyProcessPool<AgyProcess>({ idleTimeoutMs }),
+			pool: new ProcessPool<AgyProcess>({ idleTimeoutMs }),
 		};
 		environments.push(environment);
 		return environment;
