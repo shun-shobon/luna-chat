@@ -13,6 +13,7 @@ import { HomeAssistantPanel } from "./sections/home-assistant/home-assistant-pan
 import { QuotaPanel } from "./sections/quota/quota-panel";
 import { QuotaTiles } from "./sections/quota/quota-tiles";
 import { SkillsPanel } from "./sections/skills/skills-panel";
+import { SubagentsPanel } from "./sections/subagents/subagents-panel";
 import { UsagePanel } from "./sections/usage/usage-panel";
 import { WorkersPanel } from "./sections/workers/workers-panel";
 import { WorkspacePanel } from "./sections/workspace/workspace-panel";
@@ -47,6 +48,10 @@ function TabContent(props: TabContentProps) {
 							}}
 						/>
 						<EventsPanel events={snapshot.events} />
+						<SubagentsPanel
+							subagents={snapshot.agent.subagents}
+							names={snapshot.conversationNames}
+						/>
 					</div>
 				</>
 			);
