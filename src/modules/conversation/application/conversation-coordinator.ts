@@ -195,6 +195,7 @@ class ConversationActor {
 	#queue: LunaEvent[] = [];
 	#knownIds = new Set<string>();
 	#opened: OpenedAgentSession | undefined;
+	#lastWorkerBoard: string | undefined;
 	#purpose: ConversationRunPurpose | undefined;
 	#debounceReady = false;
 	#debounceToken = 0;
@@ -416,7 +417,7 @@ class ConversationActor {
 				return;
 			case "background":
 				if (command.token !== this.#idleToken || this.#phase !== "idle") return;
-				if (command.arrived) this.#startRun([this.#workerBoardMessage()], "conversation");
+				if (command.arrived) this.#startRun(this.#batchMessages([]), "conversation");
 				else this.#resetIdleTimer();
 				return;
 			case "session_ready":
@@ -611,14 +612,14 @@ class ConversationActor {
 	}
 
 	#batchMessages(batch: readonly LunaEvent[]): readonly AgentInputMessage[] {
-		return [...batch.map(toEventMessage), this.#workerBoardMessage()];
-	}
-
-	#workerBoardMessage(): AgentInputMessage {
-		return {
-			kind: "worker_board",
-			text: JSON.stringify(this.dependencies.workers.recent()),
-		};
+		const messages = batch.map(toEventMessage);
+		// 更新がなくても、24時間を過ぎた作業が一覧から外れる。渡す本文そのものを比べる。
+		const text = JSON.stringify(this.dependencies.workers.recent());
+		if (text !== this.#lastWorkerBoard) {
+			messages.push({ kind: "worker_board", text });
+			this.#lastWorkerBoard = text;
+		}
+		return messages;
 	}
 
 	#startRun(messages: readonly AgentInputMessage[], purpose: ConversationRunPurpose): void {
@@ -847,6 +848,7 @@ class ConversationActor {
 		// 閉じる間に届いた入力は次に開くセッションへ渡るため、そのIDだけを引き継ぐ。
 		this.#knownIds = new Set(this.#queue.map((event) => event.id));
 		this.#opened = undefined;
+		this.#lastWorkerBoard = undefined;
 		this.#previousSessionId = undefined;
 		this.#purpose = undefined;
 		this.#modelSettings = undefined;
