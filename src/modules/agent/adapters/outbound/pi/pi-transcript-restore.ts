@@ -4,12 +4,21 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { z } from "zod";
 
+import { findLastReply } from "./pi-compaction";
 import type { TranscriptImageStore } from "./pi-transcript-images";
 
 export type RestoredConversation = Readonly<{
 	// 先頭の system は開き直す時の新しいものに置き換えるため含めない。
 	messages: readonly AgentMessage[];
-	compaction: Readonly<{ firstKeptMessage: AgentMessage; at: number }> | undefined;
+	compaction:
+		| Readonly<{
+				firstKeptMessage: AgentMessage;
+				// 圧縮した時点で最後だった応答。
+				lastReply: AssistantMessage | undefined;
+				summary: string;
+				at: number;
+		  }>
+		| undefined;
 }>;
 
 const timestamp = z.number();
@@ -95,6 +104,7 @@ const recordSchema = z.discriminatedUnion("type", [
 		type: z.literal("compaction"),
 		at: z.iso.datetime({ offset: true }),
 		firstKeptIndex: z.number().int().min(0),
+		summary: z.string().min(1),
 	}),
 ]);
 
@@ -146,7 +156,12 @@ function restoreConversation(
 			if (firstKeptMessage === undefined) {
 				throw new Error(`Compaction cut point is outside the transcript: ${filePath}`);
 			}
-			compaction = { firstKeptMessage, at: Date.parse(record.at) };
+			compaction = {
+				firstKeptMessage,
+				lastReply: findLastReply(messages),
+				summary: record.summary,
+				at: Date.parse(record.at),
+			};
 			continue;
 		}
 		if (record.type !== "message") {

@@ -135,6 +135,9 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 
 - 圧縮は `prepareRequest` で行う。要約の依頼はセッションの `streamFn` と同じ `sessionId` で送り、`agent.state.messages` にも `message` の記録にも加えない。pi-coding-agent の要約は、会話を文字列に直してツールの結果を2000文字に切り詰めるため使わない。
 - 文脈長の超過は pi-ai の `isContextOverflow` で見分ける。
+- 直近に残す量と、要約の依頼が文脈長に収まるかは、pi-coding-agent の `estimateTokens` に「提供元が返したトークン数と見積もりの比」を掛けて量る。`estimateTokens` は4文字を1トークンと数え、日本語では実際の半分以下になる。
+- 要約の依頼の失敗は `prepareRequest` の例外として pi がエラーの応答に変えるため、通常のリクエストと同じ分類と再試行に乗る。
+- 圧縮した時点の最後の応答を覚え、次の応答が成功するまで判定しない。開き直した時は、圧縮の記録より前にある最後の応答から戻す。
 - 圧縮の記録（`compaction`）には、切り口の位置、要約、圧縮前のトークン数、要約に使ったモデルとトークン数を書く。
 - 圧縮の切り口は pi-coding-agent の `findCutPoint` で選び、引き継ぎと合わせてアダプターが保持する。`transformContext` で毎回のリクエストを「システム → 引き継ぎ → 切り口以降」に置き換え、記録（`agent.state.messages`）は書き換えない。
 - 記録は `message_end` ごとにJSONLへ追記する。先頭の system メッセージは `message_end` で出ないため、開いた時点で書く。

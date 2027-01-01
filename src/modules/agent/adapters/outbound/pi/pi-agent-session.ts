@@ -10,10 +10,18 @@ import type {
 import {
 	cleanupSessionResources,
 	createInitialSystemMessage,
+	isContextOverflow,
+	normalizeContext,
 	toToolDeclaration,
 } from "@earendil-works/pi-ai";
-import type { Api, Message, Model, Models, SystemMessage } from "@earendil-works/pi-ai";
-import { shouldCompact } from "@earendil-works/pi-coding-agent";
+import type {
+	Api,
+	AssistantMessage,
+	Message,
+	Model,
+	Models,
+	SystemMessage,
+} from "@earendil-works/pi-ai";
 import { z } from "zod";
 
 import type { LoggerPort } from "../../../../observability/ports/logger-port";
@@ -31,11 +39,17 @@ import type {
 import { createLunaInputMessage, toLlmMessages } from "./luna-input-message";
 import {
 	applyCompaction,
+	countConversationTokens,
 	createCompactionState,
-	findLastPromptUsage,
+	dropOldestToFit,
+	exceedsCompactionThreshold,
+	findLastReply,
+	findUnreadIndex,
+	measureTokenScale,
 	selectCutIndex,
 } from "./pi-compaction";
 import type { CompactionState } from "./pi-compaction";
+import { createSummaryRequest, readSummary } from "./pi-compaction-summary";
 import {
 	classifyAgentError,
 	EMPTY_REQUEST_FAILURE_SIGNALS,
@@ -51,8 +65,10 @@ const FAST_SERVICE_TIER = "priority";
 const RequestPayloadSchema = z.looseObject({});
 
 export type PiCompactionSettings = Readonly<{
-	reserveTokens: number;
+	minReserveTokens: number;
 	keepRecentTokens: number;
+	// 要約を頼む時に、要約の出力のために空けておく量。
+	summaryTokens: number;
 }>;
 
 // pi は引数をスキーマで検証してから execute へ渡すため、ツールごとの引数型を混ぜて持てる AgentTool<any> で受ける（pi-agent-core の AgentState.tools と同じ）。
@@ -133,8 +149,10 @@ export class PiAgentSession implements AgentSession {
 	#backgroundWaiters: Array<(arrived: boolean) => void> = [];
 	#closed = false;
 	#compaction: CompactionState | undefined;
-	// 圧縮した後も直前の assistant の usage は大きいままなので、同じ usage で二度圧縮しないよう覚えておく。
-	#compactionCheckedUsage: AgentMessage | undefined;
+	// 圧縮した後も最後の応答の usage は大きいままなので、同じ応答で二度圧縮しないよう覚えておく。
+	#compactedReply: AssistantMessage | undefined;
+	// この応答の次のリクエストが文脈長の超過で断られた。基準に届いていなくても圧縮する。
+	#overflowReply: AssistantMessage | undefined;
 	#modelSelection: ModelSelection;
 	// 実行していない間に届いた完了通知。次の run の入力の前に入れる。
 	#pendingBackground: AgentInputMessage[] = [];
@@ -170,7 +188,7 @@ export class PiAgentSession implements AgentSession {
 			streamFn: this.#streamFn,
 			prepareNextTurnWithContext: ({ context }) =>
 				Promise.resolve({ messages: this.#sectionUpdates(context.messages) }),
-			prepareRequest: (request) => Promise.resolve(this.#prepareRequest(request)),
+			prepareRequest: (request, signal) => this.#prepareRequest(request, signal),
 			steeringMode: "all",
 			followUpMode: "all",
 			// openai-codex では prompt_cache_key と WebSocket の接続キーを兼ねるため、セッションの間は変えない。
@@ -199,8 +217,10 @@ export class PiAgentSession implements AgentSession {
 				this.#compaction = this.#createCompaction(
 					this.#agent.state.messages,
 					compaction.firstKeptMessage,
+					compaction.summary,
 					compaction.at,
 				);
+				this.#compactedReply = compaction.lastReply;
 			}
 		}
 	}
@@ -370,6 +390,12 @@ export class PiAgentSession implements AgentSession {
 				return { status: "completed", finalText: extractFinalText(last) };
 			}
 
+			if (this.#shouldCompactAfterOverflow(last)) {
+				this.#dropFailedReply(last);
+				await this.#agent.continue();
+				continue;
+			}
+
 			const errorMessage = last.errorMessage ?? "unknown error";
 			const kind = classifyAgentError(last, this.#signals);
 			if (kind !== "transient") {
@@ -390,15 +416,34 @@ export class PiAgentSession implements AgentSession {
 			if (!(await this.#waitForRetry(delayMs))) {
 				return { status: "aborted" };
 			}
-			// error の assistant を残したまま continue すると、最後が assistant なので pi が受け付けない。
-			this.#agent.state.messages = this.#agent.state.messages.slice(
-				0,
-				this.#agent.state.messages.lastIndexOf(last),
-			);
+			this.#dropFailedReply(last);
 			this.#signals = EMPTY_REQUEST_FAILURE_SIGNALS;
 			this.#setPhase("running");
 			await this.#agent.continue();
 		}
+	}
+
+	// 同じ応答の次で二度断られたら、圧縮しても収まらないとみなす。
+	#shouldCompactAfterOverflow(failed: AssistantMessage): boolean {
+		const reply = findLastReply(this.#agent.state.messages);
+		if (
+			!isContextOverflow(failed) ||
+			reply === undefined ||
+			reply === this.#compactedReply ||
+			reply === this.#overflowReply
+		) {
+			return false;
+		}
+		this.#overflowReply = reply;
+		return true;
+	}
+
+	// error の assistant を残したまま continue すると、最後が assistant なので pi が受け付けない。
+	#dropFailedReply(failed: AssistantMessage): void {
+		this.#agent.state.messages = this.#agent.state.messages.slice(
+			0,
+			this.#agent.state.messages.lastIndexOf(failed),
+		);
 	}
 
 	#settleBackgroundWaiters(arrived: boolean): void {
@@ -467,8 +512,11 @@ export class PiAgentSession implements AgentSession {
 		});
 	};
 
-	#prepareRequest(request: PrepareRequestContext): AgentRequestUpdate {
-		this.#compactIfNeeded(request.context.messages);
+	async #prepareRequest(
+		request: PrepareRequestContext,
+		signal: AbortSignal | undefined,
+	): Promise<AgentRequestUpdate> {
+		await this.#compactIfNeeded(request.context.messages, signal);
 		return { model: this.#agent.state.model, thinkingLevel: this.#agent.state.thinkingLevel };
 	}
 
@@ -482,63 +530,107 @@ export class PiAgentSession implements AgentSession {
 		return update === undefined ? [] : [update];
 	}
 
-	// 圧縮を重ねても引き継ぎが劣化しないよう、前回の引き継ぎではなく元のメッセージから毎回作り直す。
-	#compactIfNeeded(messages: readonly AgentMessage[]): void {
-		const usage = findLastPromptUsage(messages);
-		if (usage === undefined) {
+	async #compactIfNeeded(
+		messages: readonly AgentMessage[],
+		signal: AbortSignal | undefined,
+	): Promise<void> {
+		const reply = findLastReply(messages);
+		if (reply === undefined || reply === this.#compactedReply) {
 			return;
 		}
-		const usageMessage = messages[usage.index];
+		const tokens = countConversationTokens(reply);
+		const model = resolveModel(this.#models, this.#modelSelection);
+		const { keepRecentTokens, minReserveTokens, summaryTokens } = this.#compactionSettings;
 		if (
-			usageMessage === this.#compactionCheckedUsage ||
-			!shouldCompact(usage.tokens, this.#agent.state.model.contextWindow, {
-				enabled: true,
-				...this.#compactionSettings,
-			})
+			reply !== this.#overflowReply &&
+			!exceedsCompactionThreshold(tokens, model.contextWindow, minReserveTokens)
 		) {
 			return;
 		}
-		this.#compactionCheckedUsage = usageMessage;
-		const cutIndex = selectCutIndex(
-			messages,
-			this.#compaction,
-			this.#compactionSettings.keepRecentTokens,
-		);
+
+		const sent = this.#toSentMessages(messages.slice(0, messages.indexOf(reply) + 1));
+		const tokenScale = measureTokenScale(sent, tokens);
+		const cutIndex = selectCutIndex(messages, this.#compaction, keepRecentTokens / tokenScale);
 		const firstKeptMessage = cutIndex === undefined ? undefined : messages[cutIndex];
 		if (cutIndex === undefined || firstKeptMessage === undefined) {
-			this.#logger.warn("agent.pi.compaction_skipped", {
-				sessionId: this.id,
-				tokens: usage.tokens,
-			});
+			this.#compactedReply = reply;
+			this.#logger.warn("agent.pi.compaction_skipped", { sessionId: this.id, tokens });
 			return;
 		}
 
-		const at = this.#input.now();
-		this.#compaction = this.#createCompaction(messages, firstKeptMessage, at.getTime());
-		this.#transcript.append({
-			type: "compaction",
-			at: at.toISOString(),
-			firstKeptIndex: cutIndex,
-			tokensBefore: usage.tokens,
-		});
-		this.#logger.info("agent.pi.compaction_completed", {
-			firstKeptIndex: cutIndex,
-			sessionId: this.id,
-			tokensBefore: usage.tokens,
-		});
+		this.#setPhase("compacting");
+		try {
+			const source = dropOldestToFit({
+				messages: this.#toSentMessages(messages.slice(0, findUnreadIndex(messages))),
+				handoffMessage: this.#compaction?.handoffMessage,
+				maxTokens: model.contextWindow - summaryTokens,
+				tokenScale,
+			});
+			const summaryReply = await this.#requestSummary(model, source, signal);
+			const summary = readSummary(summaryReply);
+
+			const at = this.#input.now();
+			this.#compaction = this.#createCompaction(messages, firstKeptMessage, summary, at.getTime());
+			this.#compactedReply = reply;
+			this.#transcript.append({
+				type: "compaction",
+				at: at.toISOString(),
+				firstKeptIndex: cutIndex,
+				summary,
+				tokensBefore: tokens,
+				model: { provider: summaryReply.provider, model: summaryReply.model },
+				usage: summaryReply.usage,
+			});
+			this.#logger.info("agent.pi.compaction_completed", {
+				durationMs: this.#input.now().getTime() - Date.parse(this.#phaseSince),
+				firstKeptIndex: cutIndex,
+				sessionId: this.id,
+				tokensBefore: tokens,
+			});
+		} finally {
+			this.#setPhase("running");
+		}
+	}
+
+	// 送り済みの会話がプロンプトキャッシュから読まれるよう、通常のリクエストと同じ形で送り、末尾だけを変える。
+	async #requestSummary(
+		model: Model<Api>,
+		source: readonly Message[],
+		signal: AbortSignal | undefined,
+	): Promise<AssistantMessage> {
+		const { thinkingLevel } = this.#agent.state;
+		const stream = await this.#streamFn(
+			model,
+			normalizeContext({
+				messages: [...source, createSummaryRequest(this.#input.now().getTime())],
+			}),
+			{
+				sessionId: this.id,
+				transport: this.#agent.transport,
+				...(thinkingLevel === "off" ? {} : { reasoning: thinkingLevel }),
+				...(signal === undefined ? {} : { signal }),
+			},
+		);
+		return await stream.result();
 	}
 
 	#createCompaction(
 		messages: readonly AgentMessage[],
 		firstKeptMessage: AgentMessage,
+		summary: string,
 		timestamp: number,
 	): CompactionState {
 		return createCompactionState({
 			messages,
 			firstKeptMessage,
+			summary,
 			transcriptPath: this.#transcript.filePath,
 			timestamp,
 		});
+	}
+
+	#toSentMessages(messages: AgentMessage[]): Message[] {
+		return toLlmMessages(this.#transformContext(messages));
 	}
 
 	#transformContext(messages: AgentMessage[]): AgentMessage[] {

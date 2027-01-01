@@ -54,8 +54,11 @@ const WRITING_TOOLS: ReadonlySet<HarnessToolName> = new Set([
 ]);
 
 const TURN_RETRY_DELAYS_MS: readonly number[] = [15_000, 60_000, 180_000];
-const COMPACTION_RESERVE_TOKENS = 16_384;
-const COMPACTION_KEEP_RECENT_TOKENS = 20_000;
+export const COMPACTION_SETTINGS = {
+	minReserveTokens: 33_000,
+	keepRecentTokens: 20_000,
+	summaryTokens: 16_000,
+} as const;
 const BACKEND_TIMEOUT_MS = 120_000;
 const USAGE_POLL_INTERVAL_MS = 10 * 60_000;
 const WEB_RUN_MAX_OUTPUT_TOKENS = 10_000;
@@ -153,10 +156,7 @@ export function createPiAgentRuntime(input: {
 		retryDelaysMs: TURN_RETRY_DELAYS_MS,
 		sessionSettings: () => ({
 			requestTimeoutMs: input.requestTimeoutMs(),
-			compaction: {
-				reserveTokens: COMPACTION_RESERVE_TOKENS,
-				keepRecentTokens: COMPACTION_KEEP_RECENT_TOKENS,
-			},
+			compaction: COMPACTION_SETTINGS,
 		}),
 		createHarnessTools: (spec, context) =>
 			createHarnessTools(spec, context, {

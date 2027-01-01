@@ -2,6 +2,8 @@ import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { z } from "zod";
 
+import { UNUSABLE_SUMMARY_MESSAGE } from "./pi-compaction-summary";
+
 // pi はエラーを errorMessage の文字列でしか返さないため、HTTP の状態とプロバイダーの生イベントを別に集めて判定に使う。
 export type RequestFailureSignals = Readonly<{
 	httpStatus: number | undefined;
@@ -59,7 +61,11 @@ export function classifyAgentError(
 			return "fatal";
 		}
 	}
-	if (isRetryableAssistantError(message) || EXTRA_TRANSIENT_MESSAGE.test(errorMessage)) {
+	if (
+		isRetryableAssistantError(message) ||
+		EXTRA_TRANSIENT_MESSAGE.test(errorMessage) ||
+		errorMessage.startsWith(UNUSABLE_SUMMARY_MESSAGE)
+	) {
 		return "transient";
 	}
 	return "fatal";
