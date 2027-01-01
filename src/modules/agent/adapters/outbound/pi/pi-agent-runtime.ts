@@ -117,16 +117,8 @@ export class PiAgentRuntime implements AgentRuntimePort {
 		resolveModel(this.#options.models, spec.model);
 		const scratchDir = path.join(this.#options.scratchRoot, id);
 		mkdirSync(scratchDir, { recursive: true, mode: 0o700 });
-		// 一時ディレクトリを使えないセッションには伝えず、システムプロンプトをセッションごとに変えない。
-		const sessionSpec: AgentSessionSpec =
-			spec.harnessTools.length === 0
-				? spec
-				: {
-						...spec,
-						systemPrompt: `${spec.systemPrompt}\n\n${describeScratchDir(scratchDir)}`,
-					};
 		let opened: PiAgentSession | undefined;
-		const harness = this.#options.createHarnessTools(sessionSpec, {
+		const harness = this.#options.createHarnessTools(spec, {
 			sessionId: id,
 			scratchDir,
 			conversation: () => opened?.llmMessages() ?? [],
@@ -152,7 +144,7 @@ export class PiAgentRuntime implements AgentRuntimePort {
 
 		const session = new PiAgentSession({
 			id,
-			spec: sessionSpec,
+			spec,
 			tools,
 			harness,
 			models: this.#options.models,
@@ -239,10 +231,6 @@ export class PiAgentRuntime implements AgentRuntimePort {
 			this.#authFailed = true;
 		}
 	}
-}
-
-function describeScratchDir(scratchDir: string): string {
-	return `# Scratch directory\n\nThis session's scratch directory is ${scratchDir}. exec_command sets it as TMPDIR.`;
 }
 
 function isLunaThinkingLevel(level: ModelThinkingLevel): level is ThinkingLevel {

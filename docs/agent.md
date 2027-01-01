@@ -27,10 +27,11 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 
 ## システムプロンプト
 
-エージェントのセッションを開くたびに、固定の開発者指示、そのセッションの一時ディレクトリのパス、skill一覧（[skills.md](./skills.md)）、`LUNA.md` と `MEMORY.md` の全文をこの順に連結してシステムプロンプトとする。
+エージェントのセッションを開くたびに、固定の開発者指示、skill一覧（[skills.md](./skills.md)）、`LUNA.md` と `MEMORY.md` の全文をこの順に連結してシステムプロンプトとする。
 
 - 作業エージェントは `LUNA.md` と `MEMORY.md` を読み込まず、作業に必要な時に自分で読む。
-- Assistの会話には、一時ディレクトリのパスとskill一覧を入れず、末尾に家の一覧を入れる（[home-assistant.md](./home-assistant.md#家の一覧)）。使うツールがないためと、セッションごとに変わる文をなくしてプロンプトキャッシュを次のセッションでも使えるようにするためである。
+- Assistの会話にはskill一覧を入れず、末尾に家の一覧を入れる（[home-assistant.md](./home-assistant.md#家の一覧)）。使うツールがないためである。
+- セッションごとに変わる文は入れない。同じ区分の次のセッションでも、ここまでのプロンプトキャッシュを使えるようにするためである。
 - 開いた後に変わったskill一覧は、会話の途中のsystemメッセージで渡し直す。`LUNA.md` と `MEMORY.md` は開いた時の版のままとし、会話セッションへは `memory_changed` で変化を渡す（[SPEC.md](./SPEC.md)）。
 - skillの本文、日次記憶 `memory/YYYY-MM-DD.md`、トピック記憶 `memory/topics/*.md` は事前に読み込まず、エージェントが必要な時に読む。
 - 開発者指示は実行元の区分（[tools.md](./tools.md)）ごとに固定で、`src/runtime/session-instructions.ts` が組み立てる。会話とイベント実行で指示を分け、その区分に渡すツールの使い方だけを書く。Home Assistantの接続や `[voice]` を設定した場合は、その使い方を加える。

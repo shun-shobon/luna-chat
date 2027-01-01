@@ -60,8 +60,7 @@ Preview (first 2000 characters):
 
 エージェントのセッションを開くたびに、OSの一時ディレクトリ（Node.jsの `os.tmpdir()`）の下に `luna/<セッションID>/` を作る。エージェントは試行環境・途中のコピー・ダウンロードした素材をここに作り、残したいものをワークスペースへ移す。
 
-- パスはシステムプロンプトで伝える。
-- シェルツールの子プロセスには、このパスを `TMPDIR` として渡す。
+- シェルツールの子プロセスには、このパスを `TMPDIR` として渡す。エージェントはパスが要る時に `echo $TMPDIR` で調べる。システムプロンプトにはパスを書かない。セッションごとに変わる文が入ると、その後ろのプロンプトキャッシュを次のセッションで使えなくなるためである。
 - `image_gen` の結果は `generated_images/`、バックグラウンド実行の出力は `background/`、長い結果は `tool-results/` に保存する。
 - Lunaは一時ディレクトリを削除しない。セッションを閉じた後も残り、消すのはOSの一時ファイルの掃除（systemd-tmpfiles の定期削除や起動時の削除など）に任せる。
 
@@ -131,7 +130,6 @@ type BackgroundExit = {
 - ツールの失敗（検証エラー・例外）は `isError` の結果としてエージェントへ返し、実行は止めない。成功と失敗は `tool.succeeded`・`tool.failed` としてログに残す。
 - 汎用ツール（シェル、`read`/`edit`/`write`、`view_image`、`web_run`、`image_gen`、`load_skill`）は、エージェントのアダプターが `spec.harnessTools` に応じて作る。
 - JSON文字列の引数の読み直しは、piのツールへ変換するとき（`toPiAgentTool`）に `prepareArguments` として付ける。piが自前のスキーマで検証してからツールを呼ぶため、`defineTool` のzodの検証では間に合わない。pi-coding-agentのツールをそのまま使う `read`/`edit`/`write`/`view_image` には付けない。
-- 一時ディレクトリのパスは、システムプロンプトを組み立てる `session-factory` ではなくアダプターが書き足す。セッションIDがアダプターの中で決まるため。
 
 ### バックグラウンド実行
 
