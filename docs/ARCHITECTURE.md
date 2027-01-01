@@ -65,26 +65,26 @@ src/
 
 ## モジュールの責務
 
-| モジュール       | 主な責務・所有する概念                                                                       | 公開インターフェース（ポート）                                                                                              | 主なアダプター                                                                                    |
-| ---------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `discord`        | メッセージ正規化、スコープ判定、Discordツール                                                | イベント変換、ツールプロバイダ、Discord API呼び出し、Gateway購読                                                            | discord.js Gateway/REST                                                                           |
-| `conversation`   | セッション状態、入力キュー、アイドル監視、記憶保存、記憶ファイルの変化の配布、モデル設定     | `accept`、`acceptFollowUp`、`remember`、`configure`、`endSession`、`typing`、`stopIntake`、`drain`                          | Discordコントローラー、履歴取得                                                                   |
-| `agent`          | エージェントのセッション、再試行、圧縮、記録と記録からの再開、汎用ツール、認証と使用枠       | `open`・`restore`（セッションの `run`・`steer`・`abort`・`setModel`・`close`）、`listModels`、`status`、`ModelStreamPort`   | pi-agent-core、pi-ai、pi-coding-agent、ファイル                                                   |
-| `event`          | 共通イベント（`LunaEvent`）と入力メッセージへの変換、ワンショット実行                        | `execute`                                                                                                                   | なし（EventExecutorがセッションを開いて実行する）                                                 |
-| `http`           | HTTPイベントの検証、受付、完了待ち応答                                                       | `submit`、`stopIntake`、`drain`                                                                                             | Hono、`http_respond` ツール                                                                       |
-| `tool`           | ツールの定義、実行元（`ToolOrigin`）、ツール集合、待機                                       | `defineTool`、`createToolSet`（`bind`・`release`）、`OpenAgentSession`、`RestoreAgentSession`                               | 待機ツール                                                                                        |
-| `automation`     | ハートビート、スケジュール、日次整理のイベント発火、checkの判定、記録の掃除                  | `startAutomation`、`stopIntake`、`drain`                                                                                    | タイマー、cronスケジューラ、ファイル監視、check子プロセス                                         |
-| `messaging`      | メッセージの宛先と送り主の表現、配送先の選択                                                 | `SessionMessenger`（`send`）、`ConversationAddressPort`                                                                     | `session_message` ツール                                                                          |
-| `worker`         | 作業エージェントの動作と停止、実行の続け方と再開、一覧、停止の通知                           | `begin`、`receive`、`stop`、`search`、`show`、`recent`、`start`、`stopIntake`、`drain`                                      | JSONファイルストア、`session_start`・`session_stop`・`session_list`・`session_show` ツール        |
-| `trigger`        | 条件の照合、発火の回数とcooldown、期限切れ、届け先ごとのまとめ                               | `TriggerService`（`publish`・`reload`・`settleDeliveries`・`start`・`stopIntake`・`drain`・`snapshot`）、`TriggerEventPort` | `triggers.toml`、`state/triggers.json`                                                            |
-| `source`         | 外部の source の設定、実行と待機、失敗の数え方、知らされた行の検証                           | `SourceService`（`load`・`start`・`stop`・`snapshot`・`eventTypes`）                                                        | `sources.toml`、子プロセス、`state/sources.json`                                                  |
-| `home-assistant` | HAのツール、WebSocketの接続、状態変化のイベント、Assistの発話と応答待ち                      | ツールプロバイダ、`StateChangeSource`、`AssistService`（`submit`・`stopIntake`）                                            | fetch（REST）、Node.js標準の `WebSocket`、Honoのルート                                            |
-| `skill`          | skillの探索と一覧、読み込み、使用記録                                                        | `SkillCatalog`（`scan`）、`SkillLibrary`（`recordLoaded`・`status`）、`load_skill`                                          | pi-coding-agent、ファイルシステム                                                                 |
-| `workspace`      | ディレクトリ初期化、設定ファイル（TOML）の読み書き・監視、ゴミ箱                             | 初期化、プロンプト読み込み、スケジュール読み書き                                                                            | ファイルシステム、`smol-toml`、Zod                                                                |
-| `voice`          | ボイスチャンネルの参加・紐づけ・モード、聞き取りとターン確定、表の返事と割り込み、裏への依頼 | ツールプロバイダ、`VoiceChannelService`（`isBound`・`onBatchSettled`・`stop`）                                              | `@discordjs/voice`、`opusscript`、speech.cpp（WebSocket・HTTP）、pi-ai の `classify`              |
-| `dashboard`      | 各モジュールの状態とセッション別トークン記録の集約、閲覧用ページ                             | `snapshot`、`TokenUsagePort`（`dailyUsage`）                                                                                | Hono（`/`、`/assets/*`、`/api/snapshot`、`/api/usage`）、セッション記録のファイル、React のページ |
-| `observability`  | 構造化ログ出力、ログレベル制御、秘匿情報のマスキング、直近ログの保持                         | ロガーポート、直近ログの一覧                                                                                                | 標準出力（pino、JSON Lines）、メモリ上のリングバッファ                                            |
-| `runtime`        | オブジェクトグラフの構築、起動・終了ライフサイクルの配線                                     | プロセスエントリポイント（`citty` のサブコマンド `start`・`login`・`replay`）                                               | シグナルハンドラー                                                                                |
+| モジュール       | 主な責務・所有する概念                                                                       | 公開インターフェース（ポート）                                                                                                       | 主なアダプター                                                                                    |
+| ---------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `discord`        | メッセージ正規化、スコープ判定、Discordツール                                                | イベント変換、ツールプロバイダ、Discord API呼び出し、Gateway購読                                                                     | discord.js Gateway/REST                                                                           |
+| `conversation`   | セッション状態、入力キュー、アイドル監視、記憶保存、記憶ファイルの変化の配布、モデル設定     | `accept`、`prepare`、`acceptFollowUp`、`remember`、`configure`、`endSession`、`typing`、`stopIntake`、`drain`                        | Discordコントローラー、履歴取得                                                                   |
+| `agent`          | エージェントのセッション、再試行、圧縮、記録と記録からの再開、汎用ツール、認証と使用枠       | `open`・`restore`（セッションの `run`・`steer`・`prepare`・`abort`・`setModel`・`close`）、`listModels`、`status`、`ModelStreamPort` | pi-agent-core、pi-ai、pi-coding-agent、ファイル                                                   |
+| `event`          | 共通イベント（`LunaEvent`）と入力メッセージへの変換、ワンショット実行                        | `execute`                                                                                                                            | なし（EventExecutorがセッションを開いて実行する）                                                 |
+| `http`           | HTTPイベントの検証、受付、完了待ち応答                                                       | `submit`、`stopIntake`、`drain`                                                                                                      | Hono、`http_respond` ツール                                                                       |
+| `tool`           | ツールの定義、実行元（`ToolOrigin`）、ツール集合、待機                                       | `defineTool`、`createToolSet`（`bind`・`release`）、`OpenAgentSession`、`RestoreAgentSession`                                        | 待機ツール                                                                                        |
+| `automation`     | ハートビート、スケジュール、日次整理のイベント発火、checkの判定、記録の掃除                  | `startAutomation`、`stopIntake`、`drain`                                                                                             | タイマー、cronスケジューラ、ファイル監視、check子プロセス                                         |
+| `messaging`      | メッセージの宛先と送り主の表現、配送先の選択                                                 | `SessionMessenger`（`send`）、`ConversationAddressPort`                                                                              | `session_message` ツール                                                                          |
+| `worker`         | 作業エージェントの動作と停止、実行の続け方と再開、一覧、停止の通知                           | `begin`、`receive`、`stop`、`search`、`show`、`recent`、`start`、`stopIntake`、`drain`                                               | JSONファイルストア、`session_start`・`session_stop`・`session_list`・`session_show` ツール        |
+| `trigger`        | 条件の照合、発火の回数とcooldown、期限切れ、届け先ごとのまとめ                               | `TriggerService`（`publish`・`reload`・`settleDeliveries`・`start`・`stopIntake`・`drain`・`snapshot`）、`TriggerEventPort`          | `triggers.toml`、`state/triggers.json`                                                            |
+| `source`         | 外部の source の設定、実行と待機、失敗の数え方、知らされた行の検証                           | `SourceService`（`load`・`start`・`stop`・`snapshot`・`eventTypes`）                                                                 | `sources.toml`、子プロセス、`state/sources.json`                                                  |
+| `home-assistant` | HAのツール、WebSocketの接続、状態変化のイベント、Assistの発話と応答待ち                      | ツールプロバイダ、`StateChangeSource`、`AssistService`（`submit`・`prepare`・`stopIntake`）                                          | fetch（REST）、Node.js標準の `WebSocket`、Honoのルート                                            |
+| `skill`          | skillの探索と一覧、読み込み、使用記録                                                        | `SkillCatalog`（`scan`）、`SkillLibrary`（`recordLoaded`・`status`）、`load_skill`                                                   | pi-coding-agent、ファイルシステム                                                                 |
+| `workspace`      | ディレクトリ初期化、設定ファイル（TOML）の読み書き・監視、ゴミ箱                             | 初期化、プロンプト読み込み、スケジュール読み書き                                                                                     | ファイルシステム、`smol-toml`、Zod                                                                |
+| `voice`          | ボイスチャンネルの参加・紐づけ・モード、聞き取りとターン確定、表の返事と割り込み、裏への依頼 | ツールプロバイダ、`VoiceChannelService`（`isBound`・`onBatchSettled`・`stop`）                                                       | `@discordjs/voice`、`opusscript`、speech.cpp（WebSocket・HTTP）、pi-ai の `classify`              |
+| `dashboard`      | 各モジュールの状態とセッション別トークン記録の集約、閲覧用ページ                             | `snapshot`、`TokenUsagePort`（`dailyUsage`）                                                                                         | Hono（`/`、`/assets/*`、`/api/snapshot`、`/api/usage`）、セッション記録のファイル、React のページ |
+| `observability`  | 構造化ログ出力、ログレベル制御、秘匿情報のマスキング、直近ログの保持                         | ロガーポート、直近ログの一覧                                                                                                         | 標準出力（pino、JSON Lines）、メモリ上のリングバッファ                                            |
+| `runtime`        | オブジェクトグラフの構築、起動・終了ライフサイクルの配線                                     | プロセスエントリポイント（`citty` のサブコマンド `start`・`login`・`replay`）                                                        | シグナルハンドラー                                                                                |
 
 ## 依存関係の方向
 
@@ -96,7 +96,7 @@ src/
 ```text
 discord      ──► event / tool / messaging（型のみ） / trigger（型のみ）
 http         ──► conversation / event / tool
-home-assistant ──► conversation（型のみ） / event（型のみ） / tool / trigger（型のみ）
+home-assistant ──► conversation（型のみ） / event（型のみ） / tool / trigger（型のみ） / messaging（型のみ）
 conversation ──► event / tool / agent（型のみ）
 automation   ──► event / workspace
 event        ──► tool / agent（型のみ）
@@ -160,7 +160,8 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 
 - 会話スコープごとにアクター（Mailboxパターン）を1つ保持し、状態変更を直列に処理する。
 - 実行中に届いた投稿は、キューに積まずにすぐセッションへ steer する。pi はそれを実行中のツール呼び出しの後、次のLLMリクエストの前に入れる。
-- `isImmediate(event)` が真の入力（Assistの発話とボイスチャンネルの入力）は、debounce と入力中の待機を飛ばす。
+- `isImmediate(event)` が真の入力（ボイスチャンネルの入力）と、Assistの会話へのすべての入力は、debounce と入力中の待機を飛ばす。
+- Assistの会話は、端末が聞き取りを始めた時に、入力のないまま `OPENING` を経て `IDLE` に入ることがある（[home-assistant.md](./home-assistant.md#聞き取りの間の準備)）。
 - `RUNNING` の中の再試行待ちと圧縮中は、エージェントのセッションの `status()` から読み、ダッシュボードには `retry_wait`・`compacting` として出す。
 - `IDLE` に入る時、バックグラウンド実行が残っていればアイドルタイマーの代わりに `waitForBackground()` を待つ。通知が届けば同じセッションで `RUNNING` に戻り、通知なしにすべて止まっていればアイドルタイマーを始める。待っている間に入力が届いた場合は、トークンを進めて待ちの結果を捨てる。
 - 記憶保存（`session_end`）を始める前に `stopBackground()` を呼ぶ。
@@ -193,7 +194,7 @@ COLLECTING ── dispatch ready ──► OPENING ──► RUNNING ◄── �
 2. 外部の source を止め、終わるまでに書かれた行で発火した trigger を届け先へ渡し終える
 3. Gatewayからの新規メッセージ、HTTPイベントとAssistの受付、trigger の照合、新規タイマー発火を停止し、Discordの会話と作業エージェントの実行を中断する。イベント実行のバックグラウンド実行を止め、ボイスチャンネルから出る
 4. 受信済みのHTTPイベント、実行中のスケジュールのcheck、イベント実行、HTTPとAssistの会話の実行がすべて自然完了するのを待機
-5. HTTPとAssistの会話の記憶保存を実行
+5. HTTPの会話の記憶保存を実行
 6. 完了したセッションを閉じる（記録を確定し、汎用ツールのプロセスを終わらせる）
 7. 待機中のHTTPリクエストとAssistのリクエストの完了を確認し、HTTPサーバー、ダッシュボード、ファイル監視、使用枠の取得、HAのWebSocket接続、Discord接続を停止
 8. ログをフラッシュして終了

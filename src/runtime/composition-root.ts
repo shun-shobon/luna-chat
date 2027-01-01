@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Models } from "@earendil-works/pi-ai";
 import type { Client } from "discord.js";
@@ -56,6 +57,7 @@ import {
 import { discordIdSchema } from "../modules/discord/domain/discord-id";
 import { DISCORD_TRIGGER_EVENTS } from "../modules/discord/domain/discord-trigger-event";
 import { EventExecutor } from "../modules/event/application/event-executor";
+import { AssistConversationAddresses } from "../modules/home-assistant/adapters/assist-conversation-addresses";
 import { registerAssistRoute } from "../modules/home-assistant/adapters/assist-route";
 import { createAssistToolProvider } from "../modules/home-assistant/adapters/assist-tool-provider";
 import {
@@ -65,14 +67,16 @@ import {
 import { HomeAssistantRegistry } from "../modules/home-assistant/adapters/home-assistant-registry";
 import { HomeAssistantRestClient } from "../modules/home-assistant/adapters/home-assistant-rest-client";
 import { createHomeAssistantToolProvider } from "../modules/home-assistant/adapters/home-assistant-tool-provider";
+import { AssistDevices } from "../modules/home-assistant/application/assist-devices";
+import { AssistHome } from "../modules/home-assistant/application/assist-home";
 import { AssistResponseRegistry } from "../modules/home-assistant/application/assist-response-registry";
 import { AssistService } from "../modules/home-assistant/application/assist-service";
+import { AssistSpeaker } from "../modules/home-assistant/application/assist-speaker";
 import { StateChangeSource } from "../modules/home-assistant/application/state-change-source";
-import {
-	HOME_ASSISTANT_EVENT_SOURCE,
-	ASSIST_REQUESTED_EVENT_TYPE,
-} from "../modules/home-assistant/domain/home-assistant-event";
+import { isAssistSession } from "../modules/home-assistant/domain/assist-request";
+import { HOME_ASSISTANT_EVENT_SOURCE } from "../modules/home-assistant/domain/home-assistant-event";
 import { STATE_CHANGED_TRIGGER_EVENT } from "../modules/home-assistant/domain/state-change";
+import type { StateChange } from "../modules/home-assistant/domain/state-change";
 import { createHttpResponseToolProvider } from "../modules/http/adapters/http-response-tool-provider";
 import { HttpEventService } from "../modules/http/application/http-event-service";
 import { HttpResponseRegistry } from "../modules/http/application/http-response-registry";
@@ -143,6 +147,7 @@ import {
 	workerCatalogOf,
 } from "./agent-runtime";
 import type { SkillDirectories } from "./agent-runtime";
+import { ConversationAddresses } from "./conversation-addresses";
 import type { RuntimeAdapters } from "./runtime-adapters";
 import { readRuntimeEnvironment } from "./runtime-environment";
 import { buildSystemPrompt, createSessionFactory } from "./session-factory";
@@ -150,6 +155,8 @@ import { createSessionProfiles } from "./session-profiles";
 
 const MEMORY_CHECKPOINT_INTERVAL_MS = 30 * 60_000;
 const MEMORY_CHECKPOINT_IDLE_MS = 5 * 60_000;
+// 用意した Claude Code のプロセスが残る時間に合わせる。
+const PREPARED_IDLE_MS = 5 * 60_000;
 const SCHEDULE_RELOAD_DEBOUNCE_MS = 250;
 const CONFIG_RELOAD_DEBOUNCE_MS = 250;
 const SCHEDULE_CHECK_TIMEOUT_MS = 120_000;
@@ -219,6 +226,7 @@ export async function startLunaApplication(
 	const actionAdapter = new DiscordActionAdapter(client, resolveSendFile);
 	let conversation: ConversationCoordinator | undefined;
 	let triggers: TriggerService | undefined;
+	let assist: AssistService | undefined;
 	const httpResponses = new HttpResponseRegistry();
 	const assistResponses = new AssistResponseRegistry();
 	const homeAssistant =
@@ -227,11 +235,17 @@ export async function startLunaApplication(
 			: createHomeAssistant({
 					...environment.homeAssistant,
 					logger,
+					onStateChanged: (change) => void assist?.onStateChanged(change),
 					triggers: { publish: (event) => triggers?.publish(event) },
 				});
 	let workers: WorkerService | undefined;
 	const messenger = new SessionMessenger({
-		addresses: new DiscordConversationAddresses(client, () => config.current.discord.allowDm),
+		addresses: new ConversationAddresses(
+			new DiscordConversationAddresses(client, () => config.current.discord.allowDm),
+			homeAssistant === undefined
+				? undefined
+				: new AssistConversationAddresses(homeAssistant.devices),
+		),
 		conversation: { accept: (input) => conversation?.accept(input) ?? false },
 		createId: randomUUID,
 		now: () => new Date(),
@@ -265,6 +279,9 @@ export async function startLunaApplication(
 	const sessionProfiles = createSessionProfiles({
 		conversationModel: () => config.current.models.conversation,
 		eventModel: () => config.current.models.event,
+		assistModel: () => config.current.models.voice,
+		describeHome:
+			homeAssistant === undefined ? undefined : async () => await homeAssistant.overview.describe(),
 		logger,
 		providers: {
 			discordRead: createDiscordReadToolProvider(readAdapter),
@@ -282,7 +299,7 @@ export async function startLunaApplication(
 			}),
 			wait: createWaitToolProvider(),
 			httpResponse: createHttpResponseToolProvider(httpResponses),
-			assistResponse: createAssistToolProvider(assistResponses),
+			assistResponse: createAssistToolProvider(assistResponses, homeAssistant),
 			homeAssistant: homeAssistant?.tools,
 			voice: voice === undefined ? undefined : createVoiceToolProvider(voice),
 		},
@@ -403,11 +420,12 @@ export async function startLunaApplication(
 				workers: workerService,
 			},
 			{
-				isImmediate: (event) =>
-					event.type === ASSIST_REQUESTED_EVENT_TYPE || VOICE_EVENT_TYPES.has(event.type),
+				isImmediate: (event) => VOICE_EVENT_TYPES.has(event.type),
+				isLightweight: isAssistSession,
 				isResumable: isDiscordConversationSession,
 				memoryCheckpointIntervalMs: MEMORY_CHECKPOINT_INTERVAL_MS,
 				memoryCheckpointIdleMs: MEMORY_CHECKPOINT_IDLE_MS,
+				preparedIdleMs: PREPARED_IDLE_MS,
 				settings: () => {
 					const { discord, memory } = config.current;
 					return {
@@ -447,9 +465,12 @@ export async function startLunaApplication(
 		const assistService = new AssistService({
 			conversation: coordinator,
 			createId: randomUUID,
+			home: homeAssistant,
+			logger,
 			now: () => new Date(),
 			responses: assistResponses,
 		});
+		assist = assistService;
 		startupCleanups.push(() => assistService.stopIntake());
 		const scheduleTimer = adapters.createScheduleTimer();
 		const heartbeat = new HeartbeatController({
@@ -898,6 +919,7 @@ function createHomeAssistant(
 		url: URL;
 		token: string;
 		logger: LoggerPort;
+		onStateChanged: (change: StateChange) => void;
 		triggers: TriggerEventPort;
 	}>,
 ) {
@@ -910,11 +932,25 @@ function createHomeAssistant(
 		logger: input.logger,
 		now: () => clock.now(),
 		setTimer: (delayMs, callback) => clock.setTimer(delayMs, callback),
-		onStateChanged: (change) => source.handle(change),
+		onStateChanged: (change) => {
+			source.handle(change);
+			input.onStateChanged(change);
+		},
 	});
-	const tools = createHomeAssistantToolProvider({
-		rest: new HomeAssistantRestClient({ baseUrl: input.url, token: input.token, fetch }),
-		registry: new HomeAssistantRegistry({ connection, now: () => clock.now() }),
-	});
-	return { connection, tools };
+	const rest = new HomeAssistantRestClient({ baseUrl: input.url, token: input.token, fetch });
+	const registry = new HomeAssistantRegistry({ connection, now: () => clock.now() });
+	const devices = new AssistDevices(registry);
+	return {
+		connection,
+		devices,
+		overview: new AssistHome({ rest, registry }),
+		rest,
+		speaker: new AssistSpeaker({
+			devices,
+			rest,
+			now: () => performance.now(),
+			sleep: async (milliseconds, signal) => await sleep(milliseconds, undefined, { signal }),
+		}),
+		tools: createHomeAssistantToolProvider({ rest, registry }),
+	};
 }

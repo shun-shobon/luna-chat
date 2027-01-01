@@ -21,7 +21,7 @@ tts_tags = false
 - 音声認識と読み上げは、別に動かした speech.cpp の `speech serve`（OpenAI 互換API）で行う。`stt_url` に認識、`tts_url` に読み上げのサーバーのURL（`http` か `https`）を書く。モデルはサーバーの側で選ぶ。認識のサーバーは、認識のモデルと一緒に声の検知のモデル（`silero-vad`）を指定して起動する。
 - `tts_voice` は `speech serve --add-voice` で登録した声の名前とする。読み方の指示として文中のタグ（`[cheerful]` など）を読むモデル（Irodori-TTS v5）では `tts_tags` を `true` にする。
 - `interrupt_model` は割り込みの判定と、話し終わりの判定に使う決定モデル（`provider/model`）で、`openai/gpt-6-luna`（OpenAIのDecisions API）か、TypeSafe の Jev（`typesafe/jev` など）を選べる。提供元のカタログにない、または提供元の鍵（`OPENAI_API_KEY`・`TYPESAFE_API_KEY`）がなければ起動を中止する。
-- 音声モードの返事に使うモデルは `[models.voice]`（[SPEC.md](./SPEC.md) の設定）で選ぶ。
+- 音声モードの返事に使うモデルは `[models.voice]`（[SPEC.md](./SPEC.md) の設定）で選ぶ。Assistの会話と共通である。
 
 ## 参加とモード
 

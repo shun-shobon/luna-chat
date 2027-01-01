@@ -6,6 +6,8 @@ export type HomeAssistantServiceCall = Readonly<{
 	service: string;
 	data: JsonObject;
 	returnResponse: boolean;
+	// 省くとほかの要求と同じ長さで時間切れにする。
+	timeoutMs?: number;
 }>;
 
 export type HomeAssistantServiceResult = Readonly<{
@@ -36,10 +38,13 @@ export interface HomeAssistantRestPort {
 export type HomeAssistantRegistryEntry = Readonly<{
 	areaName: string | null;
 	areaId: string | null;
+	deviceId: string | null;
 	deviceName: string | null;
 }>;
 
 export interface HomeAssistantRegistryPort {
 	// エンティティIDごとのエリアとデバイス。登録情報にないエンティティは含めない。
 	entityPlacements(): Promise<ReadonlyMap<string, HomeAssistantRegistryEntry>>;
+	// 「音声アシスタントに公開」で、Assistに公開したエンティティのID。
+	exposedEntityIds(): Promise<ReadonlySet<string>>;
 }

@@ -350,6 +350,7 @@ type FakeSession = {
 	waitForBackground: Mock<AgentSession["waitForBackground"]>;
 	stopBackground: Mock<AgentSession["stopBackground"]>;
 	setModel: Mock<AgentSession["setModel"]>;
+	prepare: Mock<AgentSession["prepare"]>;
 	observe: Mock<AgentSession["observe"]>;
 	close: Mock<AgentSession["close"]>;
 	status: Mock<AgentSession["status"]>;
@@ -387,6 +388,7 @@ function createFakeSession(calls: string[]): FakeSession {
 			pending.shift()?.({ status: "aborted" });
 		}),
 		setModel: vi.fn<AgentSession["setModel"]>(),
+		prepare: vi.fn<AgentSession["prepare"]>(),
 		observe: vi.fn<AgentSession["observe"]>(),
 		close: vi.fn<AgentSession["close"]>(async () => {
 			calls.push("close");

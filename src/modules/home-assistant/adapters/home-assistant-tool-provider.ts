@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { jsonObjectSchema } from "../../../shared/json";
-import type { JsonObject } from "../../../shared/json";
 import { defineTool } from "../../tool/ports/tool-provider";
 import type { ToolProvider } from "../../tool/ports/tool-provider";
 import { listEntities } from "../domain/entity-listing";
@@ -9,12 +7,15 @@ import type {
 	HomeAssistantRegistryPort,
 	HomeAssistantRestPort,
 } from "../ports/home-assistant-api-port";
+import {
+	domainSchema,
+	entityIdSchema,
+	serviceCallSchema,
+	toServiceCall,
+} from "./service-call-input";
 
 // 数千のエンティティを持つ環境で、絞り込まない一覧が文脈を埋めないための上限。
 const DEFAULT_ENTITY_LIST_MAX = 200;
-
-const domainSchema = z.string().regex(/^[a-z0-9_]+$/u);
-const entityIdSchema = z.string().regex(/^[a-z0-9_]+\.[a-z0-9_]+$/u);
 
 const listEntitiesInputSchema = z.strictObject({
 	domain: domainSchema.optional(),
@@ -25,12 +26,7 @@ const listEntitiesInputSchema = z.strictObject({
 });
 const getStateInputSchema = z.strictObject({ entity_id: entityIdSchema });
 const listServicesInputSchema = z.strictObject({ domain: domainSchema.optional() });
-const callServiceInputSchema = z.strictObject({
-	domain: domainSchema,
-	service: domainSchema,
-	entity_id: z.union([entityIdSchema, z.array(entityIdSchema).min(1)]).optional(),
-	// jsonObjectSchema は自分を参照するJSON Schemaになり、Geminiがツールの定義ごと拒否する。値の検証は parseInput で行う。
-	data: z.record(z.string(), z.unknown()).optional(),
+const callServiceInputSchema = serviceCallSchema.extend({
 	return_response: z.boolean().optional(),
 });
 
@@ -104,26 +100,14 @@ export function createHomeAssistantToolProvider(
 			defineTool({
 				name: "ha_call_service",
 				description:
-					"Call a Home Assistant service to control devices or run automations and scripts. Never guess an entity_id: find it with ha_list_entities first and use the exact id. The service domain must match the entity's own domain (a light.* entity needs light.turn_on); calling another domain changes nothing. data holds the service parameters (for example brightness_pct or temperature). Set return_response to true for services that return data, such as weather.get_forecasts or calendar.get_events. The result lists the states that changed; an empty list can mean the device has not reported the change yet, so check with ha_get_state when it matters.",
+					"Call a Home Assistant service to control devices or run automations and scripts. Never guess an entity_id; use the exact id from a list of entities. The service domain must match the entity's own domain (a light.* entity needs light.turn_on); calling another domain changes nothing. data holds the service parameters (for example brightness_pct or temperature). Set return_response to true for services that return data, such as weather.get_forecasts or calendar.get_events. The result lists the states that changed; an empty list can mean the device has not reported the change yet, so check with ha_get_state when it matters.",
 				inputSchema: callServiceInputSchema,
-				parseInput: ({ data, ...input }) => ({
-					...input,
-					...(data === undefined ? {} : { data: jsonObjectSchema.parse(data) }),
+				parseInput: ({ return_response: returnResponse, ...input }) => ({
+					call: toServiceCall(input, returnResponse ?? false),
+					entityId: input.entity_id,
 				}),
-				execute: async (input, execution) => {
-					const data: JsonObject = {
-						...input.data,
-						...(input.entity_id === undefined ? {} : { entity_id: input.entity_id }),
-					};
-					const result = await ports.rest.callService(
-						{
-							domain: input.domain,
-							service: input.service,
-							data,
-							returnResponse: input.return_response ?? false,
-						},
-						execution.signal,
-					);
+				execute: async ({ call }, execution) => {
+					const result = await ports.rest.callService(call, execution.signal);
 					return {
 						changed_states: result.changedStates.map((state) => ({
 							entity_id: state.entityId,
@@ -134,9 +118,9 @@ export function createHomeAssistantToolProvider(
 							: { service_response: result.serviceResponse }),
 					};
 				},
-				describeTarget: (input) => ({
-					service: `${input.domain}.${input.service}`,
-					...(input.entity_id === undefined ? {} : { entity_id: input.entity_id }),
+				describeTarget: ({ call, entityId }) => ({
+					service: `${call.domain}.${call.service}`,
+					...(entityId === undefined ? {} : { entity_id: entityId }),
 				}),
 			}),
 		]),

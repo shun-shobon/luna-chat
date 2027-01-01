@@ -28,7 +28,7 @@ export function createStateChangedEvent(change: StateChange, id: string): Trigge
 	if (oldState == null || newState == null || oldState.state === newState.state) return undefined;
 	const fields = {
 		entity_id: entityId,
-		friendly_name: stringAttribute(newState.attributes, "friendly_name"),
+		friendly_name: friendlyNameOf(newState),
 		old_state: oldState.state,
 		new_state: newState.state,
 		unit: stringAttribute(newState.attributes, "unit_of_measurement"),
@@ -45,6 +45,10 @@ export function createStateChangedEvent(change: StateChange, id: string): Trigge
 		},
 		fields,
 	};
+}
+
+export function friendlyNameOf(state: HomeAssistantState): string | null {
+	return stringAttribute(state.attributes, "friendly_name");
 }
 
 function stringAttribute(

@@ -1,9 +1,10 @@
 import { z } from "zod";
 
-// Discordの宛先のIDの形は、解決する discord モジュールが検証する。
+// 宛先のIDの形は、解決するモジュールが検証する。
 export const sessionAddressSchema = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("channel"), channelId: z.string().min(1) }),
 	z.strictObject({ kind: z.literal("dm_user"), userId: z.string().min(1) }),
+	z.strictObject({ kind: z.literal("assist_device"), deviceId: z.string().min(1) }),
 	z.strictObject({ kind: z.literal("worker"), workerId: z.string().min(1) }),
 ]);
 

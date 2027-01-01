@@ -1,15 +1,34 @@
 import { createProvider } from "@earendil-works/pi-ai";
 import type { Provider } from "@earendil-works/pi-ai";
 
+import type { LoggerPort } from "../../../../../observability/ports/logger-port";
 import { getClaudeStatus } from "./claude-cli";
 import { BASE_URL, CLAUDE_CODE_MODELS, PROVIDER_ID } from "./model-catalog";
 import type { API_ID } from "./model-catalog";
-import { streamClaudeCode } from "./stream";
+import { prepareClaudeCode, streamClaudeCode } from "./stream";
 
 export type ClaudeCodeProviderOptions = Readonly<{
 	// luna のシェルから人やエージェントが使う claude と、ログインや設定を混ぜないための専用の設定ディレクトリ。
 	configDir: string;
 }>;
+
+// claude-code のモデルの時だけ、次のリクエストを受けるプロセスを起動しておく。
+export function createClaudeCodePreparation(
+	options: ClaudeCodeProviderOptions & Readonly<{ logger: LoggerPort }>,
+): typeof prepareClaudeCode {
+	const env = { CLAUDE_CONFIG_DIR: options.configDir };
+	return (model, context, streamOptions) => {
+		if (model.provider !== PROVIDER_ID) return;
+		try {
+			prepareClaudeCode(model, context, {
+				...streamOptions,
+				env: { ...streamOptions.env, ...env },
+			});
+		} catch (error: unknown) {
+			options.logger.warn("agent.claude_code.prepare_failed", { error });
+		}
+	};
+}
 
 // 資格情報は Claude Code が持つ。luna は読みも保存もせず、ログイン済みかどうかだけを claude auth status で確かめる。
 export function claudeCodeProvider(options: ClaudeCodeProviderOptions): Provider<typeof API_ID> {

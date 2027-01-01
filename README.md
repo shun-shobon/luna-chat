@@ -247,7 +247,7 @@ to = { kind = "dm_user", userId = "1234567890" }
 memo = "玄関が開いた。心当たりがあるか聞く"
 ```
 
-Assistの会話エージェントとして使うには、HAにカスタム統合 [ha-luna](https://github.com/shun-shobon/ha-luna) を入れ、Luna の HTTP API のURL（例 `http://luna.local:3000`）を設定します。HAが別のホストにある場合は `LUNA_HTTP_HOST=0.0.0.0` が必要です。HTTP APIには認証がないため、そのネットワーク内の全員がLunaを動かせます。HA側の設定方法はha-lunaのREADMEを参照してください。
+Assistの会話エージェントとして使うには、HAにカスタム統合 [ha-luna](https://github.com/shun-shobon/ha-luna) を入れ、Luna の HTTP API のURL（例 `http://luna.local:3000`）を設定します。HAが別のホストにある場合は `LUNA_HTTP_HOST=0.0.0.0` が必要です。HTTP APIには認証がないため、そのネットワーク内の全員がLunaを動かせます。Lunaが最初から把握するのは、HAの「音声アシスタントに公開」でAssistに公開した機器です。一覧の取得には管理者のトークンが要ります。HA側の設定方法はha-lunaのREADMEを参照してください。
 
 ### ダッシュボード
 

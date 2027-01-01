@@ -46,6 +46,128 @@ afterEach(() => {
 });
 
 describe("ConversationCoordinator", () => {
+	describe("声の短いやり取りなど、軽い会話", () => {
+		it("集約を待たずに実行し、作業一覧と記憶の変化を添えず、記憶を保存せずに閉じる", async () => {
+			const harness = createHarness({ isLightweight: true, sessionMemoryEnabled: true });
+			harness.memoryChanges.push({ file: "MEMORY.md", added: ["a"], removed: [] });
+
+			harness.accept("100", "2026-07-23T00:00:00.000Z");
+			await harness.advance(0);
+			expect(harness.runs[0]?.messages.map((message) => message.kind)).toEqual(["discord_message"]);
+			harness.finishRun(0);
+			await harness.flush();
+			harness.accept("101", "2026-07-23T00:00:01.000Z");
+			await harness.advance(0);
+			expect(harness.runs[1]?.messages.map((message) => message.kind)).toEqual(["discord_message"]);
+			harness.finishRun(1);
+			await harness.advance(1_000);
+
+			expect(harness.runs).toHaveLength(2);
+			expect(harness.calls).toContain("close:session-1");
+		});
+	});
+
+	describe("入力より先の用意", () => {
+		it("セッションを開いて次の実行を用意し、届いた入力をそのセッションで実行する", async () => {
+			const harness = createHarness({ isLightweight: true });
+
+			harness.coordinator.prepare(session);
+			await harness.flush();
+			expect(harness.runs).toHaveLength(0);
+			expect(harness.sessions[0]?.prepare).toHaveBeenCalledOnce();
+			harness.accept("100", "2026-07-23T00:00:00.000Z");
+			await harness.advance(0);
+
+			expect(harness.openSession).toHaveBeenCalledOnce();
+			expect(harness.runs.map((run) => run.sessionId)).toEqual(["session-1"]);
+		});
+
+		it("開いている途中に届いた入力は、開き終えたらすぐに実行する", async () => {
+			const harness = createHarness({ isLightweight: true });
+			const opening = Promise.withResolvers<undefined>();
+			harness.openSession.mockImplementationOnce(async (origin) => {
+				await opening.promise;
+				return harness.createSession(origin);
+			});
+
+			harness.coordinator.prepare(session);
+			await harness.flush();
+			harness.accept("100", "2026-07-23T00:00:00.000Z");
+			harness.coordinator.prepare(session);
+			await harness.flush();
+			opening.resolve(undefined);
+			await harness.flush();
+
+			expect(harness.openSession).toHaveBeenCalledOnce();
+			expect(harness.runs).toHaveLength(1);
+		});
+
+		it("入力が届かなければ、用意したセッションを短い期限で閉じる", async () => {
+			const harness = createHarness({ isLightweight: true, sessionMemoryEnabled: true });
+
+			harness.coordinator.prepare(session);
+			await harness.advance(499);
+			expect(harness.calls).not.toContain("close:session-1");
+			await harness.advance(1);
+
+			expect(harness.calls).toContain("close:session-1");
+			expect(harness.runs).toHaveLength(0);
+			expect(harness.coordinator.hasSession(session.key)).toBe(false);
+		});
+
+		it("待機中のセッションには用意だけを頼み、実行中なら何もしない", async () => {
+			const harness = createHarness({ isLightweight: true });
+			await harness.startFirstRun("100");
+
+			harness.coordinator.prepare(session);
+			await harness.flush();
+			expect(harness.sessions[0]?.prepare).not.toHaveBeenCalled();
+			harness.finishRun(0);
+			await harness.flush();
+			harness.coordinator.prepare(session);
+			await harness.flush();
+
+			expect(harness.sessions[0]?.prepare).toHaveBeenCalledOnce();
+			expect(harness.openSession).toHaveBeenCalledOnce();
+		});
+
+		it("開けなければ記録し、次の入力で開き直す", async () => {
+			const harness = createHarness({ isLightweight: true });
+			harness.openSession.mockRejectedValueOnce(new Error("HA is down"));
+
+			harness.coordinator.prepare(session);
+			await harness.flush();
+			expect(harness.logs).toContainEqual(operationFailed("session/prepare"));
+			harness.accept("100", "2026-07-23T00:00:00.000Z");
+			await harness.advance(0);
+
+			expect(harness.runs).toHaveLength(1);
+		});
+
+		it("開いている途中や用意した後に停止しても、実行せずに閉じ終える", async () => {
+			const harness = createHarness({ isLightweight: true });
+			const opening = Promise.withResolvers<undefined>();
+			harness.openSession.mockImplementationOnce(async (origin) => {
+				await opening.promise;
+				return harness.createSession(origin);
+			});
+			harness.coordinator.prepare(session);
+			harness.coordinator.prepare(otherSession);
+			await harness.flush();
+
+			const draining = harness.coordinator.drain();
+			await harness.flush();
+			opening.resolve(undefined);
+			await draining;
+			harness.coordinator.prepare(session);
+			await harness.flush();
+
+			expect(harness.calls.filter((call) => call.startsWith("close:"))).toHaveLength(2);
+			expect(harness.openSession).toHaveBeenCalledTimes(2);
+			expect(harness.runs).toHaveLength(0);
+		});
+	});
+
 	describe("受付", () => {
 		it("受理した入力にtrue、intake停止後の入力と操作にfalseを返す", async () => {
 			const harness = createHarness();
@@ -1386,6 +1508,7 @@ type FakeSession = {
 	waitForBackground: Mock<AgentSession["waitForBackground"]>;
 	stopBackground: Mock<AgentSession["stopBackground"]>;
 	setModel: Mock<AgentSession["setModel"]>;
+	prepare: Mock<AgentSession["prepare"]>;
 	observe: Mock<AgentSession["observe"]>;
 	close: Mock<AgentSession["close"]>;
 	status: Mock<AgentSession["status"]>;
@@ -1401,6 +1524,7 @@ function createHarness(
 		memoryCheckpoint?: { intervalMs: number; idleMs: number };
 		isImmediate?: (event: LunaEvent) => boolean;
 		isResumable?: boolean;
+		isLightweight?: boolean;
 	} = {},
 ) {
 	vi.useFakeTimers();
@@ -1444,6 +1568,7 @@ function createHarness(
 				settlers[runIndex]?.resolve({ status: "aborted" });
 			}),
 			setModel: vi.fn<AgentSession["setModel"]>(),
+			prepare: vi.fn<AgentSession["prepare"]>(),
 			observe: vi.fn<AgentSession["observe"]>(),
 			close: vi.fn<AgentSession["close"]>(async () => {
 				calls.push(`close:${id}`);
@@ -1510,7 +1635,9 @@ function createHarness(
 		},
 		{
 			isImmediate: options.isImmediate ?? (() => false),
+			isLightweight: () => options.isLightweight ?? false,
 			isResumable: () => options.isResumable ?? false,
+			preparedIdleMs: 500,
 			// 既定ではアイドルの期限より後にして、途中の記憶の保存を起こさない。
 			memoryCheckpointIntervalMs: options.memoryCheckpoint?.intervalMs ?? 10_000,
 			memoryCheckpointIdleMs: options.memoryCheckpoint?.idleMs ?? 10_000,

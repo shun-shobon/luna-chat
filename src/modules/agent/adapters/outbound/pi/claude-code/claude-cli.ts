@@ -45,7 +45,7 @@ type ClaudeStatus = {
 	diagnostic?: boolean;
 };
 
-type RunClaudeInput = {
+export type RunClaudeInput = {
 	model: string;
 	// Claude に見せる作業ディレクトリ。
 	cwd?: string;
@@ -998,16 +998,13 @@ class ClaudeProcess {
 		return true;
 	}
 
-	// ツール呼び出しで終わった応答までの履歴を流しておき、次の要求をツール結果の書き込みだけにする。
-	async prepare(input: RunClaudeInput, message: NativeMessage): Promise<void> {
+	// ここまでの履歴を流しておき、次の要求を最後のフレームの書き込みだけにする。
+	async prepare(frames: NativeFrame[]): Promise<void> {
 		// 再生の途中で Claude Code が生成を頼んでも、書き換えずに上流へ流さない。
 		this.relay.finishTurn();
-		const history: NativeFrame[] = [
-			...input.frames.map((frame): NativeFrame =>
-				frame.type === "user" ? { ...frame, shouldQuery: false } : frame,
-			),
-			assistantFrame(message),
-		];
+		const history = frames.map((frame): NativeFrame =>
+			frame.type === "user" ? { ...frame, shouldQuery: false } : frame,
+		);
 		await this.writeHistory(history, undefined);
 		this.tipHash = frameHistoryHash(history);
 	}
@@ -1323,12 +1320,12 @@ function releaseLease(sessionId: string, lease: SessionLease): void {
 
 const preparations = new Map<string, Promise<void>>();
 
-// luna がツールを実行している間に、次の要求を受けるプロセスを起動して履歴を流しておく。
+// 次の要求が来るまでの間に、それを受けるプロセスを起動して履歴を流しておく。
 // 失敗は報告しない。次の要求が自分で起動し直し、同じ失敗をその要求の失敗として返す。
 function prepareNextProcess(
 	input: RunClaudeInput,
 	plan: ClaudeLaunchPlan,
-	message: NativeMessage,
+	history: NativeFrame[],
 	sessionId: string,
 	lease: SessionLease,
 ): void {
@@ -1345,7 +1342,7 @@ function prepareNextProcess(
 		});
 		if (worker === undefined) return;
 		try {
-			await worker.prepare(prepareInput, message);
+			await worker.prepare(history);
 		} catch {
 			await discardProcess({ sessionId, worker });
 			return;
@@ -1361,6 +1358,13 @@ function prepareNextProcess(
 			if (preparations.get(sessionId) === task) preparations.delete(sessionId);
 		});
 	preparations.set(sessionId, task);
+}
+
+// 要求がまだない時に、次の要求を受けるプロセスを用意する。frames は次の要求より前の履歴とする。
+export function prepareClaudeProcess(input: RunClaudeInput): void {
+	const { sessionId } = input;
+	if (sessionId === undefined || preparations.has(sessionId) || processCache.has(sessionId)) return;
+	prepareNextProcess(input, launchPlan(input), input.frames, sessionId, openLease(sessionId));
 }
 
 async function waitForPreparation(sessionId: string, signal?: AbortSignal): Promise<void> {
@@ -1521,7 +1525,8 @@ export async function runClaudeRequest(input: RunClaudeInput): Promise<RunClaude
 			} else {
 				await discardProcess(acquired);
 				if (!stable && acquired.retained && sessionId !== undefined && lease !== undefined) {
-					prepareNextProcess(input, plan, output.message, sessionId, lease);
+					const history = [...input.frames, assistantFrame(output.message)];
+					prepareNextProcess(input, plan, history, sessionId, lease);
 					leaseHandedOff = true;
 				}
 			}

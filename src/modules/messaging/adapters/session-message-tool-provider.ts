@@ -20,7 +20,7 @@ export function createSessionMessageToolProvider(
 			defineTool({
 				name: "session_message",
 				description:
-					"Send a message to another session: the conversation of a Discord channel, thread, or DM, or a worker. It returns once the message is accepted; any answer arrives later as a new input. A message to a stopped worker makes it continue from its earlier conversation.",
+					"Send a message to another session: the conversation of a Discord channel, thread, or DM, the conversation of a home voice device, or a worker. It returns once the message is accepted; any answer arrives later as a new input. A message to a stopped worker makes it continue from its earlier conversation.",
 				inputSchema: messageInputSchema,
 				parseInput: (input) => input,
 				execute: async (input, execution) => {

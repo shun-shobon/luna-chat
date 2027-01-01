@@ -683,6 +683,7 @@ type FakeSession = {
 	abort: Mock<AgentSession["abort"]>;
 	observe: Mock<AgentSession["observe"]>;
 	setModel: Mock<AgentSession["setModel"]>;
+	prepare: Mock<AgentSession["prepare"]>;
 	close: Mock<AgentSession["close"]>;
 	status: Mock<AgentSession["status"]>;
 };
@@ -732,6 +733,7 @@ async function createHarness(
 			}),
 			observe: vi.fn<AgentSession["observe"]>(),
 			setModel: vi.fn<AgentSession["setModel"]>(),
+			prepare: vi.fn<AgentSession["prepare"]>(),
 			close: vi.fn<AgentSession["close"]>(async () => {
 				calls.push(`close:${id}`);
 			}),

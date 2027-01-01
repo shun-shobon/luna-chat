@@ -15,7 +15,16 @@ describe("createSessionProfiles", () => {
 	it("区分ごとに、その区分で使うツールだけを渡す", () => {
 		const { profiles } = create(providers({ homeAssistant: true, voice: true }));
 
-		const shared = ["discord_read", "session_message", "session_start", "wait", "ha_get_state"];
+		const shared = [
+			"discord_read",
+			"session_message",
+			"session_start",
+			"session_stop",
+			"wait",
+			"ha_list_entities",
+			"ha_get_state",
+			"ha_call_service",
+		];
 		expect({
 			conversationDiscord: toolNames(profiles.conversation.discord),
 			conversationHttp: toolNames(profiles.conversation.http),
@@ -26,7 +35,13 @@ describe("createSessionProfiles", () => {
 		}).toEqual({
 			conversationDiscord: [...shared, "send_message", "voice_join"],
 			conversationHttp: [...shared, "http_respond"],
-			conversationAssist: [...shared, "assist_respond"],
+			conversationAssist: [
+				"assist_respond",
+				"ha_get_state",
+				"ha_call_service",
+				"session_start",
+				"session_message",
+			],
 			eventHttp: [...shared, "http_respond"],
 			eventOther: shared,
 			worker: shared,
@@ -40,6 +55,7 @@ describe("createSessionProfiles", () => {
 			"discord_read",
 			"session_message",
 			"session_start",
+			"session_stop",
 			"wait",
 			"send_message",
 		]);
@@ -61,10 +77,9 @@ describe("createSessionProfiles", () => {
 			VOICE_INSTRUCTIONS,
 			...homeAssistant,
 		]);
-		expect(profiles.conversation.assist.developerInstructions).toEqual([
-			...SESSION_DEVELOPER_INSTRUCTIONS.conversation.assist,
-			...homeAssistant,
-		]);
+		expect(profiles.conversation.assist.developerInstructions).toEqual(
+			SESSION_DEVELOPER_INSTRUCTIONS.conversation.assist,
+		);
 		expect(profiles.event.http.developerInstructions).toEqual([
 			...SESSION_DEVELOPER_INSTRUCTIONS.event.http,
 			...homeAssistant,
@@ -81,6 +96,8 @@ describe("createSessionProfiles", () => {
 		const { profiles } = createSessionProfiles({
 			conversationModel,
 			eventModel,
+			assistModel: () => model("voice"),
+			describeHome: undefined,
 			logger: createRecordingLogger(),
 			providers: providers({ homeAssistant: false, voice: false }),
 		});
@@ -89,6 +106,17 @@ describe("createSessionProfiles", () => {
 		expect(profiles.event.http.model?.()).toEqual(model("event"));
 		expect(profiles.worker.model).toBeUndefined();
 		expect(profiles.worker.includeWorkspaceInstructions).toBe(false);
+	});
+
+	it("Assistだけは声のモデルと家の一覧を使い、汎用ツールを渡さない", async () => {
+		const { profiles } = create(providers({ homeAssistant: true, voice: false }));
+		const { assist, discord } = profiles.conversation;
+
+		expect(assist.model?.()).toEqual(model("voice"));
+		expect(assist.harnessTools).toEqual([]);
+		await expect(assist.describeHome?.()).resolves.toBe("# Home");
+		expect(discord.harnessTools).toContain("exec_command");
+		expect(discord.describeHome).toBeUndefined();
 	});
 
 	it("releaseで実行元の解放をすべてのプロバイダーへ伝える", async () => {
@@ -107,6 +135,8 @@ function create(all: SessionToolProviders) {
 	return createSessionProfiles({
 		conversationModel: () => model("conversation"),
 		eventModel: () => model("event"),
+		assistModel: () => model("voice"),
+		describeHome: async () => "# Home",
 		logger: createRecordingLogger(),
 		providers: all,
 	});
@@ -117,18 +147,20 @@ function providers(options: Readonly<{ homeAssistant: boolean; voice: boolean }>
 		discordRead: provider("discord_read"),
 		discordWrite: provider("send_message"),
 		sessionMessage: provider("session_message"),
-		workers: provider("session_start"),
+		workers: provider("session_start", "session_stop"),
 		wait: provider("wait"),
 		httpResponse: provider("http_respond"),
 		assistResponse: provider("assist_respond"),
-		homeAssistant: options.homeAssistant ? provider("ha_get_state") : undefined,
+		homeAssistant: options.homeAssistant
+			? provider("ha_list_entities", "ha_get_state", "ha_call_service")
+			: undefined,
 		voice: options.voice ? provider("voice_join") : undefined,
 	};
 }
 
-function provider(name: string) {
+function provider(...names: readonly string[]) {
 	return {
-		definitions: [
+		definitions: names.map((name) =>
 			defineTool({
 				name,
 				description: name,
@@ -137,7 +169,7 @@ function provider(name: string) {
 				execute: async () => null,
 				describeTarget: () => null,
 			}),
-		],
+		),
 		release: vi.fn<ToolProvider["release"]>(async () => undefined),
 	};
 }

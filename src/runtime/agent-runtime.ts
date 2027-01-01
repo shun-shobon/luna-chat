@@ -11,7 +11,10 @@ import { CLOUD_CODE_UPSTREAM } from "../modules/agent/adapters/outbound/pi/antig
 import { antigravityProvider } from "../modules/agent/adapters/outbound/pi/antigravity/provider";
 import { fetchAntigravityUsage } from "../modules/agent/adapters/outbound/pi/antigravity/usage";
 import { ChatGptBackend } from "../modules/agent/adapters/outbound/pi/chatgpt-backend";
-import { claudeCodeProvider } from "../modules/agent/adapters/outbound/pi/claude-code/provider";
+import {
+	claudeCodeProvider,
+	createClaudeCodePreparation,
+} from "../modules/agent/adapters/outbound/pi/claude-code/provider";
 import { fetchClaudeCodeUsage } from "../modules/agent/adapters/outbound/pi/claude-code/usage";
 import { FileCredentialStore } from "../modules/agent/adapters/outbound/pi/file-credential-store";
 import { createImageGenTool } from "../modules/agent/adapters/outbound/pi/image-gen-tool";
@@ -166,6 +169,10 @@ export function createPiAgentRuntime(input: {
 				recordToolInput: (texts) => input.recordToolInput(context.sessionId, texts),
 			}),
 		hasCredentials: () => existsSync(credentialsPath(input.lunaHomeDir)),
+		prepareRequest: createClaudeCodePreparation({
+			configDir: claudeCodeConfigDir(input.lunaHomeDir),
+			logger: input.logger,
+		}),
 		logger: input.logger,
 		now: () => new Date(),
 	});

@@ -39,6 +39,7 @@ export async function createApplicationHarness(
 	const fileChanges = new Map<string, () => void>();
 	onTestFinished(async () => {
 		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 		await rm(lunaHome, { recursive: true, force: true });
 	});
