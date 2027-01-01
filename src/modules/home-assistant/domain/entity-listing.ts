@@ -1,3 +1,4 @@
+import { friendlyNameOf } from "./state-change";
 import type { HomeAssistantState } from "./state-change";
 
 export type EntityPlacement = Readonly<{
@@ -36,13 +37,17 @@ export function listEntities(
 	const matched = states.filter((state) => matchesQuery(state, query, placements));
 	const entities = matched.slice(0, query.max).map((state): EntitySummary => {
 		if (placements === undefined) {
-			return { entity_id: state.entityId, state: state.state, friendly_name: friendlyName(state) };
+			return {
+				entity_id: state.entityId,
+				state: state.state,
+				friendly_name: friendlyNameOf(state),
+			};
 		}
 		const placement = placements.get(state.entityId);
 		return {
 			entity_id: state.entityId,
 			state: state.state,
-			friendly_name: friendlyName(state),
+			friendly_name: friendlyNameOf(state),
 			area: placement?.areaName ?? null,
 			device: placement?.deviceName ?? null,
 		};
@@ -66,13 +71,8 @@ function matchesQuery(
 	}
 	if (query.name !== undefined) {
 		const name = query.name.toLowerCase();
-		const candidates = [state.entityId, friendlyName(state) ?? ""];
+		const candidates = [state.entityId, friendlyNameOf(state) ?? ""];
 		if (!candidates.some((candidate) => candidate.toLowerCase().includes(name))) return false;
 	}
 	return true;
-}
-
-function friendlyName(state: HomeAssistantState): string | null {
-	const value = state.attributes["friendly_name"];
-	return typeof value === "string" ? value : null;
 }

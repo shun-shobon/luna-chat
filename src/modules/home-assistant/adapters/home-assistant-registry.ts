@@ -26,17 +26,21 @@ const entitiesSchema = z.array(
 	}),
 );
 
+// 管理者のトークンでなければHAが断る。
+const exposedEntitiesSchema = z.looseObject({
+	exposed_entities: z.record(z.string(), z.record(z.string(), z.boolean())),
+});
+const ASSIST_ID = "conversation";
+
 type Requester = Readonly<{
 	request(message: Readonly<Record<string, unknown>>): Promise<unknown>;
 }>;
 
-type CachedPlacements = Readonly<{
-	expiresAt: number;
-	placements: ReadonlyMap<string, HomeAssistantRegistryEntry>;
-}>;
+type Cached<T> = Readonly<{ expiresAt: number; value: T }>;
 
 export class HomeAssistantRegistry implements HomeAssistantRegistryPort {
-	#cache: CachedPlacements | undefined;
+	#placements: Cached<ReadonlyMap<string, HomeAssistantRegistryEntry>> | undefined;
+	#exposed: Cached<ReadonlySet<string>> | undefined;
 
 	constructor(
 		private readonly dependencies: Readonly<{ connection: Requester; now: () => Date }>,
@@ -44,12 +48,14 @@ export class HomeAssistantRegistry implements HomeAssistantRegistryPort {
 
 	async entityPlacements(): Promise<ReadonlyMap<string, HomeAssistantRegistryEntry>> {
 		const now = this.dependencies.now().getTime();
-		if (this.#cache !== undefined && this.#cache.expiresAt > now) return this.#cache.placements;
+		if (this.#placements !== undefined && this.#placements.expiresAt > now) {
+			return this.#placements.value;
+		}
 
 		const [areas, devices, entities] = await Promise.all([
-			this.#list("config/area_registry/list", areasSchema),
-			this.#list("config/device_registry/list", devicesSchema),
-			this.#list("config/entity_registry/list", entitiesSchema),
+			this.#request("config/area_registry/list", areasSchema),
+			this.#request("config/device_registry/list", devicesSchema),
+			this.#request("config/entity_registry/list", entitiesSchema),
 		]);
 		const areaNames = new Map(areas.map((area) => [area.area_id, area.name]));
 		const devicesById = new Map(devices.map((device) => [device.id, device]));
@@ -60,14 +66,32 @@ export class HomeAssistantRegistry implements HomeAssistantRegistryPort {
 			placements.set(entity.entity_id, {
 				areaId,
 				areaName: areaId == null ? null : (areaNames.get(areaId) ?? null),
+				deviceId: entity.device_id,
 				deviceName: device === undefined ? null : (device.name_by_user ?? device.name),
 			});
 		}
-		this.#cache = { expiresAt: now + CACHE_TTL_MS, placements };
+		this.#placements = { expiresAt: now + CACHE_TTL_MS, value: placements };
 		return placements;
 	}
 
-	async #list<T>(type: string, schema: z.ZodType<T>): Promise<T> {
+	async exposedEntityIds(): Promise<ReadonlySet<string>> {
+		const now = this.dependencies.now().getTime();
+		if (this.#exposed !== undefined && this.#exposed.expiresAt > now) return this.#exposed.value;
+
+		const { exposed_entities: entities } = await this.#request(
+			"homeassistant/expose_entity/list",
+			exposedEntitiesSchema,
+		);
+		const value = new Set(
+			Object.entries(entities).flatMap(([entityId, assistants]) =>
+				(assistants[ASSIST_ID] ?? false) ? [entityId] : [],
+			),
+		);
+		this.#exposed = { expiresAt: now + CACHE_TTL_MS, value };
+		return value;
+	}
+
+	async #request<T>(type: string, schema: z.ZodType<T>): Promise<T> {
 		const result = schema.safeParse(await this.dependencies.connection.request({ type }));
 		if (!result.success) {
 			throw new HomeAssistantConnectionError(

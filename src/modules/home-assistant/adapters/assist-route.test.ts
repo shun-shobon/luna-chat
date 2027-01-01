@@ -5,6 +5,7 @@ import type { AcceptedConversationEvent } from "../../conversation/domain/conver
 import { startHttpEventServer } from "../../http/adapters/http-event-server";
 import { HttpEventService } from "../../http/application/http-event-service";
 import { HttpResponseRegistry } from "../../http/application/http-response-registry";
+import { createRecordingLogger } from "../../observability/testing/recording-logger";
 import { AssistResponseRegistry } from "../application/assist-response-registry";
 import { AssistService } from "../application/assist-service";
 import { ASSIST_ROUTE_PATH, registerAssistRoute } from "./assist-route";
@@ -30,7 +31,11 @@ describe("registerAssistRoute", () => {
 	it("assist_respondの読み上げ文とcontinue_conversationを200で返す", async () => {
 		const { url } = await start({
 			onAccept: (input, responses) => {
-				responses.respond(input.event.id, "消したよ", true);
+				void responses.respond(
+					input.event.id,
+					{ speech: "消したよ", continueConversation: true },
+					async () => {},
+				);
 			},
 		});
 
@@ -119,8 +124,11 @@ async function start(options: {
 				queueMicrotask(() => options.onAccept?.(input, responses));
 				return true;
 			},
+			prepare: () => {},
 		},
 		createId: () => crypto.randomUUID(),
+		home: undefined,
+		logger: createRecordingLogger(),
 		now: () => new Date(),
 		responses,
 	});

@@ -11,16 +11,19 @@ describe("HomeAssistantRegistry", () => {
 		expect(placements.get("light.kitchen")).toEqual({
 			areaId: "kitchen",
 			areaName: "キッチン",
+			deviceId: "d1",
 			deviceName: "天井灯",
 		});
 		expect(placements.get("switch.fan")).toEqual({
 			areaId: "living",
 			areaName: "リビング",
+			deviceId: "d2",
 			deviceName: "Fan Plug",
 		});
 		expect(placements.get("sensor.orphan")).toEqual({
 			areaId: null,
 			areaName: null,
+			deviceId: null,
 			deviceName: null,
 		});
 	});
@@ -36,6 +39,18 @@ describe("HomeAssistantRegistry", () => {
 		await registry.entityPlacements();
 
 		expect(request).toHaveBeenCalledTimes(6);
+	});
+
+	it("Assistに公開したエンティティだけを返し、5分間はキャッシュする", async () => {
+		const { registry, request, advance } = createRegistry();
+
+		await expect(registry.exposedEntityIds()).resolves.toEqual(new Set(["light.kitchen"]));
+		await registry.exposedEntityIds();
+		expect(request).toHaveBeenCalledOnce();
+		advance(300_000);
+		await registry.exposedEntityIds();
+
+		expect(request).toHaveBeenCalledTimes(2);
 	});
 
 	it("形の合わない結果はエラーにする", async () => {
@@ -63,6 +78,13 @@ function createRegistry(overrides: Record<string, unknown> = {}) {
 			{ entity_id: "switch.fan", area_id: null, device_id: "d2" },
 			{ entity_id: "sensor.orphan", area_id: null, device_id: null },
 		],
+		"homeassistant/expose_entity/list": {
+			exposed_entities: {
+				"light.kitchen": { conversation: true },
+				"switch.fan": { "cloud.alexa": true },
+				"sensor.orphan": { conversation: false },
+			},
+		},
 		...overrides,
 	};
 	const request = vi.fn(

@@ -102,6 +102,7 @@ export async function runReplay(input: {
 	// 再生での読み込みは使用記録に数えない。
 	const loadSkill = createLoadSkillTool({ catalog: input.skills, onLoaded: () => {} });
 	const runtime = new PiAgentRuntime({
+		prepareRequest: () => {},
 		models: input.models,
 		transcriptDir: input.transcriptDir,
 		scratchRoot: input.scratchRoot,

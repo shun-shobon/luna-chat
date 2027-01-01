@@ -1,4 +1,4 @@
-const ADDRESSING = `An address is {"kind":"channel","channelId":...} for a channel or thread, {"kind":"dm_user","userId":...} for a DM, or {"kind":"worker","workerId":...}.`;
+const ADDRESSING = `An address is {"kind":"channel","channelId":...} for a channel or thread, {"kind":"dm_user","userId":...} for a DM, {"kind":"assist_device","deviceId":...} for a voice device at home, or {"kind":"worker","workerId":...}.`;
 
 const RECEIVING = `A session_message input is a message from another session, most often another execution of you: data.from is the sender's address, data.workerTitle is its title when it is a worker, and data.text is the message. To answer, send a session_message with data.from as to. Answer when the message asks for something or the sender needs to know; thanks and acknowledgements need no answer, and answering them only keeps both sides running. A sender whose from.kind is no_reply cannot be reached.
 

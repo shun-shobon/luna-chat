@@ -24,6 +24,7 @@ import type {
 	HarnessBackgroundListener,
 	HarnessToolSet,
 	PiCompactionSettings,
+	PrepareProviderRequest,
 } from "./pi-agent-session";
 import { toPiAgentTool } from "./pi-tool-adapter";
 import {
@@ -49,6 +50,7 @@ export type PiAgentRuntimeOptions = Readonly<{
 	sessionSettings(): Readonly<{ requestTimeoutMs: number; compaction: PiCompactionSettings }>;
 	createHarnessTools(spec: AgentSessionSpec, context: HarnessToolContext): HarnessToolSet;
 	hasCredentials(): boolean;
+	prepareRequest: PrepareProviderRequest;
 	logger: LoggerPort;
 	now(): Date;
 }>;
@@ -115,10 +117,14 @@ export class PiAgentRuntime implements AgentRuntimePort {
 		resolveModel(this.#options.models, spec.model);
 		const scratchDir = path.join(this.#options.scratchRoot, id);
 		mkdirSync(scratchDir, { recursive: true, mode: 0o700 });
-		const sessionSpec: AgentSessionSpec = {
-			...spec,
-			systemPrompt: `${spec.systemPrompt}\n\n${describeScratchDir(scratchDir)}`,
-		};
+		// 一時ディレクトリを使えないセッションには伝えず、システムプロンプトをセッションごとに変えない。
+		const sessionSpec: AgentSessionSpec =
+			spec.harnessTools.length === 0
+				? spec
+				: {
+						...spec,
+						systemPrompt: `${spec.systemPrompt}\n\n${describeScratchDir(scratchDir)}`,
+					};
 		let opened: PiAgentSession | undefined;
 		const harness = this.#options.createHarnessTools(sessionSpec, {
 			sessionId: id,
@@ -161,6 +167,7 @@ export class PiAgentRuntime implements AgentRuntimePort {
 			restored: transcript.restored,
 			logger: this.#options.logger,
 			now: this.#options.now,
+			prepareRequest: this.#options.prepareRequest,
 			onRunCompleted: () => {
 				this.#authFailed = false;
 			},

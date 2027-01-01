@@ -12,6 +12,7 @@ import type {
 	AssistantMessage,
 	AssistantMessageEventStream,
 	JsonObject,
+	Message,
 	Model,
 	SimpleStreamOptions,
 	StopReason,
@@ -19,7 +20,8 @@ import type {
 } from "@earendil-works/pi-ai";
 
 import { describeUsageCreditsRejection } from "./billing";
-import { runClaudeRequest } from "./claude-cli";
+import { prepareClaudeProcess, runClaudeRequest } from "./claude-cli";
+import type { RunClaudeInput } from "./claude-cli";
 import { supportsNativeToolChanges } from "./model-catalog";
 import { jsonObjectSchema, toJsonObject } from "./native-types";
 import type {
@@ -449,6 +451,67 @@ export function normalizeError(error: unknown): string {
 	return message;
 }
 
+function buildClaudeRequest(
+	model: Model<Api>,
+	sourceContext: TranscriptContext,
+	options: SimpleStreamOptions | undefined,
+): RunClaudeInput {
+	const context = {
+		...sourceContext,
+		messages: prepareMessages(sourceContext.messages, model),
+	};
+	const nativeTranscript = prepareNativeTranscript(
+		context.messages,
+		supportsNativeToolChanges(model.id),
+	);
+	const transcript = nativeTranscript ? context : collapseSystemMessages(context);
+	const initialSystem = getInitialSystemMessage(transcript.messages);
+	const systemPrompt = nativeTranscript
+		? initialSystem
+			? getSystemMessageText(initialSystem)
+			: ""
+		: getCurrentSystemPrompt(transcript.messages);
+	const tools = getCurrentTools(transcript.messages);
+	const frames = prepareFrames(transcript.messages);
+	const initialSystemMessages = getInitialSystemMessages(transcript.messages);
+	const preparedTools = prepareTools(tools);
+	const extraBody = buildExtraBody(
+		model.id,
+		nativeTranscript?.requestTools ?? preparedTools.nativeTools,
+		options,
+	);
+	return {
+		model: model.id,
+		cwd: process.cwd(),
+		frames,
+		systemPrompt,
+		manifest: preparedTools.manifest,
+		extraBody,
+		timeoutMs: options?.timeoutMs,
+		env: options?.env,
+		initialSystemMessages,
+		nativeSystemInjections: nativeTranscript?.systemInjections,
+		betas: [THINKING_BINDING_BETA, ...(nativeTranscript ? [NATIVE_TOOL_CHANGES_BETA] : [])],
+		sessionId: options?.cacheRetention === "none" ? undefined : options?.sessionId,
+	};
+}
+
+// 次のリクエストを受けるプロセスを、リクエストを送らずに用意する。context はここまでの会話とする。
+export function prepareClaudeCode(
+	model: Model<Api>,
+	context: TranscriptContext,
+	options: SimpleStreamOptions,
+): void {
+	// 履歴は user で終わる形しか組み立てられないため、次に来る入力の代わりを置き、組み立てた後に外す。
+	const next: Message = { role: "user", content: "next", timestamp: Date.now() };
+	const request = buildClaudeRequest(
+		model,
+		{ ...context, messages: [...context.messages, next] },
+		options,
+	);
+	prepareClaudeProcess({ ...request, frames: request.frames.slice(0, -1) });
+}
+
 export function streamClaudeCode(
 	model: Model<Api>,
 	sourceContext: TranscriptContext,
@@ -468,47 +531,13 @@ export function streamClaudeCode(
 
 	void (async () => {
 		try {
-			const context = {
-				...sourceContext,
-				messages: prepareMessages(sourceContext.messages, model),
-			};
-			const nativeTranscript = prepareNativeTranscript(
-				context.messages,
-				supportsNativeToolChanges(model.id),
-			);
-			const transcript = nativeTranscript ? context : collapseSystemMessages(context);
-			const initialSystem = getInitialSystemMessage(transcript.messages);
-			const systemPrompt = nativeTranscript
-				? initialSystem
-					? getSystemMessageText(initialSystem)
-					: ""
-				: getCurrentSystemPrompt(transcript.messages);
-			const tools = getCurrentTools(transcript.messages);
-			const frames = prepareFrames(transcript.messages);
-			const initialSystemMessages = getInitialSystemMessages(transcript.messages);
-			const preparedTools = prepareTools(tools);
-			const extraBody = buildExtraBody(
-				model.id,
-				nativeTranscript?.requestTools ?? preparedTools.nativeTools,
-				options,
-			);
+			const request = buildClaudeRequest(model, sourceContext, options);
 			const translator = new EventTranslator(model, output, stream);
 
 			stream.push({ type: "start", partial: output });
 			const response = await runClaudeRequest({
-				model: model.id,
-				cwd: process.cwd(),
-				frames,
-				systemPrompt,
-				manifest: preparedTools.manifest,
-				extraBody,
+				...request,
 				signal: options?.signal,
-				timeoutMs: options?.timeoutMs,
-				env: options?.env,
-				initialSystemMessages,
-				nativeSystemInjections: nativeTranscript?.systemInjections,
-				betas: [THINKING_BINDING_BETA, ...(nativeTranscript ? [NATIVE_TOOL_CHANGES_BETA] : [])],
-				sessionId: options?.cacheRetention === "none" ? undefined : options?.sessionId,
 				onEvent: (event) => {
 					translator.event(event);
 				},

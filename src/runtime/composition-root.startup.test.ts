@@ -55,7 +55,7 @@ describe("application startup", () => {
 		expect(toolNames).toEqual([
 			[...shared, ...discordWrite],
 			[...shared, "http_respond"],
-			[...shared, "assist_respond"],
+			["assist_respond", "session_start", "session_message"],
 			shared,
 			shared,
 		]);

@@ -1,6 +1,5 @@
 import type { ConversationSession } from "../../conversation/domain/conversation-session";
 import type { ConversationAddress } from "../../messaging/domain/session-address";
-import type { ConversationAddressPort } from "../../messaging/ports/conversation-address-port";
 import type { ConversationScope } from "../domain/conversation-scope";
 import { discordTargetSchema } from "../domain/discord-action";
 import type { DiscordTarget } from "../domain/discord-action";
@@ -11,13 +10,15 @@ import {
 import type { DiscordActionClient } from "./discord-action-adapter";
 import { toConversationScope } from "./discord-message-adapter";
 
-export class DiscordConversationAddresses implements ConversationAddressPort {
+type DiscordConversationAddress = Extract<ConversationAddress, { kind: "channel" | "dm_user" }>;
+
+export class DiscordConversationAddresses {
 	constructor(
 		private readonly client: Pick<DiscordActionClient, "channels" | "users">,
 		private readonly allowDm: () => boolean,
 	) {}
 
-	async resolve(address: ConversationAddress): Promise<ConversationSession> {
+	async resolve(address: DiscordConversationAddress): Promise<ConversationSession> {
 		const scope = await this.#resolveScope(discordTargetSchema.parse(address));
 		if (scope.kind === "dm" && !this.allowDm()) {
 			throw new Error("DM conversations are disabled by discord.allow_dm");
@@ -25,7 +26,7 @@ export class DiscordConversationAddresses implements ConversationAddressPort {
 		return createDiscordConversationSession(scope);
 	}
 
-	addressOf(session: ConversationSession): ConversationAddress | undefined {
+	addressOf(session: ConversationSession): DiscordConversationAddress | undefined {
 		const scope = parseDiscordConversationKey(session.key);
 		switch (scope?.kind) {
 			case undefined:

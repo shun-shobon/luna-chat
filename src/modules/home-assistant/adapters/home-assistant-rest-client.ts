@@ -113,7 +113,7 @@ export class HomeAssistantRestClient implements HomeAssistantRestPort {
 		signal: AbortSignal,
 	): Promise<HomeAssistantServiceResult> {
 		const path = `/api/services/${encodeURIComponent(call.domain)}/${encodeURIComponent(call.service)}${call.returnResponse ? "?return_response" : ""}`;
-		const response = await this.#request("POST", path, call.data, signal);
+		const response = await this.#request("POST", path, call.data, signal, [], call.timeoutMs);
 		const body = await readJson(response, path);
 		if (call.returnResponse) {
 			const result = parseResponse(serviceResponseSchema, body, path);
@@ -131,6 +131,7 @@ export class HomeAssistantRestClient implements HomeAssistantRestPort {
 		body: unknown,
 		signal: AbortSignal,
 		acceptedStatuses: readonly number[] = [],
+		timeoutMs = REQUEST_TIMEOUT_MS,
 	): Promise<Response> {
 		const url = new URL(path, this.connection.baseUrl);
 		let response: Response;
@@ -142,7 +143,7 @@ export class HomeAssistantRestClient implements HomeAssistantRestPort {
 					...(body === undefined ? {} : { "content-type": "application/json" }),
 				},
 				...(body === undefined ? {} : { body: JSON.stringify(body) }),
-				signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+				signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
 			});
 		} catch (error: unknown) {
 			throw new HomeAssistantRequestError(`Home Assistant request failed: ${method} ${path}.`, {

@@ -18,6 +18,7 @@ import type {
 	TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 import { z } from "zod";
 
 import { formatLocalDate } from "../../../../../shared/local-date";
@@ -33,7 +34,7 @@ import type {
 } from "../../../ports/outbound/agent-session-port";
 import { PiAgentRuntime } from "./pi-agent-runtime";
 import type { HarnessToolContext } from "./pi-agent-runtime";
-import type { HarnessToolSet } from "./pi-agent-session";
+import type { HarnessToolSet, PrepareProviderRequest } from "./pi-agent-session";
 import { SessionBusyError, SessionClosedError } from "./pi-agent-session";
 
 const NOW = new Date("2026-11-14T12:00:00+09:00");
@@ -66,6 +67,7 @@ type Setup = Readonly<{
 	hasCredentials: { value: boolean };
 	logger: RecordingLogger;
 	sessionSettings: ReturnType<typeof vi.fn>;
+	prepareRequest: Mock<PrepareProviderRequest>;
 }>;
 
 async function setup(
@@ -109,6 +111,7 @@ async function setup(
 			summaryTokens: options.summaryTokens ?? 100,
 		},
 	}));
+	const prepareRequest = vi.fn<PrepareProviderRequest>();
 	const runtime = new PiAgentRuntime({
 		models,
 		transcriptDir,
@@ -124,6 +127,7 @@ async function setup(
 			};
 		},
 		hasCredentials: () => hasCredentials.value,
+		prepareRequest,
 		logger,
 		now: () => NOW,
 	});
@@ -150,6 +154,7 @@ async function setup(
 		hasCredentials,
 		logger,
 		sessionSettings,
+		prepareRequest,
 	};
 }
 
@@ -1223,7 +1228,7 @@ describe("記録", () => {
 				),
 		).toEqual(["system", "luna_input", "assistant"]);
 		expect(lines[1]).toMatchObject({
-			message: { role: "system", content: expect.stringMatching(/^あなたはルナです。\n\n/u) },
+			message: { role: "system", content: "あなたはルナです。" },
 		});
 	});
 });
@@ -1232,7 +1237,7 @@ describe("一時ディレクトリ", () => {
 	it("セッションごとに所有者だけのディレクトリを作り、汎用ツールとシステムプロンプトへ渡す", async () => {
 		const { runtime, faux, transcriptDir, scratchRoot, harnessContexts } = await setup();
 		faux.setResponses([fauxAssistantMessage("はい")]);
-		const session = runtime.open(spec());
+		const session = runtime.open(spec({ harnessTools: ["read"] }));
 		await session.run([input("やあ")]);
 		await session.close();
 
@@ -1245,6 +1250,59 @@ describe("一時ディレクトリ", () => {
 				role: "system",
 				content: `あなたはルナです。\n\n# Scratch directory\n\nThis session's scratch directory is ${scratchDir}. exec_command sets it as TMPDIR.`,
 			},
+		});
+	});
+});
+
+describe("汎用ツールのないセッション", () => {
+	it("使えない一時ディレクトリを伝えず、システムプロンプトをセッションごとに変えない", async () => {
+		const { runtime, transcriptDir } = await setup();
+		const session = runtime.open(spec({ harnessTools: [] }));
+		await session.close();
+
+		const lines = await readTranscript(transcriptDir, session.id);
+		expect(lines[1]).toMatchObject({ message: { role: "system", content: "あなたはルナです。" } });
+	});
+});
+
+describe("次の実行の用意", () => {
+	it("ここまでの会話と同じ条件を提供元へ渡し、実行中と閉じた後は頼まない", async () => {
+		const { runtime, faux, prepareRequest } = await setup();
+		const running = Promise.withResolvers<undefined>();
+		const release = Promise.withResolvers<undefined>();
+		faux.setResponses([
+			async () => {
+				running.resolve(undefined);
+				await release.promise;
+				return fauxAssistantMessage("はい");
+			},
+		]);
+		const session = runtime.open(spec());
+
+		session.prepare();
+		const run = session.run([input("やあ")]);
+		await running.promise;
+		session.prepare();
+		expect(prepareRequest).toHaveBeenCalledOnce();
+		release.resolve(undefined);
+		await run;
+		session.prepare();
+		await session.close();
+		session.prepare();
+
+		expect(prepareRequest).toHaveBeenCalledTimes(2);
+		expect(
+			prepareRequest.mock.calls.map(([model, context]) => [
+				model.id,
+				context.messages.map(({ role }) => role),
+			]),
+		).toEqual([
+			["faux-1", ["system"]],
+			["faux-1", ["system", "user", "assistant"]],
+		]);
+		expect(prepareRequest.mock.calls[0]?.[2]).toMatchObject({
+			sessionId: session.id,
+			timeoutMs: 60_000,
 		});
 	});
 });
@@ -1532,8 +1590,7 @@ describe("記録からの再開", () => {
 		expect(restored?.id).toBe(first.id);
 		expect(result).toEqual({ status: "completed", finalText: "後半の返事" });
 		const sent = requests[0]?.context.messages ?? [];
-		expect(texts(sent, "system")[0]).toMatch(/^新しい指示\n\n/u);
-		expect(texts(sent, "system")).toHaveLength(1);
+		expect(texts(sent, "system")).toEqual(["新しい指示"]);
 		expect(texts(sent, "user").map((text) => text.split("\n").at(-2))).toEqual(["前半", "後半"]);
 		expect(sent.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
 		const lines = await readTranscript(transcriptDir, first.id);

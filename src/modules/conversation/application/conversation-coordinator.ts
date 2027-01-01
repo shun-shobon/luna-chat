@@ -43,11 +43,15 @@ type ConversationSettings = Readonly<{
 type ConversationCoordinatorOptions = Readonly<{
 	// 集約の待機（debounce・入力中の待機）をせずにすぐ実行へ渡す入力。音声の発話など。
 	isImmediate: (event: LunaEvent) => boolean;
+	// 集約の待機・記憶の保存と変化・作業一覧を省く会話。声の短いやり取りなど。
+	isLightweight: (session: ConversationSession) => boolean;
 	// 停止する時に終わらせず、次の起動で再開するか。応答を待つ接続がある会話は再開できない。
 	isResumable: (session: ConversationSession) => boolean;
 	// 前回の記憶の保存からこれだけ経ち、かつアイドルがこれだけ続いたら、会話の途中でも記憶を保存する。
 	memoryCheckpointIntervalMs: number;
 	memoryCheckpointIdleMs: number;
+	// 入力より先に開いたセッションを、入力が届かないまま閉じるまでの時間。
+	preparedIdleMs: number;
 	// 設定の読み直しで変わるため、使うたびに呼ぶ。
 	settings: () => ConversationSettings;
 }>;
@@ -97,6 +101,12 @@ export class ConversationCoordinator {
 		if (!this.#accepting) return false;
 		this.#actorFor(input.session).accept(input.event);
 		return true;
+	}
+
+	// 入力が届く前にセッションを開き、次の実行を速く始められるようにする。
+	prepare(session: ConversationSession): void {
+		if (!this.#accepting) return;
+		this.#actorFor(session).prepare();
 	}
 
 	acceptFollowUp(input: AcceptedConversationEvent, targetId: string): void {
@@ -165,6 +175,7 @@ type Command =
 	| Readonly<{ kind: "configure"; settings: ModelSelection }>
 	| Readonly<{ kind: "end" }>
 	| Readonly<{ kind: "resume"; conversation: OpenConversation; event: LunaEvent }>
+	| Readonly<{ kind: "prepare" }>
 	| Readonly<{ kind: "accept"; event: LunaEvent }>
 	| Readonly<{ kind: "accept_follow_up"; event: LunaEvent; targetId: string }>
 	| Readonly<{ kind: "remember"; id: string }>
@@ -272,6 +283,11 @@ class ConversationActor {
 		this.#post({ kind: "accept", event });
 	}
 
+	prepare(): void {
+		this.#sessionStarted = true;
+		this.#post({ kind: "prepare" });
+	}
+
 	acceptFollowUp(event: LunaEvent, targetId: string): void {
 		this.#post({ kind: "accept_follow_up", event, targetId });
 	}
@@ -365,6 +381,10 @@ class ConversationActor {
 				this.#queue.push(command.event);
 				this.#beginCollecting(true);
 				return;
+			case "prepare":
+				if (this.#phase === "idle") this.#opened?.session.prepare();
+				else if (this.#phase === "collecting" && this.#queue.length === 0) this.#openPrepared();
+				return;
 			case "accept":
 				this.#knownIds.add(command.event.id);
 				this.#handleAccept(command.event);
@@ -432,6 +452,10 @@ class ConversationActor {
 					historyCount: command.history.length,
 					sessionId: command.opened.session.id,
 				});
+				if (command.batch.length === 0) {
+					this.#handlePrepared(command.opened);
+					return;
+				}
 				this.#startRun(
 					[
 						...(command.history.length === 0
@@ -497,7 +521,7 @@ class ConversationActor {
 			return;
 		}
 		this.#queue.push(event);
-		const immediate = this.options.isImmediate(event);
+		const immediate = this.#lightweight || this.options.isImmediate(event);
 		if (immediate) this.#immediatePending = true;
 		if (this.#phase === "idle") this.#beginCollecting(immediate);
 		else if (this.#phase === "collecting") {
@@ -574,6 +598,34 @@ class ConversationActor {
 			);
 	}
 
+	// 開いている間に届いた入力は queue に積まれ、開き終えた時に渡す。
+	#openPrepared(): void {
+		const token = ++this.#operationToken;
+		this.#enter("opening");
+		void this.dependencies
+			.openSession({ kind: "conversation", session: this.session }, this.#modelSettings)
+			.then((opened) =>
+				this.#post({ kind: "session_ready", token, opened, history: [], batch: [] }),
+			)
+			.catch((error: unknown) =>
+				this.#post({ kind: "operation_failed", token, operation: "session/prepare", error }),
+			);
+	}
+
+	#handlePrepared(opened: OpenedAgentSession): void {
+		if (this.#queue.length > 0) {
+			this.#beginCollecting(true);
+			return;
+		}
+		if (this.#shutdownRequested || this.#endRequested) {
+			this.#closeSession();
+			return;
+		}
+		opened.session.prepare();
+		this.#enter("idle");
+		this.#resetIdleTimer(new Date(this.dependencies.now().getTime() + this.options.preparedIdleMs));
+	}
+
 	async #restoreOrOpen(
 		beforeEvent: LunaEvent,
 	): Promise<readonly [readonly LunaEvent[], OpenedAgentSession]> {
@@ -615,6 +667,7 @@ class ConversationActor {
 
 	#batchMessages(batch: readonly LunaEvent[]): readonly AgentInputMessage[] {
 		const messages = batch.map(toEventMessage);
+		if (this.#lightweight) return messages;
 		// 更新がなくても、24時間を過ぎた作業が一覧から外れる。渡す本文そのものを比べる。
 		const text = JSON.stringify(this.dependencies.workers.recent());
 		if (text !== this.#lastWorkerBoard) {
@@ -671,6 +724,14 @@ class ConversationActor {
 		}
 	}
 
+	get #lightweight(): boolean {
+		return this.options.isLightweight(this.session);
+	}
+
+	get #savesMemory(): boolean {
+		return !this.#lightweight && this.options.settings().sessionMemoryEnabled;
+	}
+
 	get #resumable(): boolean {
 		return this.options.isResumable(this.session);
 	}
@@ -692,11 +753,7 @@ class ConversationActor {
 
 	#preserveSessionMemory(): void {
 		// 途中の保存の後に会話がなければ、保存するものが残っていない。
-		if (
-			this.#opened === undefined ||
-			!this.options.settings().sessionMemoryEnabled ||
-			!this.#unsavedConversation
-		) {
+		if (this.#opened === undefined || !this.#savesMemory || !this.#unsavedConversation) {
 			this.#closeSession();
 			return;
 		}
@@ -747,6 +804,7 @@ class ConversationActor {
 	}
 
 	#memoryChanges(opened: OpenedAgentSession): readonly AgentInputMessage[] {
+		if (this.#lightweight) return [];
 		try {
 			const files = this.dependencies.memory.changesFor(opened.session.id);
 			return files.length === 0
@@ -784,11 +842,7 @@ class ConversationActor {
 	}
 
 	#armMemoryCheckpoint(token: number, now: number, idleMs: number): void {
-		if (
-			!this.options.settings().sessionMemoryEnabled ||
-			!this.#unsavedConversation ||
-			this.#memorySavedAt === undefined
-		) {
+		if (!this.#savesMemory || !this.#unsavedConversation || this.#memorySavedAt === undefined) {
 			return;
 		}
 		const checkpointMs = Math.max(

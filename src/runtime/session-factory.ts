@@ -18,19 +18,6 @@ import { readWorkspaceBaseInstructions } from "../modules/workspace/application/
 import { sessionAudienceOf } from "./session-audience";
 import type { ConversationAudience, EventAudience, SessionAudience } from "./session-audience";
 
-const HARNESS_TOOLS: readonly HarnessToolName[] = [
-	"exec_command",
-	"write_stdin",
-	"stop_background",
-	"read",
-	"edit",
-	"write",
-	"view_image",
-	"web_run",
-	"image_gen",
-	"load_skill",
-];
-
 export type SessionProfile = Readonly<{
 	developerInstructions: readonly string[];
 	// 作業エージェントは依頼文だけで動けるため、人格と記憶は必要な時に自分で読ませる。
@@ -38,6 +25,9 @@ export type SessionProfile = Readonly<{
 	// 作業エージェントのモデルは1つごとに決まるため、プロファイルには持たせない。
 	model: (() => ModelSelection) | undefined;
 	tools: ToolSet;
+	harnessTools: readonly HarnessToolName[];
+	// システムプロンプトの末尾に、開いた時点のものを入れる。
+	describeHome: (() => Promise<string>) | undefined;
 }>;
 
 export type SessionProfiles = Readonly<{
@@ -50,6 +40,7 @@ type PromptSectionsInput = Readonly<{
 	skills: string;
 	luna: string | undefined;
 	memory: string | undefined;
+	home?: string | undefined;
 }>;
 
 function buildPromptSections(input: PromptSectionsInput): Readonly<Record<string, string>> {
@@ -57,6 +48,7 @@ function buildPromptSections(input: PromptSectionsInput): Readonly<Record<string
 		skills: input.skills,
 		luna: input.luna === undefined ? "" : `# LUNA.md\n\n${input.luna}`,
 		memory: input.memory === undefined ? "" : `# MEMORY.md\n\n${input.memory}`,
+		home: input.home ?? "",
 	};
 	return Object.fromEntries(Object.entries(sections).filter(([, text]) => text.trim().length > 0));
 }
@@ -98,19 +90,25 @@ export function createSessionFactory(input: {
 		const selected = model ?? profile.model?.();
 		if (selected === undefined) throw new Error(`A ${kind} session needs a model`);
 		const ownerId = createOwnerId();
-		const instructions = profile.includeWorkspaceInstructions
-			? await readWorkspaceBaseInstructions(input.workspaceDir)
-			: { luna: undefined, memory: undefined };
+		const [instructions, home] = await Promise.all([
+			profile.includeWorkspaceInstructions
+				? readWorkspaceBaseInstructions(input.workspaceDir)
+				: { luna: undefined, memory: undefined },
+			profile.describeHome?.(),
+		]);
+		const readSkillList = profile.harnessTools.includes("load_skill")
+			? input.readSkillList
+			: () => "";
 		const spec: AgentSessionSpec = {
 			kind,
 			label: describeOrigin(origin),
 			cwd: input.workspaceDir,
 			systemPrompt: joinInstructions(profile.developerInstructions),
 			// LUNA.md と MEMORY.md は開いた時の版のまま渡す。会話への変化は memory_changed で届ける。
-			promptSections: () => buildPromptSections({ ...instructions, skills: input.readSkillList() }),
+			promptSections: () => buildPromptSections({ ...instructions, home, skills: readSkillList() }),
 			model: selected,
 			tools: profile.tools.bind({ ownerId, origin }),
-			harnessTools: HARNESS_TOOLS,
+			harnessTools: profile.harnessTools,
 			fastMode: () => input.fastMode(origin),
 		};
 		const opened = (session: AgentSession): OpenedAgentSession => {

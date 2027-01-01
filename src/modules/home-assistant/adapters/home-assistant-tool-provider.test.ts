@@ -190,9 +190,13 @@ function createHarness(overrides: Partial<HomeAssistantRestPort> = {}) {
 		entityPlacements: vi.fn(
 			async () =>
 				new Map([
-					["light.kitchen", { areaId: "kitchen", areaName: "キッチン", deviceName: "天井灯" }],
+					[
+						"light.kitchen",
+						{ areaId: "kitchen", areaName: "キッチン", deviceId: "d1", deviceName: "天井灯" },
+					],
 				]),
 		),
+		exposedEntityIds: vi.fn(async () => new Set<string>()),
 	} satisfies HomeAssistantRegistryPort;
 	const tools = createToolSet(
 		[createHomeAssistantToolProvider({ rest, registry })],

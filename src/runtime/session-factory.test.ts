@@ -14,6 +14,7 @@ import type {
 import type { ToolSet } from "../modules/tool/application/tool-set";
 import type { ToolOrigin } from "../modules/tool/domain/tool";
 import { buildSystemPrompt, createSessionFactory } from "./session-factory";
+import type { SessionProfile } from "./session-factory";
 
 type ProfileName =
 	| "conversation.discord"
@@ -22,6 +23,8 @@ type ProfileName =
 	| "event.http"
 	| "event.other"
 	| "worker";
+
+const HARNESS_TOOLS = ["exec_command", "load_skill"] as const;
 
 const temporaryDirectories: string[] = [];
 
@@ -124,18 +127,7 @@ describe("createSessionFactory", () => {
 				promptSections: expect.any(Function),
 				model: harness.models[kind],
 				tools: [harness.tools[profileName]],
-				harnessTools: [
-					"exec_command",
-					"write_stdin",
-					"stop_background",
-					"read",
-					"edit",
-					"write",
-					"view_image",
-					"web_run",
-					"image_gen",
-					"load_skill",
-				],
+				harnessTools: HARNESS_TOOLS,
 				fastMode: expect.any(Function),
 			});
 			expect(harness.toolSets[profileName].bind).toHaveBeenCalledWith({
@@ -157,6 +149,35 @@ describe("createSessionFactory", () => {
 			);
 		},
 	);
+
+	it("skillを読めないプロファイルには一覧を入れず、家の一覧を末尾に入れる", async () => {
+		const describeHome = vi.fn(async () => "# Home\n\nlight.kitchen");
+		const harness = createHarness(await createWorkspace({ "LUNA.md": "I am Luna." }), {
+			harnessTools: [],
+			describeHome,
+		});
+
+		await harness.open(conversationOrigin("home_assistant:assist:device:d1", "home_assistant"));
+		const spec = harness.agent.open.mock.calls[0]?.[0];
+
+		expect(spec?.harnessTools).toEqual([]);
+		expect(Object.entries(spec?.promptSections() ?? {})).toEqual([
+			["luna", "# LUNA.md\n\nI am Luna."],
+			["home", "# Home\n\nlight.kitchen"],
+		]);
+		expect(describeHome).toHaveBeenCalledOnce();
+	});
+
+	it("家の一覧を読めなければ、セッションを開かずに失敗を返す", async () => {
+		const harness = createHarness(await createWorkspace({}), {
+			describeHome: async () => await Promise.reject(new Error("not connected")),
+		});
+
+		await expect(
+			harness.open(conversationOrigin("home_assistant:assist:device:d1", "home_assistant")),
+		).rejects.toThrow("not connected");
+		expect(harness.agent.open).not.toHaveBeenCalled();
+	});
 
 	it("区分の分からない会話はツールを渡さずに開かない", async () => {
 		const harness = createHarness(await createWorkspace({}));
@@ -283,7 +304,7 @@ describe("createSessionFactory", () => {
 	});
 });
 
-function createHarness(workspaceDir: string) {
+function createHarness(workspaceDir: string, assist: Partial<SessionProfile> = {}) {
 	const session: AgentSession = {
 		id: "session-1",
 		run: vi.fn(),
@@ -293,6 +314,7 @@ function createHarness(workspaceDir: string) {
 		waitForBackground: vi.fn(),
 		stopBackground: vi.fn(),
 		setModel: vi.fn(),
+		prepare: vi.fn(),
 		observe: vi.fn(),
 		close: vi.fn(),
 		status: vi.fn(),
@@ -328,7 +350,7 @@ function createHarness(workspaceDir: string) {
 			conversation: {
 				discord: profile("conversation.discord", "conversation"),
 				http: profile("conversation.http", "conversation"),
-				assist: profile("conversation.assist", "conversation"),
+				assist: { ...profile("conversation.assist", "conversation"), ...assist },
 			},
 			event: {
 				http: profile("event.http", "event"),
@@ -371,6 +393,8 @@ function createHarness(workspaceDir: string) {
 			includeWorkspaceInstructions: kind !== "worker",
 			model: kind === "worker" ? undefined : () => models[kind],
 			tools: toolSets[name],
+			harnessTools: [...HARNESS_TOOLS],
+			describeHome: undefined,
 		};
 	}
 }

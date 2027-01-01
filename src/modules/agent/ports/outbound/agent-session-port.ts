@@ -111,6 +111,8 @@ export interface AgentSession {
 	// 残っているバックグラウンド実行を完了通知を出さずに止め、まだ run に入れていない完了通知も捨てる。
 	stopBackground(): Promise<void>;
 	setModel(model: ModelSelection): void;
+	// 次の run を速く始めるための用意をする。モデルへは送らない。失敗しても次の run が用意なしで始まるだけなので知らせない。
+	prepare(): void;
 	close(): Promise<void>;
 	status(): AgentSessionStatus;
 }

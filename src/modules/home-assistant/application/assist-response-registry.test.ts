@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { AssistResponseRegistry } from "./assist-response-registry";
 
@@ -7,7 +7,11 @@ describe("AssistResponseRegistry", () => {
 		const registry = new AssistResponseRegistry();
 		const outcome = registry.register("request-1");
 
-		registry.respond("request-1", "消したよ", true);
+		await registry.respond(
+			"request-1",
+			{ speech: "消したよ", continueConversation: true },
+			async () => {},
+		);
 		registry.complete("request-1", false);
 
 		await expect(outcome).resolves.toEqual({
@@ -17,17 +21,48 @@ describe("AssistResponseRegistry", () => {
 		});
 	});
 
-	it("応答待ちでないリクエストや2回目のrespondはエラーにする", () => {
+	it("応答待ちでないリクエストや2回目のrespondは、何も実行せずにエラーにする", async () => {
 		const registry = new AssistResponseRegistry();
 		void registry.register("request-1");
-		registry.respond("request-1", "はい", false);
+		const perform = vi.fn(async () => {});
+		const answer = { speech: "はい", continueConversation: false };
+		const first = Promise.withResolvers<void>();
+		const answering = registry.respond("request-1", answer, async () => await first.promise);
 
-		expect(() => registry.respond("request-1", "もう一度", false)).toThrow(
+		await expect(registry.respond("request-1", answer, perform)).rejects.toThrow(
 			"Assist request is not waiting for a response: request-1.",
 		);
-		expect(() => registry.respond("unknown", "はい", false)).toThrow(
+		first.resolve();
+		await answering;
+		await expect(registry.respond("request-1", answer, perform)).rejects.toThrow(
+			"Assist request is not waiting for a response: request-1.",
+		);
+		await expect(registry.respond("unknown", answer, perform)).rejects.toThrow(
 			"Assist request is not waiting for a response: unknown.",
 		);
+		expect(perform).not.toHaveBeenCalled();
+	});
+
+	it("performが失敗したら応答せず、もう一度応答できる", async () => {
+		const registry = new AssistResponseRegistry();
+		const outcome = registry.register("request-1");
+
+		await expect(
+			registry.respond(
+				"request-1",
+				{ speech: "つけたよ", continueConversation: false },
+				async () => {
+					throw new Error("HTTP 500");
+				},
+			),
+		).rejects.toThrow("HTTP 500");
+		await registry.respond(
+			"request-1",
+			{ speech: "つかなかった", continueConversation: false },
+			async () => {},
+		);
+
+		await expect(outcome).resolves.toMatchObject({ speech: "つかなかった" });
 	});
 
 	it.each([
