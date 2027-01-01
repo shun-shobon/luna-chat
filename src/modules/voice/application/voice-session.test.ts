@@ -28,6 +28,7 @@ const TURN_WAIT_MS = 800;
 function setup() {
 	vi.useFakeTimers();
 	const logger = createRecordingLogger();
+	const clock = { at: AT };
 	const front = createFakeFront();
 	const playback = createFakePlayback();
 	const classifier = {
@@ -80,7 +81,7 @@ function setup() {
 			},
 			logger,
 			now: () => Date.now(),
-			clock: () => AT,
+			clock: () => clock.at,
 		},
 		turns,
 	);
@@ -102,6 +103,7 @@ function setup() {
 	const events = () => logger.entries.map((entry) => entry.event);
 	return {
 		session,
+		clock,
 		front,
 		playback,
 		classifier,
@@ -301,6 +303,7 @@ describe("VoiceSession", () => {
 						played: ["調べるね。"],
 						cut: null,
 						dropped: [],
+						openerOnly: false,
 					},
 					heard("42", "傘はいる？"),
 				],
@@ -600,6 +603,47 @@ describe("VoiceSession", () => {
 		});
 	});
 
+	describe("表に渡す会話記録", () => {
+		it("直近10分の会話を件数によらず渡す", async () => {
+			const { session, clock, front, speak, commitTurn } = setup();
+			await speak("42", "古い話");
+			call(front, 0).end();
+			await commitTurn();
+			clock.at = new Date(AT.getTime() + 60_000);
+			for (let i = 1; i <= 50; i++) {
+				await speak("42", `話${i}`);
+				call(front, i).end();
+				await commitTurn();
+			}
+
+			clock.at = new Date(AT.getTime() + 11 * 60_000);
+			await speak("42", "続きは？");
+
+			const lines = call(front, 51).recordLines();
+			expect(lines).toHaveLength(51);
+			expect(lines[0]).toBe("[12:01:00] ハル: 話1");
+			expect(session.recentConversation).toHaveLength(30);
+		});
+
+		it("ひとことだけで終わった返事は表には渡さず、判定にだけ見せる", async () => {
+			const { session, front, verdict, speak, commitTurn, finishPlaying } = setup();
+			verdict.opener = "un";
+			await speak("42", "明日は早起きするんだ");
+			await commitTurn();
+			call(front, 0).end();
+			await settleMicrotasks();
+			await finishPlaying();
+
+			await speak("42", "六時");
+
+			expect(call(front, 1).recordLines()).toEqual([
+				"[12:00:00] ハル: 明日は早起きするんだ",
+				"[12:00:00] ハル: 六時",
+			]);
+			expect(session.recentConversation).toContain("[12:00:00] You: うん。");
+		});
+	});
+
 	describe("最初のひとこと", () => {
 		it("返事の声がまだなければ先にひとことを出し、続けて返事を話して、両方を記録に残す", async () => {
 			const { front, playback, verdict, speak, commitTurn, finishPlaying, logger } = setup();
@@ -771,6 +815,7 @@ describe("VoiceSession", () => {
 					played: [],
 					cut: "こんにちは。",
 					dropped: [],
+					openerOnly: false,
 				},
 			]);
 			expect(call(front, 0).signal.aborted).toBe(true);

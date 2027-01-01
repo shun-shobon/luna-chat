@@ -98,7 +98,12 @@ describe("SpeechOutput", () => {
 		expect(reply.current()).toBe("二。");
 		await endPlaying();
 
-		await expect(reply.done).resolves.toEqual({ played: ["一。", "二。"], cut: null, dropped: [] });
+		await expect(reply.done).resolves.toEqual({
+			played: ["一。", "二。"],
+			cut: null,
+			dropped: [],
+			openerOnly: false,
+		});
 		expect(output.speaking).toBe(false);
 		expect(reply.current()).toBeUndefined();
 	});
@@ -122,7 +127,12 @@ describe("SpeechOutput", () => {
 		await settleMicrotasks();
 
 		expect(done).toBe(true);
-		await expect(reply.done).resolves.toEqual({ played: ["一。"], cut: null, dropped: [] });
+		await expect(reply.done).resolves.toEqual({
+			played: ["一。"],
+			cut: null,
+			dropped: [],
+			openerOnly: false,
+		});
 	});
 
 	it("文がないまま release 前に finish したら、何も再生せず done を解決する", async () => {
@@ -130,7 +140,12 @@ describe("SpeechOutput", () => {
 		const reply = output.begin();
 
 		reply.finish();
-		await expect(reply.done).resolves.toEqual({ played: [], cut: null, dropped: [] });
+		await expect(reply.done).resolves.toEqual({
+			played: [],
+			cut: null,
+			dropped: [],
+			openerOnly: false,
+		});
 		reply.release();
 		await settleMicrotasks();
 
@@ -149,7 +164,7 @@ describe("SpeechOutput", () => {
 
 		const spoken = reply.cancel();
 
-		const expected = { played: ["一。"], cut: "二。", dropped: ["三。"] };
+		const expected = { played: ["一。"], cut: "二。", dropped: ["三。"], openerOnly: false };
 		expect(spoken).toEqual(expected);
 		expect(playback.stop).toHaveBeenCalledTimes(1);
 		await expect(reply.done).resolves.toEqual(expected);
@@ -166,7 +181,12 @@ describe("SpeechOutput", () => {
 		reply.add("二。");
 		await settleMicrotasks();
 
-		expect(reply.cancel()).toEqual({ played: [], cut: null, dropped: ["一。", "二。"] });
+		expect(reply.cancel()).toEqual({
+			played: [],
+			cut: null,
+			dropped: ["一。", "二。"],
+			openerOnly: false,
+		});
 		reply.add("三。");
 		reply.release();
 		gate.resolve();
@@ -192,7 +212,12 @@ describe("SpeechOutput", () => {
 		await endPlaying();
 
 		expect(played()).toEqual(["一。", "三。"]);
-		await expect(reply.done).resolves.toEqual({ played: ["一。", "三。"], cut: null, dropped: [] });
+		await expect(reply.done).resolves.toEqual({
+			played: ["一。", "三。"],
+			cut: null,
+			dropped: [],
+			openerOnly: false,
+		});
 		expect(logger.entries).toContainEqual(
 			expect.objectContaining({
 				level: "error",
@@ -212,7 +237,12 @@ describe("SpeechOutput", () => {
 
 		await endPlaying(false);
 
-		await expect(reply.done).resolves.toEqual({ played: [], cut: "一。", dropped: ["二。"] });
+		await expect(reply.done).resolves.toEqual({
+			played: [],
+			cut: "一。",
+			dropped: ["二。"],
+			openerOnly: false,
+		});
 		expect(played()).toEqual(["一。"]);
 	});
 
@@ -227,7 +257,12 @@ describe("SpeechOutput", () => {
 		reply.release();
 		await settleMicrotasks();
 
-		await expect(reply.done).resolves.toEqual({ played: [], cut: null, dropped: ["二。"] });
+		await expect(reply.done).resolves.toEqual({
+			played: [],
+			cut: null,
+			dropped: ["二。"],
+			openerOnly: false,
+		});
 		expect(reply.playing).toBe(false);
 		expect(reply.current()).toBeUndefined();
 		expect(output.speaking).toBe(false);
@@ -250,6 +285,7 @@ describe("SpeechOutput", () => {
 			played: [],
 			cut: "前。",
 			dropped: ["前の続き。"],
+			openerOnly: false,
 		});
 		expect(playback.stop).toHaveBeenCalledTimes(1);
 		expect(output.speaking).toBe(false);
@@ -260,7 +296,12 @@ describe("SpeechOutput", () => {
 		expect(output.speaking).toBe(true);
 		await endPlaying();
 		expect(played()).toEqual(["前。", "次。"]);
-		await expect(second.done).resolves.toEqual({ played: ["次。"], cut: null, dropped: [] });
+		await expect(second.done).resolves.toEqual({
+			played: ["次。"],
+			cut: null,
+			dropped: [],
+			openerOnly: false,
+		});
 	});
 
 	it("終わった返事を後から止めても、今の返事には影響しない", async () => {
@@ -273,7 +314,7 @@ describe("SpeechOutput", () => {
 		second.release();
 		await settleMicrotasks();
 
-		expect(first.cancel()).toEqual({ played: [], cut: null, dropped: [] });
+		expect(first.cancel()).toEqual({ played: [], cut: null, dropped: [], openerOnly: false });
 		expect(playback.stop).not.toHaveBeenCalled();
 		expect(output.speaking).toBe(true);
 	});
@@ -336,6 +377,7 @@ describe("SpeechOutput", () => {
 			played: ["うん。", "一。"],
 			cut: null,
 			dropped: [],
+			openerOnly: false,
 		});
 	});
 
@@ -379,7 +421,12 @@ describe("SpeechOutput", () => {
 
 		reply.cancel();
 
-		await expect(reply.done).resolves.toEqual({ played: [], cut: null, dropped: ["一。"] });
+		await expect(reply.done).resolves.toEqual({
+			played: [],
+			cut: null,
+			dropped: ["一。"],
+			openerOnly: false,
+		});
 		expect(played()).toEqual([]);
 	});
 

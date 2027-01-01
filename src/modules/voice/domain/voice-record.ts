@@ -17,6 +17,7 @@ export type VoiceRecordEntry =
 			played: readonly string[];
 			cut: string | null;
 			dropped: readonly string[];
+			openerOnly: boolean;
 	  }>
 	| Readonly<{ kind: "delegated"; at: Date; request: string }>
 	| Readonly<{ kind: "report"; at: Date; text: string }>;
@@ -38,6 +39,10 @@ export class VoiceRecord {
 			this.#entries.splice(0, overflow);
 			this.#firstSeq += overflow;
 		}
+	}
+
+	after(time: number): readonly VoiceRecordEntry[] {
+		return this.#entries.filter((entry) => entry.at.getTime() >= time);
 	}
 
 	recent(limit: number): readonly VoiceRecordEntry[] {

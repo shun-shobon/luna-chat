@@ -11,8 +11,8 @@ import type { SpeechOutput, SpeechReply, Spoken } from "./speech-output";
 import type { Turn, TurnTracker } from "./turn-tracker";
 import type { ResponderTrigger, VoiceResponder } from "./voice-responder";
 
-// 表に渡す会話記録の長さ。古い話題まで読ませると返事が遅くなる。
-const RECORD_ENTRIES_FOR_FRONT = 40;
+// 件数で切ると、人数が多いほど早く話題を忘れる。
+const FRONT_RECORD_MS = 10 * 60_000;
 // 判定は発話のたびに走るので、話の流れが分かる分だけを渡す。
 const CLASSIFIER_RECORD_ENTRIES = 30;
 const DUCKED_VOLUME = 0.3;
@@ -238,7 +238,9 @@ export class VoiceSession {
 			settledEarly: undefined,
 		};
 		this.#reply = reply;
-		const record = this.#record.recent(RECORD_ENTRIES_FOR_FRONT);
+		const record = this.#record
+			.after(this.dependencies.clock().getTime() - FRONT_RECORD_MS)
+			.filter((entry) => entry.kind !== "said" || !entry.openerOnly);
 		const prompt: readonly VoiceRecordEntry[] =
 			committed || turn === undefined
 				? record
@@ -328,7 +330,8 @@ export class VoiceSession {
 		if (reply === undefined) return;
 		this.#reply = undefined;
 		const spoken = this.#stopReply(reply);
-		this.dependencies.logger.info("voice.speech.interrupted", { userId, ...spoken });
+		const { played, cut, dropped } = spoken;
+		this.dependencies.logger.info("voice.speech.interrupted", { userId, played, cut, dropped });
 	}
 
 	#stopReply(reply: Reply): Spoken {
