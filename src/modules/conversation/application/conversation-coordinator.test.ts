@@ -24,6 +24,7 @@ import type { MemoryFileChange } from "../domain/memory-file-change";
 import type { UserNotes } from "../domain/user-notes";
 import type { ConversationHistoryPort } from "../ports/conversation-history-port";
 import type { OpenConversation, StoppedConversations } from "../ports/conversation-state-port";
+import type { ConversationWorkerBoardPort } from "../ports/conversation-worker-board-port";
 import { ConversationCoordinator } from "./conversation-coordinator";
 
 const session: ConversationSession = {
@@ -139,7 +140,6 @@ describe("ConversationCoordinator", () => {
 				toEventMessage(followUp("f-1")),
 				toEventMessage(followUp("f-2")),
 				toEventMessage(followUp("f-3")),
-				{ kind: "worker_board", text: JSON.stringify([{ id: "worker-1", status: "running" }]) },
 			]);
 			expect(harness.coordinator.hasSession(otherSession.key)).toBe(false);
 			expect(harness.openSession).toHaveBeenCalledOnce();
@@ -202,6 +202,46 @@ describe("ConversationCoordinator", () => {
 				eventMessage(event("100", "2026-07-23T09:00:02.000+09:00")),
 				eventMessage(event("101", "2026-07-23T00:00:02.000Z")),
 				{ kind: "worker_board", text: JSON.stringify([{ id: "worker-1", status: "running" }]) },
+			]);
+		});
+
+		it("一覧は初回と作業の開始・更新・停止・除外の時だけ全件を渡す", async () => {
+			const harness = createHarness();
+			const started = { workerId: "w", running: true, lastMessage: null };
+			const updated = { ...started, lastMessage: { text: "中間報告" } };
+			const stopped = { ...updated, running: false };
+			const other = { workerId: "other", running: true };
+			const boards = [
+				[],
+				[],
+				[started, other],
+				[{ ...started }, other],
+				[updated, other],
+				[stopped, other],
+				[],
+				[],
+			];
+			for (const [index, board] of boards.entries()) {
+				harness.recent.mockReturnValue(board);
+				harness.accept(String(100 + index), "2026-07-23T00:00:00.000Z");
+				await harness.advance(100);
+				harness.finishRun(index);
+				await harness.flush();
+			}
+
+			expect(
+				harness.runs.map(
+					({ messages }) => messages.find(({ kind }) => kind === "worker_board")?.text,
+				),
+			).toEqual([
+				"[]",
+				undefined,
+				JSON.stringify([started, other]),
+				undefined,
+				JSON.stringify([updated, other]),
+				JSON.stringify([stopped, other]),
+				"[]",
+				undefined,
 			]);
 		});
 
@@ -308,10 +348,7 @@ describe("ConversationCoordinator", () => {
 
 			expect(harness.runs[1]).toEqual({
 				sessionId: "session-1",
-				messages: [
-					eventMessage(event("101", "2026-07-23T00:00:01.000Z")),
-					{ kind: "worker_board", text: JSON.stringify([{ id: "worker-1", status: "running" }]) },
-				],
+				messages: [eventMessage(event("101", "2026-07-23T00:00:01.000Z"))],
 			});
 			expect(harness.openSession).toHaveBeenCalledOnce();
 		});
@@ -330,12 +367,7 @@ describe("ConversationCoordinator", () => {
 	});
 
 	describe("バックグラウンド実行", () => {
-		const workerBoard: AgentInputMessage = {
-			kind: "worker_board",
-			text: JSON.stringify([{ id: "worker-1", status: "running" }]),
-		};
-
-		it("残っている間はidle期限を数えず、完了通知を受けて同じセッションで作業エージェントの一覧を渡して実行する", async () => {
+		it("残っている間はidle期限を数えず、完了通知を受けたら一覧に変化がなくても同じセッションで実行する", async () => {
 			const harness = createHarness();
 			await harness.startFirstRun("100");
 			harness.sessions[0]?.background.start();
@@ -350,7 +382,7 @@ describe("ConversationCoordinator", () => {
 
 			harness.sessions[0]?.background.settle(true);
 			await harness.flush();
-			expect(harness.runs[1]).toEqual({ sessionId: "session-1", messages: [workerBoard] });
+			expect(harness.runs[1]).toEqual({ sessionId: "session-1", messages: [] });
 			harness.finishRun(1);
 			await harness.flush();
 
@@ -391,9 +423,13 @@ describe("ConversationCoordinator", () => {
 			await harness.flush();
 			expect(harness.runs).toHaveLength(2);
 
+			harness.recent.mockReturnValue([]);
 			harness.finishRun(1);
 			await harness.flush();
-			expect(harness.runs[2]).toEqual({ sessionId: "session-1", messages: [workerBoard] });
+			expect(harness.runs[2]).toEqual({
+				sessionId: "session-1",
+				messages: [{ kind: "worker_board", text: "[]" }],
+			});
 		});
 
 		it("終了要求では記憶保存の前に止める", async () => {
@@ -801,7 +837,6 @@ describe("ConversationCoordinator", () => {
 				"memory_changed",
 				"user_notes",
 				"discord_message",
-				"worker_board",
 			]);
 		});
 
@@ -1439,7 +1474,9 @@ function createHarness(
 	});
 	const logger = createRecordingLogger();
 	const onBatchSettled = vi.fn<(eventIds: readonly string[], succeeded: boolean) => void>();
-	const recent = vi.fn(() => [{ id: "worker-1", status: "running" }]);
+	const recent = vi.fn<ConversationWorkerBoardPort["recent"]>(() => [
+		{ id: "worker-1", status: "running" },
+	]);
 	const memoryChanges: MemoryFileChange[] = [];
 	const memory = {
 		changesFor: vi.fn((_sessionId: string) => memoryChanges.splice(0)),

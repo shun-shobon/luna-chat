@@ -59,21 +59,23 @@ function formatOpening(messages: readonly AgentMessage[]): string {
 
 function formatRecentLog(messages: readonly AgentMessage[]): string {
 	const entries = messages
-		.map((message) => ({ role: message.role, text: formatEntry(message, TEXT_MAX_CHARACTERS) }))
+		.map((message) => ({ message, text: formatEntry(message, TEXT_MAX_CHARACTERS) }))
 		.filter((entry) => entry.text !== "");
 
 	// 長い作業ではツールの結果が大半を占めるため、別の枠に抑えて会話が押し出されないようにする。
 	// 呼び出しを会話の側に数えるのは、エージェントの発言も送信ツールの呼び出しとして残るため。
 	const results = takeNewest(
-		entries.filter((entry) => entry.role === "toolResult"),
+		entries.filter((entry) => entry.message.role === "toolResult"),
 		TOOL_RESULTS_MAX_CHARACTERS,
 	);
 	const conversation = takeNewest(
-		entries.filter((entry) => entry.role !== "toolResult"),
+		entries.filter((entry) => entry.message.role !== "toolResult"),
 		RECENT_LOG_MAX_CHARACTERS - countCharacters(results),
 	);
-	// ツールの呼び出しが長く続いた後でも、何を頼まれて動いているのかが分かるようにする。
-	const lastInput = entries.findLast((entry) => entry.role === "luna_input");
+	// 依頼の後に付く作業一覧を、長い作業の後も残す最後の入力に数えない。
+	const lastInput = entries.findLast(
+		({ message }) => message.role === "luna_input" && message.kind !== "worker_board",
+	);
 	const kept = new Set([
 		...results,
 		...conversation,
@@ -91,7 +93,7 @@ function formatRecentLog(messages: readonly AgentMessage[]): string {
 	].join("\n\n");
 }
 
-type Entry = Readonly<{ role: AgentMessage["role"]; text: string }>;
+type Entry = Readonly<{ message: AgentMessage; text: string }>;
 
 function takeNewest(entries: readonly Entry[], maxCharacters: number): readonly Entry[] {
 	let characters = 0;

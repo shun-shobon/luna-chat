@@ -68,6 +68,35 @@ describe("createHandoffMessage", () => {
 		expect(text).not.toContain("最初の返事");
 	});
 
+	it.each([undefined, "[]", '[{"workerId":"w","running":true}]'])(
+		"長い作業の後も一覧ではなく最後の追加条件を残す（worker_board: %s）",
+		(board) => {
+			const text = handoffText([
+				input("discord_message", "調べて"),
+				fauxAssistantMessage("調べます"),
+				input("discord_message", "追加条件"),
+				...(board === undefined ? [] : [input("worker_board", board)]),
+				...Array.from({ length: 100 }, () => [
+					fauxAssistantMessage([fauxToolCall("read", { path: "a".repeat(500) })]),
+					toolResult("read", "結果".repeat(500)),
+				]).flat(),
+			]);
+			const recent = section(text, "recent_log");
+			expect(recent).toContain("追加条件");
+			expect(recent).not.toContain("[input worker_board");
+		},
+	);
+
+	it("直近のログに収まる作業一覧は入力順に残す", () => {
+		const text = handoffText([
+			input("discord_message", "調べて"),
+			fauxAssistantMessage("調べます"),
+			input("session_message", "追加条件"),
+			input("worker_board", "[]"),
+		]);
+		expect(section(text, "recent_log")).toMatch(/追加条件\n\n\[input worker_board /u);
+	});
+
 	it("ツールの結果が多くても会話を押し出さず、結果は新しいものだけ残す", () => {
 		const text = handoffText([
 			input("discord_message", "はじめ"),
