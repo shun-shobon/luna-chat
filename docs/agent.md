@@ -107,7 +107,7 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 `luna-chat replay --scenes <file> --out <ディレクトリ> <名前>=<ディレクトリ>...` は、記録した入力を会話の指示で再生し、指示の違いによる振る舞いを比べる。エージェントが自分の人格や記憶の変更案を確かめるのにも使う。
 
 - 場面ファイルはJSONの配列で、各場面は `{ id, note?, inputs: [{ kind, text }] }`。`inputs` は会話の記録の `luna_input` と同じ形で、1回の実行に渡す入力の列とする。
-- 位置引数の指示の組（`<名前>=<ディレクトリ>`）ごとに、そのディレクトリの `LUNA.md` と `MEMORY.md` を、Discordの会話と同じ開発者指示と現在のskill一覧に連結してシステムプロンプトとする。指示の組は1つ以上、名前は重複不可。
+- 位置引数の指示の組（`<名前>=<ディレクトリ>`）ごとに、そのディレクトリの `LUNA.md` と `MEMORY.md` を、Discordの会話と同じ開発者指示と、会話に載せるskillの現在の一覧に連結してシステムプロンプトとする。指示の組は1つ以上、名前は重複不可。
 - モデルは `[models.conversation]`、リクエストのタイムアウトは `request_timeout_ms` を使う。資格情報は通常の実行と同じものを使う。
 - ツールはDiscordの会話と同じものを渡すが、外へ作用させない。Discordへの投稿・編集・削除・リアクション、`session_message`・`session_start`・`session_stop` は呼び出しを記録して成功を返す。`session_list` は記録して空の一覧を返し、`session_show` は記録して失敗を返す。Home Assistantのツールは渡さない。`exec_command`・`write_stdin`・`stop_background`・`edit`・`write`・`image_gen` は実行せずに記録して成功を返す。`read`・`view_image`・`web_run` は実際に実行する。Discordの履歴の読み取りは空を返す。
 - 1つの場面でツール呼び出しが12回に達したら、その場面の実行を打ち切る。

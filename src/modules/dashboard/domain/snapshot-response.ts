@@ -216,6 +216,7 @@ const skillLibrarySchema = z.object({
 				name: z.string(),
 				description: z.string(),
 				source: z.enum(["workspace", "user", "builtin"]),
+				sessions: z.array(z.enum(["conversation", "event", "worker"])).readonly(),
 				filePath: z.string(),
 				usage: z.object({ lastUsedAt: z.string(), uses: z.number() }).nullable(),
 			}),

@@ -352,7 +352,7 @@ export async function startLunaApplication(
 		fastMode: (origin) =>
 			origin.kind === "conversation" && (voice?.isBound(origin.session.key) ?? false),
 		profiles: sessionProfiles.profiles,
-		readSkillList: () => formatSkillList(skillCatalog.scan().skills),
+		readSkillList: (session) => formatSkillList(skillCatalog.scan().skills, session),
 		trackConversationMemory: (sessionId, files) => memoryViews.track(sessionId, files),
 		workspaceDir: workspace.workspaceDir,
 	});

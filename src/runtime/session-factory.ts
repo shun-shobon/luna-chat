@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type {
 	AgentRuntimePort,
 	AgentSession,
+	AgentSessionKind,
 	AgentSessionSpec,
 	HarnessToolName,
 	ModelSelection,
@@ -74,7 +75,7 @@ export function createSessionFactory(input: {
 	fastMode: (origin: ToolOrigin) => boolean;
 	profiles: SessionProfiles;
 	// 途中の増減に追従するため、リクエストのたびに呼ばれる。
-	readSkillList: () => string;
+	readSkillList: (session: AgentSessionKind) => string;
 	// 会話セッションが記憶ファイルのどの版を見て始めたかを覚えさせる。
 	trackConversationMemory: (
 		sessionId: string,
@@ -97,7 +98,7 @@ export function createSessionFactory(input: {
 			profile.describeHome?.(),
 		]);
 		const readSkillList = profile.harnessTools.includes("load_skill")
-			? input.readSkillList
+			? () => input.readSkillList(kind)
 			: () => "";
 		const spec: AgentSessionSpec = {
 			kind,

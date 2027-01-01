@@ -61,6 +61,7 @@ const SERVER_SNAPSHOT = {
 				name: "cron",
 				description: "予定を登録する",
 				source: "builtin",
+				sessions: ["conversation", "event"],
 				filePath: "/app/builtin-skills/cron/SKILL.md",
 				usage: null,
 			},
