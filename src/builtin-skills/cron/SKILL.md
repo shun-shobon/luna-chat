@@ -5,7 +5,7 @@ description: ユーザーが定期実行、時刻指定の作業、一度きり�
 
 # cron.tomlの編集
 
-正確な時刻に実行する仕事は、workspace直下の`cron.toml`に登録する。定期的な確認をまとめて行い、厳密な時刻が不要なら`HEARTBEAT.md`を使う。
+正確な時刻に実行する仕事は、workspace直下の`cron.toml`に登録する。定期的な確認をまとめて行い厳密な時刻が不要なら`HEARTBEAT.md`、出来事をきっかけにする予定は`triggers.toml`を使う。
 
 1. 既存の`cron.toml`を読み、job IDの重複を避ける。
 2. 定期実行には`kind = "recurring"`と5 fieldの`cron`を指定する。時刻は実行環境のローカルタイムゾーンで解釈される。

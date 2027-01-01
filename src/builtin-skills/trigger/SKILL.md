@@ -53,7 +53,7 @@ cooldown_seconds = 86400
 
 ## 届け先
 
-- `to`は`{ kind = "channel", channelId = "…" }`、`{ kind = "dm_user", userId = "…" }`、`{ kind = "worker", workerId = "…" }`、`{ kind = "new" }`のどれか。`new`は新しい実行を1回だけ動かし、終わると閉じる。
+- `to`は`{ kind = "channel", channelId = "…" }`、`{ kind = "dm_user", userId = "…" }`、`{ kind = "assist_device", deviceId = "…" }`、`{ kind = "worker", workerId = "…" }`、`{ kind = "new" }`のどれか。`new`は新しい実行を1回だけ動かし、終わると閉じる。
 - 今の会話に戻りたい時は、その会話のチャンネルかDMを書く。作業エージェントが出来事を待つ時は、自分の`workerId`を書いてから、待っていることを伝えて終わる。
 - `discord.message.created.v1`だけは`to`を省ける。省くと、メッセージを受け取った会話でそのまま動く。
 

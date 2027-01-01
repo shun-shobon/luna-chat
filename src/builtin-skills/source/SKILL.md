@@ -40,7 +40,7 @@ sourceは、外部の出来事を1行1JSONで書き出すプログラム。Luna�
    [[triggers]]
    id = "source-failed"
    on = "luna.source.failed.v1"
-   where = { source_id = { matches = "*" } }
+   where = { source_id = { matches = ["*"] } }
    to = { kind = "new" }
    memo = "sourceの失敗が続いている。$LUNA_HOME/state/sources.jsonのstderrを読んで直す。直せなければ、待っている人に伝える"
    ```

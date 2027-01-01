@@ -8,7 +8,7 @@ description: x.com または twitter.com の投稿URLや投稿IDから、本文�
 FxEmbed の Status Fetch API（`https://api.fxtwitter.com/status/<id>`）で投稿を取得する。
 
 ```sh
-python3 .agents/skills/x-status-fetch/scripts/fetch_x_status.py '<URLまたは投稿ID>'
+python3 scripts/fetch_x_status.py '<URLまたは投稿ID>'
 ```
 
 `https://x.com/<user>/status/<id>`、`https://twitter.com/<user>/status/<id>`、数字だけの投稿IDを受け付ける。標準出力はJSONで、`ok` が `true` なら `response.tweet` に投稿がある。
