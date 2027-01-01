@@ -51,7 +51,7 @@
 		"@types/react-dom": "19.3.0",
 		"@vitejs/plugin-react": "6.4.0",
 		"knip": "6.59.0",
-		"oxfmt": "0.84.0",
+		"oxfmt": "0.85.0",
 		"oxlint": "1.100.0",
 		"oxlint-tsgolint": "7.1.2000",
 		"react": "19.3.1",
