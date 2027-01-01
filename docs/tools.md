@@ -21,7 +21,7 @@ Discordへ直接書き込めるのはDiscordの会話だけとする。それ以
 | ツール                                                                                                    | 内容                                                                                                                    | Discord | HTTP | Assist | その他 | 作業 |
 | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------- | ---- | ------ | ------ | ---- |
 | `exec_command` / `write_stdin`                                                                            | シェルコマンドの実行。終わらないコマンドはセッションIDを返し、`write_stdin` で入力と出力の取得を続ける（PTYは使わない） | ◯       | ◯    | ×      | ◯      | ◯    |
-| `stop_background`                                                                                         | バックグラウンド実行を止める                                                                                            | ◯       | ◯    | ×      | ◯      | ◯    |
+| `stop_background`                                                                                         | バックグラウンド実行（サブエージェントを含む）を止める                                                                  | ◯       | ◯    | ×      | ◯      | ◯    |
 | `read` / `edit` / `write`                                                                                 | ワークスペースのファイルの読み書き                                                                                      | ◯       | ◯    | ×      | ◯      | ◯    |
 | `view_image`                                                                                              | 画像ファイルを読み、必要なら縮小してエージェントへ渡す                                                                  | ◯       | ◯    | ×      | ◯      | ◯    |
 | `web_run`                                                                                                 | Web検索・ページの閲覧（ChatGPTのバックエンドを使う）                                                                    | ◯       | ◯    | ×      | ◯      | ◯    |
@@ -33,12 +33,15 @@ Discordへ直接書き込めるのはDiscordの会話だけとする。それ以
 | `ha_list_entities` / `ha_list_services`                                                                   | Home Assistantのエンティティとサービスの一覧（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ    | ◯       | ◯    | ×      | ◯      | ◯    |
 | `send_message` / `reply_message` / `edit_message` / `delete_message` / `add_reaction` / `remove_reaction` | Discordへの書き込み（[discord.md](./discord.md)）                                                                       | ◯       | ×    | ×      | ×      | ×    |
 | `voice_join` / `voice_leave` / `voice_report`                                                             | ボイスチャンネルへの参加・退出、音声モードの依頼の結果の報告（[voice.md](./voice.md)）。`[voice]` を設定した場合のみ    | ◯       | ×    | ×      | ×      | ×    |
+| `subagent`                                                                                                | サブエージェントの開始（[subagents.md](./subagents.md)）                                                                | ◯       | ×    | ×      | ◯      | ◯    |
 | `session_message`                                                                                         | 別のセッションへメッセージを送る（[sessions.md](./sessions.md)）                                                        | ◯       | ◯    | ◯      | ◯      | ◯    |
 | `session_start`                                                                                           | 作業エージェントの開始（[sessions.md](./sessions.md)）                                                                  | ◯       | ◯    | ◯      | ◯      | ◯    |
 | `session_stop` / `session_list` / `session_show`                                                          | 作業エージェントの停止・検索・閲覧（[sessions.md](./sessions.md)）                                                      | ◯       | ◯    | ×      | ◯      | ◯    |
 | `http_respond`                                                                                            | HTTPの完了待ちリクエストへの応答（[http-api.md](./http-api.md)）                                                        | ×       | ◯    | ×      | ×      | ×    |
 | `assist_respond`                                                                                          | 家電の操作とAssistへの返答（[home-assistant.md](./home-assistant.md)）                                                  | ×       | ×    | ◯      | ×      | ×    |
 | `assist_announce`                                                                                         | Assistの端末での読み上げ（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ                        | ×       | ×    | ◯      | ×      | ×    |
+
+サブエージェントは区分に含めない。渡すツールは種類ごとに決まり、[subagents.md](./subagents.md#種類) にある。
 
 ## 長い結果
 
@@ -78,13 +81,15 @@ Preview (first 2000 characters):
 
 ## バックグラウンド実行
 
+シェルコマンドとサブエージェントは、実行の終了を待たずに動かし続けられる。以下はシェルコマンドの動かし方で、サブエージェントの開始と結果は [subagents.md](./subagents.md) にある。節の最後の「残っている間の待ち方」は両方に共通する。
+
 `exec_command` に `run_in_background: true` を指定すると、コマンドを起動してすぐ `{ id, output_path }` を返し、実行の終了を待たずに動かし続ける。
 
 - `timeout_seconds`（1以上7200以下の整数、既定1800）で上限時間を指定できる。`run_in_background` なしの `timeout_seconds` と、`run_in_background` と `tty`・`yield_time_ms`・`max_output_tokens` の組み合わせはツールの失敗とする。
 - stdinを閉じて起動し、標準出力と標準エラー出力を `output_path`（一時ディレクトリの `background/<id>.log`）に書き出す。同時に動かせる数に上限は設けない。
 - 上限時間を過ぎたら、プロセスグループへSIGTERMを送り、2秒後に残っていればSIGKILLを送る。
 - コマンドが終了したら、プロセスグループに残った子孫も同じ手順で止めてから、同じセッションへ `background_exit` を渡す。実行中なら割り込み入力として同じ実行へ入り、実行していなければ次の実行の入力の前に入る。
-- `stop_background`（`{ id: string }`）は、そのプロセスグループを同じ手順で止める。動いていないIDはツールの失敗とする。
+- `stop_background`（`{ id: string }`）は、そのプロセスグループを同じ手順で止める。サブエージェントのIDなら、そのサブエージェントを止める。動いていないIDはツールの失敗とする。
 - `stop_background` で止めたもの、セッションを閉じる時に止めたもの、シャットダウンで止めたものには `background_exit` を渡さない。セッションを閉じると、残っているバックグラウンド実行を止める。再起動をまたいで再開はしない。
 
 ```ts
@@ -100,10 +105,12 @@ type BackgroundExit = {
 };
 ```
 
-バックグラウンド実行が残っている間は、セッションを閉じずに完了を待つ。
+### 残っている間の待ち方
+
+バックグラウンド実行が残っている間は、セッションを閉じずに完了を待つ。以下の「完了通知」は、`background_exit` と `subagent_result` を指す。
 
 - 会話: アイドル時間を計測しない。
-- イベント実行: 実行が終わってもバックグラウンド実行が残っていれば、`background_exit` を受けて同じセッションで実行を続け（入力の最後に `worker_board` を付ける）、残りがなくなってからセッションを閉じる。HTTPの完了待ちの応答は、このような続きの実行を待たない。
+- イベント実行: 実行が終わってもバックグラウンド実行が残っていれば、完了通知を受けて同じセッションで実行を続け（入力の最後に `worker_board` を付ける）、残りがなくなってからセッションを閉じる。HTTPの完了待ちの応答は、このような続きの実行を待たない。
 - 作業エージェント: [sessions.md](./sessions.md) の「実行が終わった後の判断」のとおり。
 
 ## 待機
