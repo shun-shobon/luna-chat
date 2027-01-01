@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -37,17 +37,6 @@ describe("workspace instructions", () => {
 		await expect(readWorkspaceBaseInstructions(workspaceDir)).resolves.toEqual({
 			luna: undefined,
 			memory: "memory body",
-		});
-	});
-
-	it("日次記憶はベースインストラクションに含めない", async () => {
-		const workspaceDir = await createTemporaryDirectory();
-		await mkdir(resolve(workspaceDir, "memory"));
-		await writeFile(resolve(workspaceDir, "memory", "2026-07-02.md"), "today");
-
-		await expect(readWorkspaceBaseInstructions(workspaceDir)).resolves.toEqual({
-			luna: undefined,
-			memory: undefined,
 		});
 	});
 

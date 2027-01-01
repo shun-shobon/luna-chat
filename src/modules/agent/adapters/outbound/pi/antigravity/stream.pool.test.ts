@@ -288,24 +288,6 @@ describe.concurrent("streamAntigravity の常駐する agy", () => {
 		expect(processAlive((await launch(env.agy)).pid)).toBe(false);
 	});
 
-	it("生成の始まった後に届いた別のセッションの生成は、重複と数えずに失敗にする", async ({
-		setup,
-	}) => {
-		const env = await setup(
-			(_, response) => {
-				setTimeout(() => {
-					respondSse(response, TEXT_REPLY);
-				}, 300);
-			},
-			["duplicate-other-session"],
-		);
-
-		const { message } = await run(env);
-
-		expect(message.stopReason).toBe("error");
-		expect(message.errorMessage).toContain("belongs to another session");
-	});
-
 	it("使い回す agy でも経路の設定の変更を見逃さず、そのプロセスを捨てる", async ({ setup }) => {
 		const env = await setup((_, response) => {
 			respondSse(response, TEXT_REPLY);

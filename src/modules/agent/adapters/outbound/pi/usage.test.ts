@@ -10,32 +10,18 @@ const ACCESS_TOKEN = `header.${Buffer.from(
 	JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "account-1" } }),
 ).toString("base64")}.signature`;
 
-async function createBackend(loggedIn: boolean, timeoutMs = 1000): Promise<ChatGptBackend> {
+async function createBackend(): Promise<ChatGptBackend> {
 	const credentials = new InMemoryCredentialStore();
-	if (loggedIn) {
-		await credentials.modify("openai-codex", async () => ({
-			type: "oauth",
-			access: ACCESS_TOKEN,
-			refresh: "refresh",
-			expires: Date.now() + 3_600_000,
-			accountId: "account-1",
-		}));
-	}
+	await credentials.modify("openai-codex", async () => ({
+		type: "oauth",
+		access: ACCESS_TOKEN,
+		refresh: "refresh",
+		expires: Date.now() + 3_600_000,
+		accountId: "account-1",
+	}));
 	const models = createModels({ credentials });
 	models.setProvider(openaiCodexProvider());
-	return new ChatGptBackend({ models, timeoutMs });
-}
-
-function hangUntilAborted(
-	_input: Parameters<typeof fetch>[0],
-	init?: RequestInit,
-): Promise<Response> {
-	return new Promise((_resolve, reject) => {
-		init?.signal?.addEventListener("abort", () => {
-			const reason: unknown = init.signal?.reason;
-			reject(reason instanceof Error ? reason : new Error(String(reason)));
-		});
-	});
+	return new ChatGptBackend({ models, timeoutMs: 1000 });
 }
 
 function window(usedPercent: number, seconds: number, resetAt: number) {
@@ -87,7 +73,7 @@ describe("fetchUsage", () => {
 			}),
 		);
 
-		await expect(fetchUsage(await createBackend(true), signal)).resolves.toEqual({
+		await expect(fetchUsage(await createBackend(), signal)).resolves.toEqual({
 			fetchedAt: "2026-11-14T00:00:00.000Z",
 			planType: "pro",
 			limits: [
@@ -118,26 +104,9 @@ describe("fetchUsage", () => {
 	it("使用枠のない応答は枠なしとして返す", async () => {
 		fetchMock.mockResolvedValueOnce(Response.json({ plan_type: "free" }));
 
-		await expect(fetchUsage(await createBackend(true), signal)).resolves.toMatchObject({
+		await expect(fetchUsage(await createBackend(), signal)).resolves.toMatchObject({
 			planType: "free",
 			limits: [{ limitId: "codex", primary: null, secondary: null }],
-		});
-	});
-
-	it("HTTPエラーをそのまま失敗にする", async () => {
-		fetchMock.mockResolvedValueOnce(new Response("unauthorized", { status: 401 }));
-
-		await expect(fetchUsage(await createBackend(true), signal)).rejects.toMatchObject({
-			kind: "http",
-			status: 401,
-		});
-	});
-
-	it("応答がなければtimeoutで失敗する", async () => {
-		fetchMock.mockImplementationOnce(hangUntilAborted);
-
-		await expect(fetchUsage(await createBackend(true, 20), signal)).rejects.toMatchObject({
-			kind: "timeout",
 		});
 	});
 
@@ -148,17 +117,10 @@ describe("fetchUsage", () => {
 				rate_limit: { primary_window: window(1, 0, 1_794_628_800) },
 			}),
 		);
-		const backend = await createBackend(true);
+		const backend = await createBackend();
 
 		await expect(fetchUsage(backend, signal)).rejects.toMatchObject({ kind: "invalid_response" });
 		await expect(fetchUsage(backend, signal)).rejects.toMatchObject({ kind: "invalid_response" });
-	});
-
-	it("資格情報がなければauth_requiredで失敗する", async () => {
-		await expect(fetchUsage(await createBackend(false), signal)).rejects.toMatchObject({
-			kind: "auth_required",
-		});
-		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });
 

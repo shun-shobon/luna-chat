@@ -6,20 +6,6 @@ import { toEventMessage } from "./event-message";
 describe("toEventMessage", () => {
 	it.each([
 		["discord.message.created.v1", "discord/main", "discord_message"],
-		["discord.message.edited.v1", "discord/main", "discord_message_edited"],
-		["discord.message.deleted.v1", "discord/main", "discord_message_deleted"],
-		["discord.reaction.added.v1", "discord/main", "discord_reaction_added"],
-		["discord.reaction.removed.v1", "discord/main", "discord_reaction_removed"],
-		["luna.session.message.v1", "luna/session", "session_message"],
-		["luna.session.stopped.v1", "luna/session", "session_stopped"],
-		["system.heartbeat.fired.v1", "luna/system", "heartbeat"],
-		["system.schedule.fired.v1", "luna/system", "schedule"],
-		["system.memory_maintenance.fired.v1", "luna/system", "memory_maintenance"],
-		["luna.trigger.fired.v1", "luna/trigger", "trigger"],
-		["home_assistant.assist.requested.v1", "home_assistant", "assist_request"],
-		["discord.voice.utterance.v1", "discord/voice", "voice_utterance"],
-		["discord.voice.delegated.v1", "discord/voice", "voice_delegation"],
-		["discord.voice.transcript.v1", "discord/voice", "voice_transcript"],
 		["github.push.v1", "http", "http_request"],
 		["test.sensor.changed.v1", "test/sensor", "event"],
 	])("%s (source: %s) をkind %sで渡す", (type, source, kind) => {

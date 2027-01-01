@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// agy 1.5.17 の ACP と、--cloud_code_endpoint への要求を真似る偽物。振る舞いは FAKE_AGY_SCENARIO と、
-// 要求のたびに読み直す FAKE_AGY_RECORD の scenario（setScenario で書く）で変える。
-// 起動は launches.jsonl に、中継から受け取った応答はすべて cli-responses.jsonl に残す。
 const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
@@ -29,7 +26,6 @@ appendRecord("launches.jsonl", {
 	env: { AGY_CLI_DISABLE_AUTO_UPDATE: process.env.AGY_CLI_DISABLE_AUTO_UPDATE },
 });
 const send = (message) => process.stdout.write(JSON.stringify(message) + "\n");
-// 本物の agy は session/new のたびに新しいセッションを作る。
 let sessionCount = 0;
 const sessions = new Map();
 
@@ -64,7 +60,6 @@ function envelope(requestType, sessionId, step, cascadeId = sessionId) {
 			toolConfig: { functionCallingConfig: { mode: "ANY" } },
 			generationConfig: { maxOutputTokens: 7, temperature: 2 },
 			sessionId: "987654321",
-			// 本物の agy は checkpoint の要求に labels を付けない。
 			...(requestType === "agent"
 				? {
 						labels: {
@@ -120,7 +115,6 @@ async function prompt(id, sessionId) {
 	if (active.has("unknown-path")) await post("recordCodeAssistMetrics", {});
 	if (active.has("hang")) return;
 	if (active.has("leak")) {
-		// 中継を通らずにモデルの応答を得た agy の振る舞い。
 		send({
 			jsonrpc: "2.0",
 			method: "session/update",
@@ -135,7 +129,6 @@ async function prompt(id, sessionId) {
 		return;
 	}
 	if (active.has("late-previous") && sessionCount > 1) {
-		// 前のセッションの生成が遅れて届いたときの振る舞い。
 		await post(
 			"streamGenerateContent",
 			envelope("agent", sessionId, 9, "fake-session-" + (sessionCount - 1)),
@@ -146,14 +139,7 @@ async function prompt(id, sessionId) {
 	await post("streamGenerateContent", envelope("agent", sessionId, 1), "?alt=sse");
 	if (active.has("duplicate"))
 		await post("streamGenerateContent", envelope("agent", sessionId, 2), "?alt=sse");
-	if (active.has("duplicate-other-session"))
-		await post(
-			"streamGenerateContent",
-			envelope("agent", sessionId, 2, "another-session"),
-			"?alt=sse",
-		);
 	if (active.has("hold-prompt")) {
-		// 中継の SSE を読み終えた後も、releasePrompt が呼ばれるまでターンを閉じない。
 		appendRecord("held-prompts.jsonl", { sessionId });
 		const release = path.join(record, "release-prompt");
 		while (!fs.existsSync(release)) {

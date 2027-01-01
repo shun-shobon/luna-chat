@@ -189,7 +189,7 @@ describe("ScheduleController", () => {
 		});
 	});
 
-	it("checkの標準出力が空白だけならCodexを起動せずskipを記録する", async () => {
+	it("checkの標準出力が空白だけならイベント実行を起動せずskipを記録する", async () => {
 		const checkRunner = createCheckRunner(async () => ({ status: "succeeded", stdout: " \n\t\n" }));
 		const executor = createExecutor();
 		const logger = createRecordingLogger();
@@ -231,7 +231,7 @@ describe("ScheduleController", () => {
 				timedOut: false,
 			},
 		],
-	])("checkの%sではCodexを起動せずerrorを記録する", async (_title, result) => {
+	])("checkの%sではイベント実行を起動せずerrorを記録する", async (_title, result) => {
 		const checkRunner = createCheckRunner(async () => result);
 		const executor = createExecutor();
 		const logger = createRecordingLogger();
@@ -333,7 +333,7 @@ describe("ScheduleController", () => {
 		]);
 	});
 
-	it("停止時は実行中のcheckと、その出力によるCodex実行の完了を待ってdrainする", async () => {
+	it("停止時は実行中のcheckと、その出力によるイベント実行の完了を待ってdrainする", async () => {
 		const check = createDeferred<AutomationCheckResult>();
 		const checkRunner = createCheckRunner(async () => await check.promise);
 		const executor = createExecutor();

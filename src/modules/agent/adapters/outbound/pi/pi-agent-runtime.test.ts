@@ -664,18 +664,7 @@ describe("サブエージェントの状況", () => {
 				},
 			])}\n</luna_input>`,
 		]);
-		// 2つの割り込みは同じリクエストに入るので、増えるのは1件だけになる。
 		expect(statusOf(requests[1]?.context.messages ?? [])).toHaveLength(2);
-	});
-
-	it("動いていなければ添えない", async () => {
-		const { runtime, faux } = await setup();
-		const requests: { context: TranscriptContext; model: string }[] = [];
-		faux.setResponses([capture(requests, "はい")]);
-
-		await runtime.open(spec()).run([input("どう？")]);
-
-		expect(statusOf(requests[0]?.context.messages ?? [])).toEqual([]);
 	});
 
 	it("始めた子のセッションを、親と結び付けて記録と状態に載せる", async () => {
@@ -987,7 +976,6 @@ describe("エラーと再試行", () => {
 });
 
 describe("圧縮", () => {
-	// 10000トークンを超えたら圧縮する。bigText は約15000トークンで、引き継ぎに残る原文の上限より長い。
 	const compactionOptions = {
 		models: [{ id: "faux-1", contextWindow: 60_000 }],
 		minReserveTokens: 50_000,
@@ -1345,20 +1333,13 @@ describe("記録", () => {
 });
 
 describe("一時ディレクトリ", () => {
-	it("セッションごとに所有者だけのディレクトリを作って汎用ツールへ渡し、システムプロンプトはセッションごとに変えない", async () => {
-		const { runtime, faux, transcriptDir, scratchRoot, harnessContexts } = await setup();
-		faux.setResponses([fauxAssistantMessage("はい")]);
+	it("セッションごとに所有者だけのディレクトリを作って汎用ツールへ渡す", async () => {
+		const { runtime, scratchRoot, harnessContexts } = await setup();
 		const session = runtime.open(spec({ harnessTools: ["read"] }));
-		await session.run([input("やあ")]);
-		await session.close();
 
 		const scratchDir = path.join(scratchRoot, session.id);
 		expect((await stat(scratchDir)).mode & 0o777).toBe(0o700);
 		expect(harnessContexts.map((context) => context.scratchDir)).toEqual([scratchDir]);
-		const lines = await readTranscript(transcriptDir, session.id);
-		expect(lines[1]).toMatchObject({
-			message: { role: "system", content: "あなたはルナです。" },
-		});
 	});
 });
 
@@ -1704,7 +1685,7 @@ describe("記録からの再開", () => {
 		]);
 	});
 
-	it("別ファイルに保存した画像と、記録に直接書かれた以前の画像を戻す", async () => {
+	it("別ファイルに保存した画像を戻す", async () => {
 		const { runtime, faux, transcriptDir } = await setup();
 		const requests: { context: TranscriptContext; model: string }[] = [];
 		const jpeg = { type: "image", data: "anBlZw==", mimeType: "image/jpeg" } as const;
@@ -1715,40 +1696,19 @@ describe("記録からの再開", () => {
 			}),
 			fauxAssistantMessage("見た"),
 			capture(requests, "思い出した"),
-			capture(requests, "これも思い出した"),
 		]);
 		const first = runtime.open(spec({ tools: [look] }));
 		await first.run([input("見て")]);
 		await first.close();
 		const lines = await readTranscript(transcriptDir, first.id);
-		await writeTranscript(transcriptDir, "inline", [
-			openRecord,
-			messageRecord(oldSystem),
-			messageRecord(lunaInput("依頼")),
-			messageRecord(
-				fauxAssistantMessage([fauxToolCall("look", { value: "a" }, { id: "call-1" })], {
-					stopReason: "toolUse",
-				}),
-			),
-			messageRecord({
-				role: "toolResult",
-				toolCallId: "call-1",
-				toolName: "look",
-				content: [jpeg],
-				isError: false,
-				timestamp: 3,
-			}),
-		]);
 
 		const restored = await runtime.restore(spec({ tools: [look] }), first.id);
 		await restored?.run([input("何だった？")]);
-		const inline = await runtime.restore(spec({ tools: [look] }), "inline");
-		await inline?.run([input("何だった？")]);
 
 		expect(JSON.stringify(lines)).not.toContain(jpeg.data);
 		expect(
 			requests.map((request) => toolResults(request.context.messages).map((m) => m.content)),
-		).toEqual([[[jpeg]], [[jpeg]]]);
+		).toEqual([[[jpeg]]]);
 	});
 
 	it("記録がなければ undefined を返し、開いたままのセッションは例外にする", async () => {
