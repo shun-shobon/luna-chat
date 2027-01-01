@@ -16,7 +16,9 @@ describe("createSessionProfiles", () => {
 		const { profiles } = create(providers({ homeAssistant: true, voice: true }));
 
 		const shared = [
-			"discord_read",
+			"read_message_history",
+			"list_channels",
+			"list_guild_emojis",
 			"session_message",
 			"session_start",
 			"session_stop",
@@ -52,7 +54,9 @@ describe("createSessionProfiles", () => {
 		const { profiles } = create(providers({ homeAssistant: false, voice: false }));
 
 		expect(toolNames(profiles.conversation.discord)).toEqual([
-			"discord_read",
+			"read_message_history",
+			"list_channels",
+			"list_guild_emojis",
 			"session_message",
 			"session_start",
 			"session_stop",
@@ -97,6 +101,7 @@ describe("createSessionProfiles", () => {
 			conversationModel,
 			eventModel,
 			assistModel: () => model("voice"),
+			subagentModel: (kind) => model(kind),
 			describeHome: undefined,
 			logger: createRecordingLogger(),
 			providers: providers({ homeAssistant: false, voice: false }),
@@ -119,6 +124,48 @@ describe("createSessionProfiles", () => {
 		expect(discord.describeHome).toBeUndefined();
 	});
 
+	it("サブエージェントには調べるツールだけを渡し、generalだけがファイルを編集できる", () => {
+		const { profiles } = create(providers({ homeAssistant: true, voice: true }));
+		const { explore, general } = profiles.subagent;
+		const reading = [
+			"exec_command",
+			"write_stdin",
+			"stop_background",
+			"read",
+			"view_image",
+			"web_run",
+			"load_skill",
+		];
+
+		expect(toolNames(explore)).toEqual(["read_message_history", "list_channels"]);
+		expect(toolNames(general)).toEqual(["read_message_history", "list_channels"]);
+		expect(explore.harnessTools).toEqual(reading);
+		expect(general.harnessTools).toEqual([...reading, "edit", "write"]);
+		expect([explore.model?.(), general.model?.()]).toEqual([model("explore"), model("general")]);
+		expect(explore.includeWorkspaceInstructions).toBe(false);
+	});
+
+	it("サブエージェントを始められるのは、後から届く結果を受け取れる区分だけにする", () => {
+		const { profiles } = create(providers({ homeAssistant: false, voice: false }));
+		const canStart = (profile: SessionProfile) => profile.harnessTools.includes("subagent");
+
+		expect({
+			discord: canStart(profiles.conversation.discord),
+			http: canStart(profiles.conversation.http),
+			assist: canStart(profiles.conversation.assist),
+			eventHttp: canStart(profiles.event.http),
+			eventOther: canStart(profiles.event.other),
+			worker: canStart(profiles.worker),
+		}).toEqual({
+			discord: true,
+			http: false,
+			assist: false,
+			eventHttp: false,
+			eventOther: true,
+			worker: true,
+		});
+	});
+
 	it("releaseで実行元の解放をすべてのプロバイダーへ伝える", async () => {
 		const all = providers({ homeAssistant: true, voice: true });
 		const { release } = create(all);
@@ -136,6 +183,7 @@ function create(all: SessionToolProviders) {
 		conversationModel: () => model("conversation"),
 		eventModel: () => model("event"),
 		assistModel: () => model("voice"),
+		subagentModel: (kind) => model(kind),
 		describeHome: async () => "# Home",
 		logger: createRecordingLogger(),
 		providers: all,
@@ -144,7 +192,7 @@ function create(all: SessionToolProviders) {
 
 function providers(options: Readonly<{ homeAssistant: boolean; voice: boolean }>) {
 	return {
-		discordRead: provider("discord_read"),
+		discordRead: provider("read_message_history", "list_channels", "list_guild_emojis"),
 		discordWrite: provider("send_message"),
 		sessionMessage: provider("session_message"),
 		workers: provider("session_start", "session_stop"),

@@ -23,13 +23,13 @@ thinking = "xhigh"
 description = "Hard work that needs deep reasoning, such as complex implementation, debugging, or design."
 ```
 
-会話・イベント実行は、それぞれ `[models]` で指定したモデルと推論強度を使う。会話は `/luna model` でセッションごとに変更できる。作業エージェントは `session_start` で選んだもの（[sessions.md](./sessions.md)）、音声モードの返事とAssistの会話は `[models.voice]` を使う。
+会話・イベント実行は、それぞれ `[models]` で指定したモデルと推論強度を使う。会話は `/luna model` でセッションごとに変更できる。作業エージェントは `session_start` で選んだもの（[sessions.md](./sessions.md)）、サブエージェントは種類ごとの `[models.subagent.*]`（[subagents.md](./subagents.md)）、音声モードの返事とAssistの会話は `[models.voice]` を使う。
 
 ## システムプロンプト
 
 エージェントのセッションを開くたびに、固定の開発者指示、skill一覧（[skills.md](./skills.md)）、`LUNA.md` と `MEMORY.md` の全文をこの順に連結してシステムプロンプトとする。
 
-- 作業エージェントは `LUNA.md` と `MEMORY.md` を読み込まず、作業に必要な時に自分で読む。
+- 作業エージェントとサブエージェントは `LUNA.md` と `MEMORY.md` を読み込まず、作業に必要な時に自分で読む。
 - Assistの会話にはskill一覧を入れず、末尾に家の一覧を入れる（[home-assistant.md](./home-assistant.md#家の一覧)）。使うツールがないためである。
 - セッションごとに変わる文は入れない。同じ区分の次のセッションでも、ここまでのプロンプトキャッシュを使えるようにするためである。
 - 開いた後に変わったskill一覧は、会話の途中のsystemメッセージで渡し直す。`LUNA.md` と `MEMORY.md` は開いた時の版のままとし、会話セッションへは `memory_changed` で変化を渡す（[SPEC.md](./SPEC.md)）。
@@ -61,7 +61,7 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 
 - セッションと同じモデルと推論強度に、それまで送っていたシステムプロンプト・ツール・会話をそのまま送り、末尾に要約の指示を足す。会話を文字列に直したり、ツールの結果を切り詰めたりしない。送り済みの部分はプロンプトキャッシュから読まれる。
 - 要約するのは最後に成功した応答までとする。その応答がツールを呼んでいて、結果をモデルがまだ読んでいなければ、その応答の前までとする。
-- 要約には次のことを書かせる。頼まれたことと条件、決めたこととその理由、済んだこと（外部への送信や変更を含む）、残っていることと次にすること、失敗したことと直し方、調べて分かったこと、関わったファイルの絶対パス、会話の相手との約束や話の流れ、使っているskillの名前、動いているバックグラウンド実行と作業エージェントのID。
+- 要約には次のことを書かせる。頼まれたことと条件、決めたこととその理由、済んだこと（外部への送信や変更を含む）、残っていることと次にすること、失敗したことと直し方、調べて分かったこと、関わったファイルの絶対パス、会話の相手との約束や話の流れ、使っているskillの名前、動いているバックグラウンド実行（サブエージェントを含む）と作業エージェントのID。
 - ツールは呼ばせない。ツールを呼んだ応答、本文のない応答、途中で切れた応答は要約として使わず、一時的な失敗と同じ間隔と回数でやり直す。それ以外の失敗の扱いは通常のリクエストと同じで、要約を作れなければ実行を失敗とする。
 - 文脈長の小さいモデルへ変えた後など、会話と要約が文脈長に収まらない時は、収まるまで会話を古い方から除いて要約させる。
 
@@ -74,7 +74,7 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 1. システムプロンプト。
 2. 引き継ぎ。次のものを含める。
    - 要約。
-   - 置き換えた部分にある入力の原文。セッションの最初の入力は合計30000文字まで、それより後の入力は新しい方から合計20000文字まで載せる。後の入力は1件4000文字を超えたら、先頭と末尾を残して中間を省き、省いた文字数を添える。`worker_board` と `background_exit` は載せない。
+   - 置き換えた部分にある入力の原文。セッションの最初の入力は合計30000文字まで、それより後の入力は新しい方から合計20000文字まで載せる。後の入力は1件4000文字を超えたら、先頭と末尾を残して中間を省き、省いた文字数を添える。`worker_board`・`background_exit`・`subagent_status` は載せない。
    - 記録ファイルの絶対パスと、形式と調べ方。
    - 引き継ぎは過去の記録で新しい入力ではないこと、細部が要る時は答えたり動いたりする前に記録で確かめること、ファイルや外部の状態は今のものを優先すること、skillの手順が要る時は読み直すこと。
 3. 直近の約20000トークン分のメッセージの原文。モデルがまだ読んでいない入力とツールの結果は、この量を超えても必ず原文で残す。
@@ -110,7 +110,7 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 - 場面ファイルはJSONの配列で、各場面は `{ id, note?, inputs: [{ kind, text }] }`。`inputs` は会話の記録の `luna_input` と同じ形で、1回の実行に渡す入力の列とする。
 - 位置引数の指示の組（`<名前>=<ディレクトリ>`）ごとに、そのディレクトリの `LUNA.md` と `MEMORY.md` を、Discordの会話と同じ開発者指示と、会話に載せるskillの現在の一覧に連結してシステムプロンプトとする。指示の組は1つ以上、名前は重複不可。
 - モデルは `[models.conversation]`、リクエストのタイムアウトは `request_timeout_ms` を使う。資格情報は通常の実行と同じものを使う。
-- ツールはDiscordの会話と同じものを渡すが、外へ作用させない。Discordへの投稿・編集・削除・リアクション、`session_message`・`session_start`・`session_stop` は呼び出しを記録して成功を返す。`session_list` は記録して空の一覧を返し、`session_show` は記録して失敗を返す。Home Assistantのツールは渡さない。`exec_command`・`write_stdin`・`stop_background`・`edit`・`write`・`image_gen` は実行せずに記録して成功を返す。`read`・`view_image`・`web_run` は実際に実行する。Discordの履歴の読み取りは空を返す。
+- ツールはDiscordの会話と同じものを渡すが、外へ作用させない。Discordへの投稿・編集・削除・リアクション、`session_message`・`session_start`・`session_stop`・`subagent` は呼び出しを記録して成功を返す。`session_list` は記録して空の一覧を返し、`session_show` は記録して失敗を返す。Home Assistantのツールは渡さない。`exec_command`・`write_stdin`・`stop_background`・`edit`・`write`・`image_gen` は実行せずに記録して成功を返す。`read`・`view_image`・`web_run` は実際に実行する。Discordの履歴の読み取りは空を返す。
 - 1つの場面でツール呼び出しが12回に達したら、その場面の実行を打ち切る。
 - 出力先に、全結果の `results.json`（場面・指示の組・終了状態・ツール呼び出しの列）、場面ごとに候補の並びを無作為に入れ替えて A, B… と名付けた `blind.json`、その対応の `blind-key.json` を書く。再生の会話記録は残さない。
 

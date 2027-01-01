@@ -58,6 +58,7 @@ describe("application startup", () => {
 			["assist_respond", "session_start", "session_message"],
 			shared,
 			shared,
+			["read_message_history", "list_channels"],
 		]);
 
 		await application.shutdown();

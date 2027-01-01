@@ -110,6 +110,7 @@ async function createAssistHarness() {
 				conversation: model,
 				event: model,
 				voice: model,
+				subagent: { explore: model, general: model },
 				worker: {
 					default: "standard",
 					choices: { standard: { ...model, description: "General background work." } },

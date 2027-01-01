@@ -20,11 +20,11 @@ import { PiAgentRuntime } from "../modules/agent/adapters/outbound/pi/pi-agent-r
 import type { HarnessToolContext } from "../modules/agent/adapters/outbound/pi/pi-agent-runtime";
 import type {
 	AnyPiAgentTool,
-	HarnessBackground,
 	HarnessToolSet,
 } from "../modules/agent/adapters/outbound/pi/pi-agent-session";
 import { toPiAgentTool } from "../modules/agent/adapters/outbound/pi/pi-tool-adapter";
 import { createShellTools } from "../modules/agent/adapters/outbound/pi/shell-tools";
+import { SubagentPool } from "../modules/agent/adapters/outbound/pi/subagent-pool";
 import { observeToolInput } from "../modules/agent/adapters/outbound/pi/tool-input-observer";
 import { fetchUsage, toProviderUsage } from "../modules/agent/adapters/outbound/pi/usage";
 import { writeUsageFile } from "../modules/agent/adapters/outbound/pi/usage-file";
@@ -121,9 +121,11 @@ export function workerCatalogOf(setting: WorkerSetting): WorkerCatalog {
 export function modelSelectionsOf(
 	models: WorkspaceConfig["models"],
 ): Readonly<Record<string, ModelSelection>> {
-	const { worker, ...fixed } = models;
+	const { worker, subagent, ...fixed } = models;
 	return {
 		...fixed,
+		"subagent.explore": subagent.explore,
+		"subagent.general": subagent.general,
 		...Object.fromEntries(
 			workerCatalogOf(worker).choices.map((choice) => [
 				`worker.choices.${choice.name}`,
@@ -181,6 +183,7 @@ export function createPiAgentRuntime(input: {
 				backend: input.backend,
 				environment: childEnvironment,
 				loadSkill: input.loadSkill,
+				logger: input.logger,
 				recordToolInput: (texts) => input.recordToolInput(context.sessionId, texts),
 			}),
 		hasCredentials: () => existsSync(credentialsPath(input.lunaHomeDir)),
@@ -244,10 +247,11 @@ function createHarnessTools(
 		backend: ChatGptBackend;
 		environment: Readonly<Record<string, string | undefined>>;
 		loadSkill: AgentTool;
+		logger: LoggerPort;
 		recordToolInput: (texts: readonly string[]) => void;
 	}>,
 ): HarnessToolSet {
-	const { backend, environment, loadSkill, recordToolInput } = dependencies;
+	const { backend, environment, loadSkill, logger, recordToolInput } = dependencies;
 	const wanted = new Set<HarnessToolName>(spec.harnessTools);
 	const shell =
 		wanted.has("exec_command") || wanted.has("write_stdin") || wanted.has("stop_background")
@@ -259,11 +263,29 @@ function createHarnessTools(
 					terminateGraceMs: SHELL_TERMINATE_GRACE_MS,
 				})
 			: undefined;
+	const subagents = wanted.has("subagent")
+		? new SubagentPool({
+				open: context.openSubagent,
+				listener: context.background,
+				resultDir: context.resultDir,
+				logger,
+				now: () => new Date(),
+			})
+		: undefined;
 	const read = createReadTool(spec.cwd);
 	const candidates: ReadonlyArray<readonly [HarnessToolName, AnyPiAgentTool]> = [
 		...(shell?.tools ?? []).flatMap((tool): Array<readonly [HarnessToolName, AnyPiAgentTool]> =>
 			tool.name === "exec_command" || tool.name === "write_stdin" || tool.name === "stop_background"
-				? [[tool.name, toPiAgentTool(tool)]]
+				? [
+						[
+							tool.name,
+							toPiAgentTool(
+								tool.name === "stop_background" && subagents !== undefined
+									? subagents.extendStopTool(tool)
+									: tool,
+							),
+						],
+					]
 				: [],
 		),
 		["read", read],
@@ -293,15 +315,27 @@ function createHarnessTools(
 			),
 		],
 		["load_skill", toPiAgentTool(loadSkill)],
+		...(subagents === undefined ? [] : [["subagent", toPiAgentTool(subagents.tool)] as const]),
 	];
+	const backgrounds = [shell?.background, subagents?.background].filter(
+		(background) => background !== undefined,
+	);
 	return {
 		tools: candidates
 			.filter(([name]) => wanted.has(name))
 			.map(([name, tool]) =>
 				WRITING_TOOLS.has(name) ? observeToolInput(tool, recordToolInput) : tool,
 			),
-		background: shell?.background ?? NO_BACKGROUND,
-		dispose: async () => await shell?.dispose(),
+		background: {
+			count: () => backgrounds.reduce((total, background) => total + background.count(), 0),
+			stopAll: async () => {
+				await Promise.all(backgrounds.map(async (background) => await background.stopAll()));
+			},
+		},
+		runningSubagents: () => subagents?.running() ?? [],
+		dispose: async () => {
+			await Promise.all([subagents?.background.stopAll(), shell?.dispose()]);
+		},
 	};
 }
 
@@ -350,6 +384,7 @@ export function createReplayHarnessTools(
 		"edit",
 		"write",
 		"image_gen",
+		"subagent",
 	];
 	const tools = [
 		...live.map(([name, tool]) => recordCalls(name, tool, onCall)),
@@ -367,12 +402,11 @@ export function createReplayHarnessTools(
 	];
 	return {
 		tools: tools.filter((tool) => spec.harnessTools.some((name) => name === tool.name)),
-		background: NO_BACKGROUND,
+		background: { count: () => 0, stopAll: async () => {} },
+		runningSubagents: () => [],
 		dispose: async () => {},
 	};
 }
-
-const NO_BACKGROUND: HarnessBackground = { count: () => 0, stopAll: async () => {} };
 
 const REPLAY_STUB_RESULT =
 	"Replay: this tool was not executed. Treat it as having succeeded and continue.";

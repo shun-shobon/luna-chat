@@ -44,9 +44,17 @@ export type HarnessToolName =
 	| "view_image"
 	| "web_run"
 	| "image_gen"
-	| "load_skill";
+	| "load_skill"
+	| "subagent";
 
-export type AgentSessionKind = "conversation" | "event" | "worker";
+export type AgentSessionKind = "conversation" | "event" | "worker" | "subagent";
+
+export const SUBAGENT_KINDS = ["explore", "general"] as const;
+
+export type SubagentKind = (typeof SUBAGENT_KINDS)[number];
+
+// サブエージェントのセッションを、始めたセッションと結び付けて記録に残すための情報。
+export type SubagentOrigin = Readonly<{ parentSessionId: string; title: string }>;
 
 export type AgentSessionSpec = Readonly<{
 	kind: AgentSessionKind;
@@ -58,6 +66,12 @@ export type AgentSessionSpec = Readonly<{
 	model: ModelSelection;
 	tools: readonly AgentTool[];
 	harnessTools: readonly HarnessToolName[];
+	// サブエージェントのセッションだけが持つ。
+	subagentOrigin: SubagentOrigin | undefined;
+	// harnessTools に subagent を含むセッションだけが持つ。始めるたびに呼び、その時点の設定で組み立てる。
+	createSubagentSpec:
+		| ((kind: SubagentKind, origin: SubagentOrigin) => AgentSessionSpec)
+		| undefined;
 	// リクエストごとに呼び、真なら高速モード（ChatGPTのFast、service_tier priority）で送る。使用枠の消費が増える。
 	fastMode: () => boolean;
 }>;
@@ -92,6 +106,7 @@ export type AgentSessionStatus = Readonly<{
 // セッションの中で起きた、モデルの発言以外の動き。
 export type AgentSessionActivity =
 	| Readonly<{ kind: "tool_call"; toolName: string }>
+	// シェルのバックグラウンド実行かサブエージェントが終わった。
 	| Readonly<{ kind: "background_exit" }>;
 
 export interface AgentSession {
@@ -151,11 +166,24 @@ export type ProviderUsageStatus = Readonly<{
 	lastError: Readonly<{ at: string; message: string }> | null;
 }>;
 
+export type SubagentStatus = Readonly<{
+	id: string;
+	agent: SubagentKind;
+	title: string;
+	parentLabel: string;
+	model: ModelSelection;
+	startedAt: string;
+	// ツール名ごとの呼び出し回数。
+	toolCalls: Readonly<Record<string, number>>;
+	lastTool: string | null;
+}>;
+
 export type AgentRuntimeStatus = Readonly<{
 	auth: AgentAuthState;
 	usage: readonly ProviderUsageStatus[];
 	lastFailure: Readonly<{ at: string; message: string }> | null;
 	sessions: readonly AgentSessionStatus[];
+	subagents: readonly SubagentStatus[];
 }>;
 
 export interface AgentRuntimePort {

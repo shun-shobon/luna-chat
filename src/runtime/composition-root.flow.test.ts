@@ -219,6 +219,51 @@ memo = "レビューする"
 		expect(state).toMatchObject({ error: null });
 	});
 
+	it("会話が始めたサブエージェントの答えを、同じ会話が受け取ってDiscordへ投稿する", async () => {
+		const { handle, harness } = await createFlowHarness();
+		const { client, send } = harness.discord;
+		const sent = Promise.withResolvers<undefined>();
+		send.mockImplementationOnce(async () => {
+			sent.resolve(undefined);
+			return { id: "500" };
+		});
+		// 親と子は並行に動くため、順番ではなく新しく届いた入力で応答を選ぶ。
+		const respond: FauxResponseStep = (context) => {
+			const lastReply = context.messages.findLastIndex(({ role }) => role === "assistant");
+			const text = JSON.stringify(
+				context.messages.slice(lastReply + 1).filter(({ role }) => role === "user"),
+			);
+			const toolCall = (name: string, args: JsonObject) =>
+				fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+			if (text.includes("subagent_result")) {
+				return toolCall("send_message", {
+					target: { kind: "channel", channelId: "200" },
+					content: text.includes("Aが新しい") ? "Aだったよ" : "分からなかった",
+				});
+			}
+			if (text.includes("subagent_task")) return fauxAssistantMessage([fauxText("Aが新しい")]);
+			if (text.includes("比べて")) {
+				return toolCall("subagent", { agent: "explore", title: "規格", prompt: "規格の依頼" });
+			}
+			return fauxAssistantMessage([fauxText("以上")]);
+		};
+		handle.setResponses(Array.from({ length: 12 }, () => respond));
+
+		const application = await harness.start();
+		const gateway: EventEmitter = client;
+		gateway.emit("messageCreate", { ...discordMessage(), content: "比べて" });
+		await sent.promise;
+		await application.shutdown();
+
+		expect(send).toHaveBeenCalledExactlyOnceWith({ content: "Aだったよ" });
+		const transcripts = await readTranscripts(join(harness.lunaHome, "sessions"));
+		const child = transcripts.find((transcript) => transcript.includes('"kind":"subagent"'));
+		expect(transcripts).toHaveLength(2);
+		expect(child).toContain('"label":"subagent:explore"');
+		expect(child).toContain("規格の依頼");
+		expect(child).not.toContain("# LUNA.md");
+	});
+
 	it("会話が始めた作業エージェントの報告を、同じ会話が受け取ってDiscordへ投稿する", async () => {
 		const { handle, harness } = await createFlowHarness();
 		const { client, send } = harness.discord;
@@ -345,6 +390,7 @@ async function createFlowHarness() {
 				conversation: model,
 				event: model,
 				voice: model,
+				subagent: { explore: model, general: model },
 				worker: {
 					default: "standard",
 					choices: { standard: { ...model, description: "General background work." } },

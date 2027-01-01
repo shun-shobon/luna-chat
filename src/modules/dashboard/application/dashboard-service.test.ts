@@ -14,7 +14,7 @@ describe("DashboardService", () => {
 
 		expect(service.snapshot()).toEqual({
 			activity: [],
-			agent: { auth: "ready", lastFailure: null, sessions: [], usage: [] },
+			agent: { auth: "ready", lastFailure: null, sessions: [], subagents: [], usage: [] },
 			automation: {
 				heartbeat: { enabled: true, nextFireAt: null },
 				memoryMaintenance: { cron: "0 4 * * *", enabled: true, nextFireAt: null },
@@ -81,7 +81,7 @@ const HOME_ASSISTANT_STATUS = {
 
 const SOURCES: DashboardSourcePort = {
 	activity: () => [],
-	agent: () => ({ auth: "ready", lastFailure: null, sessions: [], usage: [] }),
+	agent: () => ({ auth: "ready", lastFailure: null, sessions: [], subagents: [], usage: [] }),
 	automation: () => ({
 		heartbeat: { enabled: true, nextFireAt: null },
 		memoryMaintenance: { cron: "0 4 * * *", enabled: true, nextFireAt: null },

@@ -7,7 +7,12 @@ describe("snapshotResponseSchema", () => {
 		const result = snapshotResponseSchema.safeParse(SERVER_SNAPSHOT);
 
 		expect(result.success).toBe(true);
-		expect(result.data?.agent).toEqual({ auth: "ready", usage: [], lastFailure: null });
+		expect(result.data?.agent).toEqual({
+			auth: "ready",
+			usage: [],
+			subagents: [],
+			lastFailure: null,
+		});
 	});
 
 	it("知らない状態を含む応答は受け付けない", () => {
@@ -44,7 +49,7 @@ const CONVERSATION = {
 
 const SERVER_SNAPSHOT = {
 	activity: [],
-	agent: { auth: "ready", lastFailure: null, sessions: [], usage: [] },
+	agent: { auth: "ready", lastFailure: null, sessions: [], subagents: [], usage: [] },
 	automation: {
 		heartbeat: { enabled: true, nextFireAt: null },
 		memoryMaintenance: { cron: "0 4 * * *", enabled: true, nextFireAt: null },

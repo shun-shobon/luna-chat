@@ -52,6 +52,7 @@ const REPLAY_HARNESS_TOOLS: readonly HarnessToolName[] = [
 	"web_run",
 	"image_gen",
 	"load_skill",
+	"subagent",
 ];
 
 const replaySceneSchema = z.strictObject({
@@ -135,6 +136,8 @@ export async function runReplay(input: {
 				model: input.model,
 				tools,
 				harnessTools: REPLAY_HARNESS_TOOLS,
+				subagentOrigin: undefined,
+				createSubagentSpec: undefined,
 				fastMode: () => false,
 			});
 			let status: string;

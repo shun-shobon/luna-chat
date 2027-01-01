@@ -40,6 +40,7 @@ export type WorkspaceConfig = {
 		// 音声モードで声の返事を担う速いモデル（表）。
 		voice: ModelSetting;
 		worker: WorkerSetting;
+		subagent: Readonly<{ explore: ModelSetting; general: ModelSetting }>;
 	};
 	voice?: VoiceSetting;
 };
@@ -113,6 +114,10 @@ export const DEFAULT_WORKSPACE_CONFIG: WorkspaceConfig = {
 						"Hard work that needs deep reasoning, such as complex implementation, debugging, or design.",
 				},
 			},
+		},
+		subagent: {
+			explore: { provider: "claude-code", model: "claude-sonnet-5-6", thinking: "low" },
+			general: { provider: "claude-code", model: "claude-sonnet-5-6", thinking: "medium" },
 		},
 	},
 };

@@ -90,6 +90,23 @@ thinking = "xhigh"
 		});
 	});
 
+	it("models.subagentは種類ごとに読み、書かなかった種類はデフォルト値を補う", () => {
+		const { subagent } = parseWorkspaceConfig(`
+[memory]
+enabled = true
+maintenance_cron = "0 4 * * *"
+
+[models.subagent.explore]
+model = "openai-codex/gpt-6.2-sol"
+thinking = "medium"
+`).models;
+
+		expect(subagent).toEqual({
+			explore: { provider: "openai-codex", model: "gpt-6.2-sol", thinking: "medium" },
+			general: DEFAULT_WORKSPACE_CONFIG.models.subagent.general,
+		});
+	});
+
 	it("models.workerは名前付きの選択肢と既定の名前を読む", () => {
 		expect(
 			parseWorkspaceConfig(`${MEMORY_CONFIG_SOURCE}
@@ -200,6 +217,7 @@ tts_voice = "luna"
 			"worker default outside the choices",
 			'[models.worker]\ndefault = "deep"\n[models.worker.choices.standard]\nmodel = "openai-codex/gpt-6.2-sol"\nthinking = "medium"\ndescription = "x"',
 		],
+		["unknown subagent kind", '[models.subagent.review]\nmodel = "openai-codex/gpt-6.2-sol"'],
 		["worker without choices", '[models.worker]\ndefault = "standard"\n[models.worker.choices]'],
 		[
 			"worker choice without description",

@@ -107,6 +107,12 @@ const WorkspaceConfigTomlSchema = z
 				worker: workerSettingSchema.default(
 					toWorkerSettingToml(DEFAULT_WORKSPACE_CONFIG.models.worker),
 				),
+				subagent: z
+					.strictObject({
+						explore: modelSettingSchema(DEFAULT_WORKSPACE_CONFIG.models.subagent.explore),
+						general: modelSettingSchema(DEFAULT_WORKSPACE_CONFIG.models.subagent.general),
+					})
+					.prefault({}),
 			})
 			.prefault({}),
 		voice: z
@@ -207,6 +213,10 @@ function toWorkspaceConfig(config: WorkspaceConfigToml): WorkspaceConfig {
 			event: toModelSetting(config.models.event),
 			voice: toModelSetting(config.models.voice),
 			worker: toWorkerSetting(config.models.worker),
+			subagent: {
+				explore: toModelSetting(config.models.subagent.explore),
+				general: toModelSetting(config.models.subagent.general),
+			},
 		},
 		...(config.voice === undefined ? {} : { voice: toVoiceSetting(config.voice) }),
 	};
@@ -242,6 +252,10 @@ function toWorkspaceConfigToml(config: WorkspaceConfig): WorkspaceConfigToml {
 			event: toModelSettingToml(config.models.event),
 			voice: toModelSettingToml(config.models.voice),
 			worker: toWorkerSettingToml(config.models.worker),
+			subagent: {
+				explore: toModelSettingToml(config.models.subagent.explore),
+				general: toModelSettingToml(config.models.subagent.general),
+			},
 		},
 		...(config.voice === undefined ? {} : { voice: toVoiceSettingToml(config.voice) }),
 	};

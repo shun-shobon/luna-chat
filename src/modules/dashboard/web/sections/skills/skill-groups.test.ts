@@ -25,7 +25,7 @@ function skill(name: string, source: Skill["source"], uses: number | null): Skil
 	return {
 		name,
 		source,
-		sessions: ["conversation", "event", "worker"],
+		sessions: ["conversation", "event", "worker", "subagent"],
 		description: name,
 		filePath: `/skills/${name}/SKILL.md`,
 		usage: uses == null ? null : { uses, lastUsedAt: "2026-12-31T00:00:00.000Z" },

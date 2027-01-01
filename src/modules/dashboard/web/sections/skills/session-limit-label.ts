@@ -4,6 +4,7 @@ const SESSION_LABELS = [
 	["conversation", "会話"],
 	["event", "イベント実行"],
 	["worker", "作業エージェント"],
+	["subagent", "サブエージェント"],
 ] as const satisfies ReadonlyArray<readonly [Skill["sessions"][number], string]>;
 
 // 一覧に載せるセッションを絞っているskillだけに、その種類を示す。絞っていなければ null を返す。

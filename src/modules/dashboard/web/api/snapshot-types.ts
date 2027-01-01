@@ -2,6 +2,7 @@ import type { SnapshotResponse } from "../../domain/snapshot-response";
 
 export type Snapshot = SnapshotResponse;
 export type AgentStatus = Snapshot["agent"];
+export type Subagent = AgentStatus["subagents"][number];
 export type ProviderUsageStatus = AgentStatus["usage"][number];
 export type ProviderUsage = NonNullable<ProviderUsageStatus["usage"]>;
 export type ConversationNames = Snapshot["conversationNames"];
