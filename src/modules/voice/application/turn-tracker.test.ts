@@ -88,7 +88,7 @@ describe("TurnTracker", () => {
 		expect(logger.entries).toContainEqual(
 			expect.objectContaining({
 				event: "voice.segment.transcribed",
-				details: { userId: "1", durationSec: 0.5, sttMs: 40, chars: 6 },
+				details: { userId: "1", durationSec: 0.5, sttMs: 40, behindMs: 300, chars: 6 },
 			}),
 		);
 	});

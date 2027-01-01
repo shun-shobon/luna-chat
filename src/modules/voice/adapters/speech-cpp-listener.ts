@@ -63,7 +63,7 @@ type Utterance = {
 	readonly itemId: string;
 	readonly startMs: number;
 	text: string;
-	stopped: Readonly<{ at: number; endMs: number }> | undefined;
+	stopped: Readonly<{ at: number; endMs: number; behindMs: number }> | undefined;
 };
 
 export class SpeechCppListener {
@@ -73,6 +73,7 @@ export class SpeechCppListener {
 	#timer: ReturnType<typeof setInterval> | undefined;
 	#lastAudioAt: number;
 	#sentUntil: number;
+	#sentMs = 0;
 	#closed = false;
 
 	constructor(
@@ -138,6 +139,7 @@ export class SpeechCppListener {
 	}
 
 	#send(pcm: Buffer): void {
+		this.#sentMs += pcm.length / BYTES_PER_MS;
 		const message = JSON.stringify({
 			type: "input_audio_buffer.append",
 			audio: pcm.toString("base64"),
@@ -187,7 +189,11 @@ export class SpeechCppListener {
 			case "input_audio_buffer.speech_stopped": {
 				const utterance = this.#find(event.item_id);
 				if (utterance !== undefined) {
-					utterance.stopped = { at: this.input.now(), endMs: event.audio_end_ms };
+					utterance.stopped = {
+						at: this.input.now(),
+						endMs: event.audio_end_ms,
+						behindMs: Math.round(this.#sentMs - event.audio_end_ms),
+					};
 				}
 				return;
 			}
@@ -227,6 +233,7 @@ export class SpeechCppListener {
 			text,
 			durationMs: utterance.stopped.endMs - utterance.startMs,
 			sttMs: Math.round(this.input.now() - utterance.stopped.at),
+			behindMs: utterance.stopped.behindMs,
 		});
 		const [next] = this.#utterances;
 		if (next === undefined) return;
@@ -239,7 +246,7 @@ export class SpeechCppListener {
 		this.close();
 		// 始まりを知らせた発話を閉じないと、受け手がその話者を待ち続ける。
 		if (this.#utterances.length > 0) {
-			this.handlers.onSegment({ text: "", durationMs: 0, sttMs: 0 });
+			this.handlers.onSegment({ text: "", durationMs: 0, sttMs: 0, behindMs: 0 });
 		}
 		this.handlers.onFailed(error);
 	}

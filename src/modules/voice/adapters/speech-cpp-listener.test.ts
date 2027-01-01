@@ -142,7 +142,22 @@ describe("SpeechCppListener", () => {
 		await vi.advanceTimersByTimeAsync(60);
 		completed("a", " 明日の天気は？ ");
 
-		expect(events).toEqual(["started", { text: "明日の天気は？", durationMs: 1500, sttMs: 60 }]);
+		expect(events).toEqual([
+			"started",
+			expect.objectContaining({ text: "明日の天気は？", durationMs: 1500, sttMs: 60 }),
+		]);
+	});
+
+	it("話し終わりの知らせが届くまでに送っていた音声の長さから、知らせの遅れを添える", () => {
+		const { listener, events, open, started, stopped, completed } = setup();
+		open();
+		for (let i = 0; i < 100; i++) listener.append(FRAME);
+
+		started("a", 0);
+		stopped("a", 500);
+		completed("a", "うん。");
+
+		expect(events.at(-1)).toMatchObject({ behindMs: 1500 });
 	});
 
 	it("前の発話の文字起こしより先に次の声が始まっても、前を渡し終えてから始まりを知らせる", () => {
@@ -203,7 +218,7 @@ describe("SpeechCppListener", () => {
 		expect(errors).toEqual([]);
 		await vi.advanceTimersByTimeAsync(200);
 
-		expect(events).toEqual(["started", { text: "", durationMs: 0, sttMs: 0 }]);
+		expect(events).toEqual(["started", { text: "", durationMs: 0, sttMs: 0, behindMs: 0 }]);
 		expect(errors.map((error) => error.message)).toEqual(["speech.cpp did not respond in time"]);
 		expect(opened.closed).toBe(true);
 	});
@@ -244,7 +259,7 @@ describe("SpeechCppListener", () => {
 		receive(event);
 		started("b");
 
-		expect(events).toEqual(["started", { text: "", durationMs: 0, sttMs: 0 }]);
+		expect(events).toEqual(["started", { text: "", durationMs: 0, sttMs: 0, behindMs: 0 }]);
 		expect(errors).toHaveLength(1);
 	});
 

@@ -81,6 +81,7 @@ export class TurnTracker {
 			userId,
 			durationSec: segment.durationMs / 1000,
 			sttMs: segment.sttMs,
+			behindMs: segment.behindMs,
 			chars: segment.text.length,
 		});
 		if (segment.text === "") {
