@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -40,6 +40,8 @@ export const TERMINATE_GRACE_MS = 1_000;
 
 async function createShellToolsHarness() {
 	const workspace = await realpath(await mkdtemp(path.join(tmpdir(), "shell-tools-")));
+	const scratchDir = path.join(workspace, "scratch");
+	await mkdir(scratchDir);
 	const exits: AgentInputMessage[] = [];
 	// vi.fn の記録は、同時に走る別のテストの開始時に clearMocks で消える。
 	let stops = 0;
@@ -47,7 +49,7 @@ async function createShellToolsHarness() {
 		createShellTools({
 			cwd: workspace,
 			env: process.env,
-			scratchDir: path.join(workspace, "scratch"),
+			scratchDir,
 			background: {
 				exited: (message) => exits.push(message),
 				stopped: () => {

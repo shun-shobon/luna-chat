@@ -71,7 +71,7 @@ type AssistResponse = { speech: string | null; continue_conversation: boolean };
 | 項目               | Assistの会話                                                                                                                                                    |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | モデル             | `[models.voice]`（[SPEC.md](./SPEC.md) の設定）                                                                                                                 |
-| システムプロンプト | Assist用の開発者指示、`LUNA.md`、`MEMORY.md`、家の一覧。skill一覧と一時ディレクトリのパスは含めない                                                             |
+| システムプロンプト | Assist用の開発者指示、`LUNA.md`、`MEMORY.md`、家の一覧。skill一覧は含めない                                                                                     |
 | ツール             | `assist_respond`、`assist_announce`、`ha_get_state`、`ha_call_service`、`session_start`、`session_message`                                                      |
 | 入力               | `assist_request`、`session_message`、`session_stopped`、`trigger`。集約の待機（`debounce_ms`）をせず、すぐに渡す。`worker_board` と `memory_changed` は添えない |
 | 記憶               | 途中の記憶保存とセッション記憶保存を行わず、アイドル期限で閉じる                                                                                                |

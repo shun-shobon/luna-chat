@@ -4,7 +4,7 @@ import type { JsonObject } from "../../../shared/json";
 import { sessionPartySchema, workerLabel } from "../../messaging/domain/session-address";
 import type { SessionAddress, SessionParty } from "../../messaging/domain/session-address";
 
-const BOARD_TEXT_LIMIT = 1000;
+const SUMMARY_TEXT_LIMIT = 1000;
 
 const isoDateTime = z.iso.datetime({ offset: true });
 
@@ -144,9 +144,19 @@ export function toMessageJson(message: WorkerMessage): JsonObject {
 	};
 }
 
-// 一覧は実行のたびに渡すため、長い本文を切り詰める。
+// 一覧はどの会話にも渡るため、報告の本文や更新時刻は載せない。載せると無関係な会話まで長くなり、変わるたびに渡し直すことになる。
+export function toBoardEntry(worker: Worker): JsonObject {
+	return {
+		workerId: worker.id,
+		title: worker.title,
+		running: worker.running,
+		// 動作中に残っているのは前回止まった時の理由なので、今の状態と取り違えないよう載せない。
+		stopReason: worker.running ? null : (worker.lastStop?.reason ?? null),
+	};
+}
+
 export function summarizeWorker(worker: Worker): JsonObject {
-	return toSummary(worker, BOARD_TEXT_LIMIT);
+	return toSummary(worker, SUMMARY_TEXT_LIMIT);
 }
 
 export function describeWorker(worker: Worker): JsonObject {

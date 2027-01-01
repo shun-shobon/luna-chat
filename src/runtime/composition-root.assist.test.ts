@@ -96,7 +96,6 @@ describe("Assistの会話", () => {
 		expect(home.calls.filter((call) => call === "GET /api/services")).toHaveLength(1);
 		expect(systemPrompts[0]).toContain("climate.living | エアコン | リビング");
 		expect(systemPrompts[0]).not.toContain("lock.front");
-		expect(systemPrompts[0]).not.toContain("Scratch directory");
 	});
 });
 

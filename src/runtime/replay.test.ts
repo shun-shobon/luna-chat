@@ -126,11 +126,7 @@ describe("runReplay", () => {
 			workers: REPLAY_WORKERS,
 		});
 
-		expect(prompts).toEqual([
-			expect.stringMatching(/^OLD\n\n# Scratch directory\n/u),
-			expect.stringMatching(/^OLD\n\n# Scratch directory\n/u),
-			expect.stringMatching(/^NEW\n\n# Scratch directory\n/u),
-		]);
+		expect(prompts).toEqual(["OLD", "OLD", "NEW"]);
 		expect(results).toEqual([
 			{
 				scene: "s1",

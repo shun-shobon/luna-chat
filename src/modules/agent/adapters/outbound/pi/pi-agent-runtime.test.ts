@@ -1235,7 +1235,7 @@ describe("記録", () => {
 });
 
 describe("一時ディレクトリ", () => {
-	it("セッションごとに所有者だけのディレクトリを作り、汎用ツールとシステムプロンプトへ渡す", async () => {
+	it("セッションごとに所有者だけのディレクトリを作って汎用ツールへ渡し、システムプロンプトはセッションごとに変えない", async () => {
 		const { runtime, faux, transcriptDir, scratchRoot, harnessContexts } = await setup();
 		faux.setResponses([fauxAssistantMessage("はい")]);
 		const session = runtime.open(spec({ harnessTools: ["read"] }));
@@ -1247,22 +1247,8 @@ describe("一時ディレクトリ", () => {
 		expect(harnessContexts.map((context) => context.scratchDir)).toEqual([scratchDir]);
 		const lines = await readTranscript(transcriptDir, session.id);
 		expect(lines[1]).toMatchObject({
-			message: {
-				role: "system",
-				content: `あなたはルナです。\n\n# Scratch directory\n\nThis session's scratch directory is ${scratchDir}. exec_command sets it as TMPDIR.`,
-			},
+			message: { role: "system", content: "あなたはルナです。" },
 		});
-	});
-});
-
-describe("汎用ツールのないセッション", () => {
-	it("使えない一時ディレクトリを伝えず、システムプロンプトをセッションごとに変えない", async () => {
-		const { runtime, transcriptDir } = await setup();
-		const session = runtime.open(spec({ harnessTools: [] }));
-		await session.close();
-
-		const lines = await readTranscript(transcriptDir, session.id);
-		expect(lines[1]).toMatchObject({ message: { role: "system", content: "あなたはルナです。" } });
 	});
 });
 
