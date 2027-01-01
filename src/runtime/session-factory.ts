@@ -7,6 +7,8 @@ import type {
 	AgentSessionSpec,
 	HarnessToolName,
 	ModelSelection,
+	SubagentKind,
+	SubagentOrigin,
 } from "../modules/agent/ports/outbound/agent-session-port";
 import type { ToolSet } from "../modules/tool/application/tool-set";
 import type { ToolOrigin } from "../modules/tool/domain/tool";
@@ -35,6 +37,7 @@ export type SessionProfiles = Readonly<{
 	conversation: Readonly<Record<ConversationAudience, SessionProfile>>;
 	event: Readonly<Record<EventAudience, SessionProfile>>;
 	worker: SessionProfile;
+	subagent: Readonly<Record<SubagentKind, SessionProfile>>;
 }>;
 
 type PromptSectionsInput = Readonly<{
@@ -84,6 +87,34 @@ export function createSessionFactory(input: {
 	workspaceDir: string;
 }): Readonly<{ open: OpenAgentSession; restore: RestoreAgentSession }> {
 	const createOwnerId = input.createOwnerId ?? randomUUID;
+	// 始めた側の実行元で束ねる。渡すのは読み取りのツールだけで、送り主として使われることはない。
+	const createSubagentSpec = (
+		origin: ToolOrigin,
+		subagent: SubagentKind,
+		subagentOrigin: SubagentOrigin,
+	): AgentSessionSpec => {
+		const profile = input.profiles.subagent[subagent];
+		const model = profile.model?.();
+		if (model === undefined) throw new Error(`The ${subagent} subagent needs a model`);
+		return {
+			kind: "subagent",
+			label: `subagent:${subagent}`,
+			cwd: input.workspaceDir,
+			systemPrompt: joinInstructions(profile.developerInstructions),
+			promptSections: () =>
+				buildPromptSections({
+					skills: input.readSkillList("subagent"),
+					luna: undefined,
+					memory: undefined,
+				}),
+			model,
+			tools: profile.tools.bind({ ownerId: createOwnerId(), origin }),
+			harnessTools: profile.harnessTools,
+			subagentOrigin,
+			createSubagentSpec: undefined,
+			fastMode: () => false,
+		};
+	};
 	const prepare = async (origin: ToolOrigin, model: ModelSelection | undefined) => {
 		const audience = sessionAudienceOf(origin);
 		const kind = audience.kind;
@@ -110,6 +141,10 @@ export function createSessionFactory(input: {
 			model: selected,
 			tools: profile.tools.bind({ ownerId, origin }),
 			harnessTools: profile.harnessTools,
+			subagentOrigin: undefined,
+			createSubagentSpec: profile.harnessTools.includes("subagent")
+				? (subagent, subagentOrigin) => createSubagentSpec(origin, subagent, subagentOrigin)
+				: undefined,
 			fastMode: () => input.fastMode(origin),
 		};
 		const opened = (session: AgentSession): OpenedAgentSession => {

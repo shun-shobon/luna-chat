@@ -4,7 +4,7 @@ export const SKILL_SOURCES = ["workspace", "user", "builtin"] as const;
 export type SkillSource = (typeof SKILL_SOURCES)[number];
 
 // skillを一覧に載せるセッションの種類。
-export const SKILL_SESSIONS = ["conversation", "event", "worker"] as const;
+export const SKILL_SESSIONS = ["conversation", "event", "worker", "subagent"] as const;
 
 export type SkillSession = (typeof SKILL_SESSIONS)[number];
 

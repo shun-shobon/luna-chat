@@ -13,6 +13,7 @@ import type {
 	AgentRuntimeStatus,
 	AgentSession,
 	AgentSessionSpec,
+	SubagentStatus,
 	ThinkingLevel,
 	ProviderUsage,
 	ProviderUsageStatus,
@@ -37,6 +38,7 @@ import {
 import { TranscriptImageStore } from "./pi-transcript-images";
 import { readRestoredConversation } from "./pi-transcript-restore";
 import type { RestoredConversation } from "./pi-transcript-restore";
+import type { OpenSubagent } from "./subagent-pool";
 
 const USAGE_PROVIDERS: readonly UsageProvider[] = ["claude-code", "openai-codex", "antigravity"];
 
@@ -61,6 +63,9 @@ export type HarnessToolContext = Readonly<{
 	scratchDir: string;
 	conversation: () => readonly Message[];
 	background: HarnessBackgroundListener;
+	openSubagent: OpenSubagent;
+	// 長い結果の全文を置く場所。
+	resultDir: string;
 }>;
 
 export class PiAgentRuntime implements AgentRuntimePort {
@@ -83,6 +88,10 @@ export class PiAgentRuntime implements AgentRuntimePort {
 	}
 
 	open(spec: AgentSessionSpec): AgentSession {
+		return this.#openNew(spec);
+	}
+
+	#openNew(spec: AgentSessionSpec): PiAgentSession {
 		const id = randomUUID();
 		return this.#openSession(spec, id, {
 			filePath: transcriptFilePath(this.#options.transcriptDir, this.#options.now(), id),
@@ -112,11 +121,12 @@ export class PiAgentRuntime implements AgentRuntimePort {
 		spec: AgentSessionSpec,
 		id: string,
 		transcript: Readonly<{ filePath: string; restored: RestoredConversation | undefined }>,
-	): AgentSession {
+	): PiAgentSession {
 		// 存在しないモデルで汎用ツールを作らないよう、先に解決しておく。
 		resolveModel(this.#options.models, spec.model);
 		const scratchDir = path.join(this.#options.scratchRoot, id);
 		mkdirSync(scratchDir, { recursive: true, mode: 0o700 });
+		const resultDir = path.join(scratchDir, "tool-results");
 		let opened: PiAgentSession | undefined;
 		const harness = this.#options.createHarnessTools(spec, {
 			sessionId: id,
@@ -126,8 +136,14 @@ export class PiAgentRuntime implements AgentRuntimePort {
 				exited: (message) => opened?.onBackgroundExit(message),
 				stopped: () => opened?.onBackgroundStopped(),
 			},
+			openSubagent: (kind, title) => {
+				if (spec.createSubagentSpec === undefined) {
+					throw new Error(`Session cannot start subagents: ${id}`);
+				}
+				return this.#openNew(spec.createSubagentSpec(kind, { parentSessionId: id, title }));
+			},
+			resultDir,
 		});
-		const resultDir = path.join(scratchDir, "tool-results");
 		const tools = [
 			...spec.tools.map((tool) => toPiAgentTool(saveLongResults(tool, resultDir))),
 			...harness.tools,
@@ -194,7 +210,19 @@ export class PiAgentRuntime implements AgentRuntimePort {
 			usage: [...this.#usage.values()],
 			lastFailure: this.#lastFailure,
 			sessions: [...this.#sessions.values()].map((session) => session.status()),
+			subagents: [...this.#sessions.values()].flatMap((session) => this.#subagentsOf(session)),
 		};
+	}
+
+	#subagentsOf(parent: PiAgentSession): readonly SubagentStatus[] {
+		const parentLabel = parent.status().label;
+		return parent.runningSubagents().flatMap((subagent) => {
+			// 閉じ終えて結果を渡す直前のものは、もうセッションがない。
+			const session = this.#sessions.get(subagent.id);
+			return session === undefined
+				? []
+				: [{ ...subagent, parentLabel, model: session.status().model }];
+		});
 	}
 
 	setUsage(provider: UsageProvider, usage: ProviderUsage): void {

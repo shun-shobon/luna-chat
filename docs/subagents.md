@@ -1,7 +1,5 @@
 # サブエージェント
 
-> この仕様は未実装で、ほかのファイルにあるサブエージェントの記述も同じである。実装と同じ変更でこの行を消す。
-
 **サブエージェント**は、エージェントが自分の実行の中で使う短い仕事を任せる、使い捨てのセッションである。途中で読んだページやファイルは子のセッションにだけ残り、始めた側（以下、親）には最終回答だけが届く。親は結果を待つ間も、届いた入力に応じられる。
 
 作業エージェント（[sessions.md](./sessions.md#作業エージェント)）とは、結果を使う場所と寿命で使い分ける。
@@ -140,14 +138,14 @@ type SubagentStatus = {
 親の PiAgentSession
   │ subagent（汎用ツール）
   ▼
-サブエージェントの表（親のセッションごと）─► PiAgentRuntime.open(子の spec) ─► 子の PiAgentSession
+SubagentPool（親のセッションごと）─► PiAgentRuntime.open(子の spec) ─► 子の PiAgentSession
   │                                                                              │ observe: ツールの呼び出しを数える
   ├ 終了 ◄─────────────────────────────────────────── run の完了、残りのバックグラウンド実行なし
   │   └─► 親の onBackgroundExit（subagent_result）
   └ stop_background / stopBackground / 親の close ─► 子の abort と close（通知なし）
 ```
 
-- `subagent` は汎用ツールとして `agent` のアダプターが作る。バックグラウンド実行の件数・停止・完了通知に加わる必要があり、これらはアダプターの中の仕組みだからである。
+- `SubagentPool`（`adapters/outbound/pi/subagent-pool.ts`）が子のセッションを持ち、`subagent` を汎用ツールとして出す。バックグラウンド実行の件数・停止・完了通知に加わる必要があり、これらはアダプターの中の仕組みだからである。
 - 子の `AgentSessionSpec` は、親のものと同じくコンポジションルートが組み立てる。親の `AgentSessionSpec` に種類ごとの組み立て関数を持たせ、始める時に呼ぶ。モデルの設定を読み直した後に始めた分から、新しい設定が使われる。
 - 子のDiscordのツールは、親の実行元（`ToolOrigin`）と子の `ownerId` で束ねる。サブエージェントは宛先を持たず、読み取りのツールは送り主を使わないため、実行元の種類は増やさない。
 - 親の `hasBackground()`・`waitForBackground()`・`stopBackground()` は、シェルのバックグラウンド実行とサブエージェントを合わせて扱う。会話・イベント実行・作業エージェントの側に、サブエージェント専用の待ち方は持たせない。

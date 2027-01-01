@@ -9,7 +9,7 @@ const LATER_INPUTS_MAX_CHARACTERS = 20_000;
 const LATER_INPUT_MAX_CHARACTERS = 4_000;
 
 // 繰り返し届く状態の知らせ。原文の枠を占めて、依頼や修正を押し出してしまう。
-const STATUS_INPUT_KINDS = new Set(["worker_board", "background_exit"]);
+const STATUS_INPUT_KINDS = new Set(["worker_board", "background_exit", "subagent_status"]);
 
 export type HandoffSource = Readonly<{
 	summary: string;

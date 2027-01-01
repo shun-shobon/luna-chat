@@ -60,6 +60,7 @@ import type { RequestFailureSignals } from "./pi-error-classification";
 import { createSectionUpdate } from "./pi-prompt-sections";
 import type { TranscriptWriter } from "./pi-transcript";
 import type { RestoredConversation } from "./pi-transcript-restore";
+import type { RunningSubagent } from "./subagent-pool";
 
 const FAST_SERVICE_TIER = "priority";
 // openai-codex のリクエスト本文。知らない項目はそのまま送り返し、service_tier だけを足す。
@@ -81,7 +82,7 @@ export type HarnessBackground = Readonly<{
 }>;
 
 export type HarnessBackgroundListener = Readonly<{
-	// 終了したバックグラウンド実行の background_exit 入力。止めたものには呼ばない。
+	// 終了したバックグラウンド実行の background_exit か subagent_result の入力。止めたものには呼ばない。
 	exited(message: AgentInputMessage): void;
 	// 通知を出さずに止まった時に呼ぶ。
 	stopped(): void;
@@ -89,7 +90,9 @@ export type HarnessBackgroundListener = Readonly<{
 
 export type HarnessToolSet = Readonly<{
 	tools: readonly AnyPiAgentTool[];
+	// シェルのバックグラウンド実行とサブエージェントを合わせたもの。
 	background: HarnessBackground;
+	runningSubagents(): readonly RunningSubagent[];
 	dispose(): Promise<void>;
 }>;
 
@@ -165,6 +168,8 @@ export class PiAgentSession implements AgentSession {
 	#runSettled: Promise<void> | undefined;
 	#running = false;
 	#signals: RequestFailureSignals = EMPTY_REQUEST_FAILURE_SIGNALS;
+	// 次のリクエストに入る入力へ、サブエージェントの状況をもう添えたか。
+	#subagentStatusAttached = false;
 
 	constructor(input: PiAgentSessionInput) {
 		this.id = input.id;
@@ -207,6 +212,7 @@ export class PiAgentSession implements AgentSession {
 			kind: input.spec.kind,
 			label: input.spec.label,
 			model: input.spec.model,
+			...input.spec.subagentOrigin,
 		});
 		// 先頭の system には message_end が出ないため、開いた時点で書く。
 		for (const message of this.#agent.state.messages) {
@@ -236,6 +242,7 @@ export class PiAgentSession implements AgentSession {
 		if (input.length === 0) {
 			throw new Error(`Agent run requires input: ${this.id}`);
 		}
+		input.push(...this.#takeSubagentStatus());
 		this.#pendingBackground = [];
 		this.#running = true;
 		const settled = Promise.withResolvers<void>();
@@ -253,7 +260,23 @@ export class PiAgentSession implements AgentSession {
 
 	steer(message: AgentInputMessage): void {
 		this.#assertOpen();
-		this.#agent.steer(createLunaInputMessage(message, this.#input.now().getTime()));
+		const timestamp = this.#input.now().getTime();
+		for (const input of [message, ...this.#takeSubagentStatus()]) {
+			this.#agent.steer(createLunaInputMessage(input, timestamp));
+		}
+	}
+
+	runningSubagents(): readonly RunningSubagent[] {
+		return this.#harness.runningSubagents();
+	}
+
+	// 最後の、本文のある発言。エラーで途切れた応答の本文も含む。
+	lastText(): string | null {
+		for (const message of this.#agent.state.messages.toReversed()) {
+			const text = extractFinalText(message);
+			if (text != null) return text;
+		}
+		return null;
 	}
 
 	observe(listener: (activity: AgentSessionActivity) => void): void {
@@ -464,6 +487,22 @@ export class PiAgentSession implements AgentSession {
 		);
 	}
 
+	#takeSubagentStatus(): readonly AgentInputMessage[] {
+		const running = this.#harness.runningSubagents();
+		if (running.length === 0 || this.#subagentStatusAttached) return [];
+		this.#subagentStatusAttached = true;
+		const now = this.#input.now().getTime();
+		const status = running.map(({ id, agent, title, startedAt, toolCalls, lastTool }) => ({
+			id,
+			agent,
+			title,
+			elapsedSeconds: Math.round((now - Date.parse(startedAt)) / 1000),
+			toolCalls,
+			lastTool,
+		}));
+		return [{ kind: "subagent_status", text: JSON.stringify(status) }];
+	}
+
 	#settleBackgroundWaiters(arrived: boolean): void {
 		for (const resolve of this.#backgroundWaiters.splice(0)) {
 			resolve(arrived);
@@ -534,6 +573,8 @@ export class PiAgentSession implements AgentSession {
 		request: PrepareRequestContext,
 		signal: AbortSignal | undefined,
 	): Promise<AgentRequestUpdate> {
+		// 圧縮を待つ間に届いた入力は次のリクエストに入るため、待つ前に戻す。
+		this.#subagentStatusAttached = false;
 		await this.#compactIfNeeded(request.context.messages, signal);
 		return { model: this.#agent.state.model, thinkingLevel: this.#agent.state.thinkingLevel };
 	}

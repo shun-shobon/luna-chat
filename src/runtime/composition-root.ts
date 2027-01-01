@@ -282,6 +282,7 @@ export async function startLunaApplication(
 		conversationModel: () => config.current.models.conversation,
 		eventModel: () => config.current.models.event,
 		assistModel: () => config.current.models.voice,
+		subagentModel: (kind) => config.current.models.subagent[kind],
 		describeHome:
 			homeAssistant === undefined ? undefined : async () => await homeAssistant.overview.describe(),
 		logger,

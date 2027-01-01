@@ -40,9 +40,21 @@ const providerUsageSchema = z.object({
 	lastError: errorRecordSchema.nullable(),
 });
 
+const subagentSchema = z.object({
+	id: z.string(),
+	agent: z.enum(["explore", "general"]),
+	title: z.string(),
+	parentLabel: z.string(),
+	model: z.object({ provider: z.string(), model: z.string(), thinking: z.string() }),
+	startedAt: z.string(),
+	toolCalls: z.record(z.string(), z.number()),
+	lastTool: z.string().nullable(),
+});
+
 const agentSchema = z.object({
 	auth: z.enum(["ready", "auth_required", "missing"]),
 	usage: z.array(providerUsageSchema).readonly(),
+	subagents: z.array(subagentSchema).readonly(),
 	lastFailure: errorRecordSchema.nullable(),
 });
 
@@ -216,7 +228,7 @@ const skillLibrarySchema = z.object({
 				name: z.string(),
 				description: z.string(),
 				source: z.enum(["workspace", "user", "builtin"]),
-				sessions: z.array(z.enum(["conversation", "event", "worker"])).readonly(),
+				sessions: z.array(z.enum(["conversation", "event", "worker", "subagent"])).readonly(),
 				filePath: z.string(),
 				usage: z.object({ lastUsedAt: z.string(), uses: z.number() }).nullable(),
 			}),

@@ -80,9 +80,9 @@ describe("SkillCatalog", () => {
 	});
 
 	it.each([
-		["metadata:\n  author: someone", ["conversation", "event", "worker"]],
-		["metadata:", ["conversation", "event", "worker"]],
-		["metadata:\n  luna-sessions: all", ["conversation", "event", "worker"]],
+		["metadata:\n  author: someone", ["conversation", "event", "worker", "subagent"]],
+		["metadata:", ["conversation", "event", "worker", "subagent"]],
+		["metadata:\n  luna-sessions: all", ["conversation", "event", "worker", "subagent"]],
 		["metadata:\n  luna-sessions:\n    - worker", ["worker"]],
 		["metadata:\n  luna-sessions: [conversation, event]", ["conversation", "event"]],
 	])("一覧に載せるセッションの種類を読む: %j", async (frontmatter, sessions) => {
@@ -100,7 +100,7 @@ describe("SkillCatalog", () => {
 		["metadata:\n  luna-session: all", 'Unrecognized key: "luna-session"'],
 		...["worker", "[wroker]", "[all]", "[]", ""].map((value) => [
 			`metadata:\n  luna-sessions: ${value}`,
-			'luna-sessions must be "all" or a list of conversation, event, worker',
+			'luna-sessions must be "all" or a list of conversation, event, worker, subagent',
 		]),
 	])("指定を書き間違えたskillは外して理由を返す: %j", async (frontmatter, reason) => {
 		const { catalog, logger, root } = await createCatalog();
@@ -211,7 +211,7 @@ function skill(
 		name,
 		description,
 		source,
-		sessions: ["conversation", "event", "worker"] as const,
+		sessions: ["conversation", "event", "worker", "subagent"] as const,
 		filePath: join(root, source, name, "SKILL.md"),
 	};
 }

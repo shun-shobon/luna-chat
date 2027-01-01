@@ -1,7 +1,9 @@
 import type {
 	HarnessToolName,
 	ModelSelection,
+	SubagentKind,
 } from "../modules/agent/ports/outbound/agent-session-port";
+import { SUBAGENT_SESSION_INSTRUCTIONS } from "../modules/agent/subagent-instructions";
 import { HOME_ASSISTANT_TOOL_INSTRUCTIONS } from "../modules/home-assistant/home-assistant-instructions";
 import type { LoggerPort } from "../modules/observability/ports/logger-port";
 import { pickTools } from "../modules/tool/application/pick-tools";
@@ -24,6 +26,23 @@ const HARNESS_TOOLS: readonly HarnessToolName[] = [
 	"image_gen",
 	"load_skill",
 ];
+// 結果が後から届くため、最初の実行で応答が確定するHTTPには渡さない。
+const HARNESS_TOOLS_WITH_SUBAGENT: readonly HarnessToolName[] = [...HARNESS_TOOLS, "subagent"];
+
+const EXPLORE_HARNESS_TOOLS: readonly HarnessToolName[] = [
+	"exec_command",
+	"write_stdin",
+	"stop_background",
+	"read",
+	"view_image",
+	"web_run",
+	"load_skill",
+];
+const GENERAL_HARNESS_TOOLS: readonly HarnessToolName[] = [
+	...EXPLORE_HARNESS_TOOLS,
+	"edit",
+	"write",
+];
 
 export type SessionToolProviders = Readonly<{
 	discordRead: ToolProvider;
@@ -41,6 +60,7 @@ export function createSessionProfiles(input: {
 	conversationModel: () => ModelSelection;
 	eventModel: () => ModelSelection;
 	assistModel: () => ModelSelection;
+	subagentModel: (kind: SubagentKind) => ModelSelection;
 	// HAの接続を設定していなければ undefined。
 	describeHome: (() => Promise<string>) | undefined;
 	logger: LoggerPort;
@@ -75,6 +95,10 @@ export function createSessionProfiles(input: {
 		),
 		other: createToolSet(shared, input.logger),
 		worker: createToolSet(shared, input.logger),
+		subagent: createToolSet(
+			[pickTools(providers.discordRead, ["read_message_history", "list_channels"])],
+			input.logger,
+		),
 	};
 	const homeAssistantInstructions =
 		providers.homeAssistant === undefined ? [] : [HOME_ASSISTANT_TOOL_INSTRUCTIONS];
@@ -82,21 +106,37 @@ export function createSessionProfiles(input: {
 	const conversation = (
 		instructions: readonly string[],
 		tools: ToolSet,
+		harnessTools: readonly HarnessToolName[],
 		extra: readonly string[],
 	): SessionProfile => ({
 		developerInstructions: [...instructions, ...extra, ...homeAssistantInstructions],
 		includeWorkspaceInstructions: true,
 		model: input.conversationModel,
 		tools,
-		harnessTools: HARNESS_TOOLS,
+		harnessTools,
 		describeHome: undefined,
 	});
-	const event = (instructions: readonly string[], tools: ToolSet): SessionProfile => ({
+	const event = (
+		instructions: readonly string[],
+		tools: ToolSet,
+		harnessTools: readonly HarnessToolName[],
+	): SessionProfile => ({
 		developerInstructions: [...instructions, ...homeAssistantInstructions],
 		includeWorkspaceInstructions: true,
 		model: input.eventModel,
 		tools,
-		harnessTools: HARNESS_TOOLS,
+		harnessTools,
+		describeHome: undefined,
+	});
+	const subagent = (
+		kind: SubagentKind,
+		harnessTools: readonly HarnessToolName[],
+	): SessionProfile => ({
+		developerInstructions: [SUBAGENT_SESSION_INSTRUCTIONS[kind]],
+		includeWorkspaceInstructions: false,
+		model: () => input.subagentModel(kind),
+		tools: toolSets.subagent,
+		harnessTools,
 		describeHome: undefined,
 	});
 	const instructions = SESSION_DEVELOPER_INSTRUCTIONS;
@@ -106,9 +146,10 @@ export function createSessionProfiles(input: {
 				discord: conversation(
 					instructions.conversation.discord,
 					toolSets.discord,
+					HARNESS_TOOLS_WITH_SUBAGENT,
 					voiceInstructions,
 				),
-				http: conversation(instructions.conversation.http, toolSets.http, []),
+				http: conversation(instructions.conversation.http, toolSets.http, HARNESS_TOOLS, []),
 				assist: {
 					developerInstructions: instructions.conversation.assist,
 					includeWorkspaceInstructions: true,
@@ -119,16 +160,20 @@ export function createSessionProfiles(input: {
 				},
 			},
 			event: {
-				http: event(instructions.event.http, toolSets.http),
-				other: event(instructions.event.other, toolSets.other),
+				http: event(instructions.event.http, toolSets.http, HARNESS_TOOLS),
+				other: event(instructions.event.other, toolSets.other, HARNESS_TOOLS_WITH_SUBAGENT),
 			},
 			worker: {
 				developerInstructions: [...instructions.worker, ...homeAssistantInstructions],
 				includeWorkspaceInstructions: false,
 				model: undefined,
 				tools: toolSets.worker,
-				harnessTools: HARNESS_TOOLS,
+				harnessTools: HARNESS_TOOLS_WITH_SUBAGENT,
 				describeHome: undefined,
+			},
+			subagent: {
+				explore: subagent("explore", EXPLORE_HARNESS_TOOLS),
+				general: subagent("general", GENERAL_HARNESS_TOOLS),
 			},
 		},
 		release: async (ownerId) => {

@@ -22,7 +22,9 @@ type ProfileName =
 	| "conversation.assist"
 	| "event.http"
 	| "event.other"
-	| "worker";
+	| "worker"
+	| "subagent.explore"
+	| "subagent.general";
 
 const HARNESS_TOOLS = ["exec_command", "load_skill"] as const;
 
@@ -128,6 +130,8 @@ describe("createSessionFactory", () => {
 				model: harness.models[kind],
 				tools: [harness.tools[profileName]],
 				harnessTools: HARNESS_TOOLS,
+				subagentOrigin: undefined,
+				createSubagentSpec: undefined,
 				fastMode: expect.any(Function),
 			});
 			expect(harness.toolSets[profileName].bind).toHaveBeenCalledWith({
@@ -288,6 +292,39 @@ describe("createSessionFactory", () => {
 		});
 	});
 
+	it("subagentを渡すプロファイルでは、種類のプロファイルで子のセッションを組み立てる", async () => {
+		const harness = createHarness(await createWorkspace({ "LUNA.md": "I am Luna." }), {
+			harnessTools: ["subagent"],
+		});
+		const origin = conversationOrigin("home_assistant:assist:device:d1", "home_assistant");
+		harness.fastOrigins.push(origin);
+		await harness.open(origin);
+		const parent = harness.agent.open.mock.calls[0]?.[0];
+
+		const child = parent?.createSubagentSpec?.("explore", {
+			parentSessionId: "session-1",
+			title: "調べ物",
+		});
+
+		expect(child).toMatchObject({
+			kind: "subagent",
+			label: "subagent:explore",
+			systemPrompt: "subagent.explore PROTOCOL",
+			model: harness.models.subagent,
+			tools: [harness.tools["subagent.explore"]],
+			subagentOrigin: { parentSessionId: "session-1", title: "調べ物" },
+			createSubagentSpec: undefined,
+		});
+		// 親の人格・記憶と高速モードは引き継がない。
+		expect(child?.promptSections()).toEqual({ skills: "SKILLS" });
+		expect(child?.fastMode()).toBe(false);
+		expect(harness.readSkillList).toHaveBeenLastCalledWith("subagent");
+		expect(harness.toolSets["subagent.explore"].bind).toHaveBeenCalledWith({
+			ownerId: "owner-2",
+			origin,
+		});
+	});
+
 	it("ランタイムがセッションを開けなければ失敗を返す", async () => {
 		const harness = createHarness(await createWorkspace({}));
 		harness.agent.open.mockImplementationOnce(() => {
@@ -330,6 +367,7 @@ function createHarness(workspaceDir: string, assist: Partial<SessionProfile> = {
 		conversation: model("conversation"),
 		event: model("event"),
 		worker: model("worker"),
+		subagent: model("subagent"),
 	};
 	const tools = byProfile(tool);
 	const toolSets = byProfile((name) => toolSet(tools[name]));
@@ -358,6 +396,10 @@ function createHarness(workspaceDir: string, assist: Partial<SessionProfile> = {
 				other: profile("event.other", "event"),
 			},
 			worker: profile("worker", "worker"),
+			subagent: {
+				explore: profile("subagent.explore", "subagent"),
+				general: profile("subagent.general", "subagent"),
+			},
 		},
 		readSkillList,
 		trackConversationMemory,
@@ -408,6 +450,8 @@ function byProfile<T>(create: (name: ProfileName) => T): Record<ProfileName, T> 
 		"event.http": create("event.http"),
 		"event.other": create("event.other"),
 		worker: create("worker"),
+		"subagent.explore": create("subagent.explore"),
+		"subagent.general": create("subagent.general"),
 	};
 }
 

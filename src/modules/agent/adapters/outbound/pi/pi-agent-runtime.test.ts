@@ -37,6 +37,7 @@ import { PiAgentRuntime } from "./pi-agent-runtime";
 import type { HarnessToolContext } from "./pi-agent-runtime";
 import type { HarnessToolSet } from "./pi-agent-session";
 import { SessionBusyError, SessionClosedError } from "./pi-agent-session";
+import type { RunningSubagent } from "./subagent-pool";
 
 const NOW = new Date("2026-11-14T12:00:00+09:00");
 const temporaryDirectories: string[] = [];
@@ -67,6 +68,7 @@ type Setup = Readonly<{
 	backgroundCount: { value: number };
 	hasCredentials: { value: boolean };
 	logger: RecordingLogger;
+	runningSubagents: { value: readonly RunningSubagent[] };
 	sessionSettings: ReturnType<typeof vi.fn>;
 	prepareRequest: Mock<PrepareRequest>;
 }>;
@@ -95,6 +97,7 @@ async function setup(
 	const scratchRoot = path.join(transcriptDir, "scratch");
 	const harnessContexts: HarnessToolContext[] = [];
 	const backgroundCount = { value: 0 };
+	const runningSubagents: Setup["runningSubagents"] = { value: [] };
 	const harnessBackground = {
 		count: () => backgroundCount.value,
 		stopAll: async () => {
@@ -124,6 +127,7 @@ async function setup(
 			return {
 				tools: options.harnessTools ?? [],
 				background: harnessBackground,
+				runningSubagents: () => runningSubagents.value,
 				dispose: harnessDispose,
 			};
 		},
@@ -154,6 +158,7 @@ async function setup(
 		backgroundCount,
 		hasCredentials,
 		logger,
+		runningSubagents,
 		sessionSettings,
 		prepareRequest,
 	};
@@ -169,6 +174,8 @@ function spec(overrides: Partial<AgentSessionSpec> = {}): AgentSessionSpec {
 		model: { provider: "faux", model: "faux-1", thinking: "off" },
 		tools: [],
 		harnessTools: [],
+		subagentOrigin: undefined,
+		createSubagentSpec: undefined,
 		fastMode: () => false,
 		...overrides,
 	};
@@ -608,6 +615,109 @@ describe("バックグラウンド実行", () => {
 		const waitingClose = closed.waitForBackground();
 		await closed.close();
 		await expect(waitingClose).resolves.toBe(false);
+	});
+});
+
+describe("サブエージェントの状況", () => {
+	const running: RunningSubagent = {
+		id: "child-1",
+		agent: "explore",
+		title: "規格を比べる",
+		startedAt: new Date(NOW.getTime() - 120_000).toISOString(),
+		toolCalls: { web_run: 7 },
+		lastTool: "web_run",
+	};
+	const statusOf = (messages: readonly Message[]) =>
+		texts(messages, "user").filter((text) => text.includes('kind="subagent_status"'));
+
+	it("動いている間の入力に、経過時間と呼び出し回数を1件だけ添える", async () => {
+		const { runtime, faux, runningSubagents } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		const talk = tool("talk", async () => {
+			session.steer(input("まだ？"));
+			session.steer(input("おーい"));
+			return { text: "ok", images: [], isError: false };
+		});
+		faux.setResponses([
+			(context, _options, _state, model) => {
+				requests.push({ context, model: model.id });
+				return fauxAssistantMessage([fauxToolCall("talk", { value: "x" })], {
+					stopReason: "toolUse",
+				});
+			},
+			capture(requests, "調べてるよ"),
+		]);
+		const session = runtime.open(spec({ tools: [talk] }));
+		runningSubagents.value = [running];
+
+		await session.run([input("どう？")]);
+
+		expect(statusOf(requests[0]?.context.messages ?? [])).toEqual([
+			`<luna_input kind="subagent_status">\n現在 2026-11-14 12:00 JST（土）\n${JSON.stringify([
+				{
+					id: "child-1",
+					agent: "explore",
+					title: "規格を比べる",
+					elapsedSeconds: 120,
+					toolCalls: { web_run: 7 },
+					lastTool: "web_run",
+				},
+			])}\n</luna_input>`,
+		]);
+		// 2つの割り込みは同じリクエストに入るので、増えるのは1件だけになる。
+		expect(statusOf(requests[1]?.context.messages ?? [])).toHaveLength(2);
+	});
+
+	it("動いていなければ添えない", async () => {
+		const { runtime, faux } = await setup();
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([capture(requests, "はい")]);
+
+		await runtime.open(spec()).run([input("どう？")]);
+
+		expect(statusOf(requests[0]?.context.messages ?? [])).toEqual([]);
+	});
+
+	it("始めた子のセッションを、親と結び付けて記録と状態に載せる", async () => {
+		const { runtime, harnessContexts, runningSubagents, transcriptDir } = await setup();
+		runtime.open(
+			spec({
+				createSubagentSpec: (agent, subagentOrigin) =>
+					spec({ kind: "subagent", label: `subagent:${agent}`, subagentOrigin }),
+			}),
+		);
+		const parentId = harnessContexts[0]?.sessionId;
+		const child = harnessContexts[0]?.openSubagent("explore", "規格を比べる");
+		if (child === undefined) throw new Error("No subagent");
+		// 親と子で同じ汎用ツールの偽物を使うため、子の分は重ねて数えない。
+		runningSubagents.value = [{ ...running, id: child.id }];
+
+		expect(runtime.status().subagents[0]).toEqual({
+			...running,
+			id: child.id,
+			parentLabel: "テスト会話",
+			model: { provider: "faux", model: "faux-1", thinking: "off" },
+		});
+
+		runningSubagents.value = [];
+		await child.close();
+		const [opened] = await readTranscript(transcriptDir, child.id);
+		expect(opened).toMatchObject({
+			type: "session_open",
+			kind: "subagent",
+			label: "subagent:explore",
+			parentSessionId: parentId,
+			title: "規格を比べる",
+		});
+	});
+
+	it("子を組み立てられないセッションからは始められない", async () => {
+		const { runtime, harnessContexts } = await setup();
+		runtime.open(spec());
+
+		expect(() => harnessContexts[0]?.openSubagent("explore", "x")).toThrow(
+			"Session cannot start subagents",
+		);
 	});
 });
 
@@ -1348,6 +1458,7 @@ describe("モデルと状態", () => {
 
 		expect(runtime.status()).toEqual({
 			auth: "ready",
+			subagents: [],
 			usage: [
 				{ provider: "claude-code", usage: null, lastError: null },
 				{ provider: "openai-codex", usage, lastError: null },
