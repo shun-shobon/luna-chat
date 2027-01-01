@@ -338,6 +338,7 @@ export class VoiceSession {
 		reply.controller.abort();
 		const spoken = reply.speech.cancel();
 		this.#recordSaid(reply, spoken);
+		if (reply.trigger.kind === "report" && spoken.played.length === 0) this.#unreadReport = true;
 		return spoken;
 	}
 

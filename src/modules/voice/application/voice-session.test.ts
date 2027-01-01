@@ -779,6 +779,35 @@ describe("VoiceSession", () => {
 			expect(call(front, 0).prompt).toContain("A new backstage report arrived");
 		});
 
+		it("声に出す前に人が話し始めて報告を捨てたら、その人に答えてから改めて伝える", async () => {
+			const { session, front, playback, speak, commitTurn } = setup();
+			session.report("明日の東京は晴れ");
+			await settleMicrotasks();
+
+			await speak("42", "ルナ、こんにちは");
+			expect(call(front, 0).signal.aborted).toBe(true);
+			call(front, 1).end();
+			await commitTurn();
+
+			expect(playback.plays).toEqual([]);
+			expect(call(front, 2).prompt).toContain("A new backstage report arrived");
+		});
+
+		it("一文でも声に出した報告は、途中で止められても繰り返さない", async () => {
+			const { session, front, speak, commitTurn, finishPlaying } = setup();
+			session.report("明日の東京は晴れ");
+			await settleMicrotasks();
+			call(front, 0).say("明日は晴れだって。傘はいらないよ。");
+			await settleMicrotasks();
+			await finishPlaying();
+
+			await speak("42", "そっか、ありがとう");
+			call(front, 1).end();
+			await commitTurn();
+
+			expect(front.calls).toHaveLength(2);
+		});
+
 		it("表が話している間に届いた報告は、話し終えてから伝える", async () => {
 			const { session, front, speak, commitTurn, finishPlaying } = setup();
 			await speak("42", "ルナ、こんにちは");
