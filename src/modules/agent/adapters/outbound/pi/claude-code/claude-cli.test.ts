@@ -830,6 +830,24 @@ describe("runClaudeRequest", () => {
 		expect(cachedClaudeProcessCount()).toBe(0);
 	}, 10_000);
 
+	it("作業ディレクトリに入れず起動できなければ、時間切れを待たずに失敗する", async () => {
+		const fake = await fakeClaude(STREAMING_FAKE);
+		await expect(
+			runClaudeRequest({
+				model: "claude-sonnet-5-5",
+				cwd: join(fake.root, "missing"),
+				frames: [userFrame("hi")],
+				systemPrompt: "system",
+				manifest: [],
+				extraBody: { tools: [] },
+				env: fake.env,
+				sessionId: "unlaunchable",
+				timeoutMs: 60_000,
+			}),
+		).rejects.toThrow("ENOENT");
+		expect(cachedClaudeProcessCount()).toBe(0);
+	}, 5_000);
+
 	it("stream-json として読めない出力は不正な応答として失敗する", async () => {
 		const fake = await fakeClaude(STREAMING_FAKE);
 		await expect(

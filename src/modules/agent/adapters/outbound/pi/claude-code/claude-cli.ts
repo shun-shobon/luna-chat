@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -879,6 +880,8 @@ class ClaudeProcess {
 				stdio: ["pipe", "pipe", "pipe"],
 			});
 			child = spawned;
+			// 起動に失敗すると標準入出力も壊れ、読み書きの完了を待ち続けることがある。起動できたことを確かめてから使う。
+			await once(spawned, "spawn");
 			const queue = new AsyncQueue<NativeOutputEvent>();
 			const reader = createInterface({ input: spawned.stdout, crlfDelay: Infinity });
 			const readTask = (async () => {
