@@ -201,6 +201,8 @@ describe("EventExecutor", () => {
 		]);
 		harness.session.phase = "retry_wait";
 		expect(harness.executor.snapshot()).toMatchObject([{ phase: "retry_wait" }]);
+		harness.session.phase = "compacting";
+		expect(harness.executor.snapshot()).toMatchObject([{ phase: "compacting" }]);
 		harness.session.phase = "running";
 		harness.session.finish({ status: "completed", finalText: null });
 

@@ -19,7 +19,7 @@ export type EventExecutionStatus = Readonly<{
 	eventId: string;
 	eventSource: string;
 	eventType: string;
-	phase: "opening" | "running" | "retry_wait";
+	phase: "opening" | "running" | "retry_wait" | "compacting";
 	startedAt: string;
 	subject: string | null;
 	sessionId: string | null;

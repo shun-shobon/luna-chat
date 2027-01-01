@@ -8,7 +8,7 @@ const modelSelectionSchema = z.object({
 	model: z.string().min(1),
 });
 
-// セッション記録の行のうち、使用量の集計に使う3種類だけを読む。それ以外の行は検証に失敗させて飛ばす。
+// セッション記録の行のうち、使用量の集計に使う種類だけを読む。それ以外の行は検証に失敗させて飛ばす。
 const transcriptEntrySchema = z.discriminatedUnion("type", [
 	z.object({
 		// 止まった作業エージェントの続きは、同じファイルに session_restore を追記して再開する。
@@ -29,6 +29,12 @@ const transcriptEntrySchema = z.discriminatedUnion("type", [
 			// PI形式の usage だけを数え、プロバイダーの生レスポンスにある使用量は見ない。
 			usage: tokenCountsSchema,
 		}),
+	}),
+	z.object({
+		// 会話を要約させたリクエスト。応答は会話に入らず、message の行には残らない。
+		type: z.literal("compaction"),
+		model: modelSelectionSchema,
+		usage: tokenCountsSchema,
 	}),
 ]);
 
@@ -104,6 +110,11 @@ export class TranscriptUsage {
 				// 応答にモデル名があればそれを、なければ直前に選ばれていたモデルを使う。
 				const model = formatModelName(message) ?? this.#currentModel;
 				this.#tally.add({ model, kind: this.#kind, ...message.usage });
+				return;
+			}
+			case "compaction": {
+				const { model, usage } = entry.data;
+				this.#tally.add({ model: formatModelName(model), kind: this.#kind, ...usage });
 				return;
 			}
 			default: {

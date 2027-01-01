@@ -29,6 +29,7 @@ import { readWorkspaceConfig } from "../modules/workspace/adapters/config-toml";
 import { resolveLunaHome } from "../modules/workspace/adapters/initialize-workspace";
 import { readWorkspaceBaseInstructions } from "../modules/workspace/application/workspace-instructions";
 import {
+	COMPACTION_SETTINGS,
 	createAgentModels,
 	createChatGptBackend,
 	createReplayHarnessTools,
@@ -107,7 +108,7 @@ export async function runReplay(input: {
 		retryDelaysMs: [15_000],
 		sessionSettings: () => ({
 			requestTimeoutMs: input.requestTimeoutMs,
-			compaction: { reserveTokens: 16_384, keepRecentTokens: 20_000 },
+			compaction: COMPACTION_SETTINGS,
 		}),
 		createHarnessTools: (spec, context) =>
 			createReplayHarnessTools(spec, context, input.backend, loadSkill, record),

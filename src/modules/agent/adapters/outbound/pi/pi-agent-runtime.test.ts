@@ -72,8 +72,9 @@ async function setup(
 	options: {
 		models?: FauxModelDefinition[];
 		retryDelaysMs?: number[];
-		reserveTokens?: number;
+		minReserveTokens?: number;
 		keepRecentTokens?: number;
+		summaryTokens?: number;
 		harnessTools?: HarnessToolSet["tools"];
 	} = {},
 ): Promise<Setup> {
@@ -103,8 +104,9 @@ async function setup(
 	const sessionSettings = vi.fn(() => ({
 		requestTimeoutMs: 60_000,
 		compaction: {
-			reserveTokens: options.reserveTokens ?? 16_384,
+			minReserveTokens: options.minReserveTokens ?? 16_384,
 			keepRecentTokens: options.keepRecentTokens ?? 20_000,
+			summaryTokens: options.summaryTokens ?? 100,
 		},
 	}));
 	const runtime = new PiAgentRuntime({
@@ -869,112 +871,329 @@ describe("エラーと再試行", () => {
 });
 
 describe("圧縮", () => {
-	const bigText = (label: string) => `${label}:${"あいうえお".repeat(800)}`;
+	// 10000トークンを超えたら圧縮する。bigText は約15000トークンで、引き継ぎに残る原文の上限より長い。
+	const compactionOptions = {
+		models: [{ id: "faux-1", contextWindow: 60_000 }],
+		minReserveTokens: 50_000,
+		keepRecentTokens: 1,
+	};
+	const bigText = (label: string) => `${label}:${"あいうえお".repeat(12_000)}`;
 
-	it("直近の usage が上限を超えたら、モデルを呼ばずに古い部分を引き継ぎへ置き換える", async () => {
-		const { runtime, faux, transcriptDir } = await setup({
-			models: [{ id: "faux-1", contextWindow: 1_000 }],
-			reserveTokens: 200,
-			keepRecentTokens: 50,
-		});
+	it("基準を超えたら、送っていた会話の末尾に指示を足して要約させ、古い部分を引き継ぎへ置き換える", async () => {
+		const { runtime, faux, transcriptDir } = await setup(compactionOptions);
 		const requests: { context: TranscriptContext; model: string }[] = [];
 		const session = runtime.open(spec());
 		faux.setResponses([
 			capture(requests, "了解1"),
+			capture(requests, "これまでの要約"),
 			capture(requests, "了解2"),
 			capture(requests, "了解3"),
 		]);
 
 		await session.run([input(bigText("A"))]);
-		await session.run([input(bigText("C"))]);
+		await session.run([input("C")]);
 		await session.run([input("D")]);
 		await session.close();
 
-		expect(faux.state.callCount).toBe(3);
-		const afterCompaction = requests[1]?.context.messages ?? [];
-		expect(afterCompaction.map((message) => message.role)).toEqual(["system", "user", "user"]);
-		const userTexts = texts(afterCompaction, "user");
-		expect(userTexts[0]).toContain(
+		const [first, summary, second, third] = requests.map((request) => request.context.messages);
+		expect(summary?.slice(0, first?.length)).toEqual(first);
+		expect(summary?.map((message) => message.role)).toEqual([
+			"system",
+			"user",
+			"assistant",
+			"user",
+		]);
+		expect(texts(summary ?? [], "user").at(-1)).toContain("Reply with the summary only.");
+		expect(second?.map((message) => message.role)).toEqual(["system", "user", "user"]);
+		const [handoff, unread] = texts(second ?? [], "user");
+		expect(handoff).toContain("<summary>\nこれまでの要約\n</summary>");
+		expect(handoff).toContain("[discord_message 2026-11-14 12:00 JST（土）] A:あいう");
+		expect(handoff).toContain(
 			`Complete record: ${path.join(transcriptDir, formatLocalDate(NOW), `${session.id}.jsonl`)}\n`,
 		);
-		expect(userTexts[0]).toContain("[input discord_message 2026-11-14 12:00 JST（土）] A:あいう");
-		expect(userTexts[0]).toContain("[you] 了解1");
-		expect(userTexts[0]).not.toContain("C:あいう");
-		expect(userTexts[1]).toContain("C:あいう");
+		expect(unread).toContain("\nC\n");
+		expect(texts(third ?? [], "user")[0]).toBe(handoff);
 
 		const transcript = await readTranscript(transcriptDir, session.id);
-		expect(transcript.find((line) => line.type === "compaction")).toMatchObject({
-			firstKeptIndex: 3,
-		});
-		const recordedInputs = transcript.flatMap((line) => {
-			const parsed = z
-				.object({ message: z.object({ role: z.literal("luna_input"), text: z.string() }) })
-				.safeParse(line);
-			return parsed.success ? [parsed.data.message.text.slice(0, 2)] : [];
-		});
-		expect(recordedInputs).toEqual(["A:", "C:", "D"]);
+		expect(transcript.filter((line) => line.type === "compaction")).toEqual([
+			expect.objectContaining({
+				firstKeptIndex: 3,
+				summary: "これまでの要約",
+				model: { provider: "faux", model: "faux-1" },
+				usage: expect.objectContaining({ cacheRead: expect.any(Number) }),
+			}),
+		]);
+		expect(JSON.stringify(transcript)).not.toContain("Reply with the summary only.");
 	});
 
-	it("圧縮を重ねても、引き継ぎは元のメッセージから作り直す", async () => {
-		const { runtime, faux } = await setup({
-			models: [{ id: "faux-1", contextWindow: 1_000 }],
-			reserveTokens: 200,
-			keepRecentTokens: 50,
+	it("ツールを呼びながら続ける作業の途中でも圧縮し、読んでいない結果を原文で残して続ける", async () => {
+		const look = tool("look", async () => ({ text: "結果の原文", images: [], isError: false }));
+		const { runtime, faux } = await setup(compactionOptions);
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		const session = runtime.open(spec({ tools: [look] }));
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("look", { value: "1" }, { id: "call-1" })], {
+				stopReason: "toolUse",
+			}),
+			capture(requests, "途中の要約"),
+			capture(requests, "終わった"),
+		]);
+
+		await expect(session.run([input(bigText("A"))])).resolves.toEqual({
+			status: "completed",
+			finalText: "終わった",
 		});
+
+		const [summary, resumed] = requests.map((request) => request.context.messages);
+		expect(summary?.map((message) => message.role)).toEqual(["system", "user", "user"]);
+		expect(resumed?.map((message) => message.role)).toEqual([
+			"system",
+			"user",
+			"assistant",
+			"toolResult",
+		]);
+		expect(toolResults(resumed ?? [])[0]?.content).toEqual([{ type: "text", text: "結果の原文" }]);
+	});
+
+	it("2回目は前回の引き継ぎごと要約させ、入力の原文は元の入力から作り直す", async () => {
+		const { runtime, faux } = await setup(compactionOptions);
 		const requests: { context: TranscriptContext; model: string }[] = [];
 		faux.setResponses([
-			capture(requests, "了解1"),
-			capture(requests, "了解2"),
+			fauxAssistantMessage("了解1"),
+			fauxAssistantMessage("要約1"),
+			fauxAssistantMessage("了解2"),
+			capture(requests, "要約2"),
 			capture(requests, "了解3"),
 		]);
 		const session = runtime.open(spec());
 
 		await session.run([input(bigText("A"))]);
 		await session.run([input(bigText("B"))]);
-		await session.run([input(bigText("C"))]);
+		await session.run([input("C")]);
 
-		const userTexts = texts(requests[2]?.context.messages ?? [], "user");
-		expect(userTexts).toHaveLength(2);
-		expect(userTexts[0]?.match(/Complete record:/gu)).toHaveLength(1);
-		for (const expected of ["A:あいう", "[you] 了解1", "B:あいう", "[you] 了解2"]) {
-			expect(userTexts[0]).toContain(expected);
-		}
-		expect(userTexts[1]).toContain("C:あいう");
+		const [summary, resumed] = requests.map((request) => texts(request.context.messages, "user"));
+		expect(summary?.[0]).toContain("<summary>\n要約1\n</summary>");
+		const [handoff, ...rest] = resumed ?? [];
+		expect(handoff).toContain("<summary>\n要約2\n</summary>");
+		expect(handoff).not.toContain("要約1");
+		expect(handoff).toContain("A:あいう");
+		expect(handoff).toContain("B:あいう");
+		expect(rest).toHaveLength(1);
 	});
 
-	it("まだ読んでいない入力は、直近に残す量を超えても引き継ぎに回さない", async () => {
-		const { runtime, faux } = await setup({
-			models: [{ id: "faux-1", contextWindow: 1_000 }],
-			reserveTokens: 200,
-			keepRecentTokens: 50,
-		});
+	it("まだ読んでいない入力は、要約にも引き継ぎにも回さず原文で送る", async () => {
+		const { runtime, faux } = await setup(compactionOptions);
 		const requests: { context: TranscriptContext; model: string }[] = [];
-		faux.setResponses([capture(requests, "了解1"), capture(requests, "了解2")]);
+		faux.setResponses([
+			fauxAssistantMessage("了解1"),
+			capture(requests, "要約"),
+			capture(requests, "了解2"),
+		]);
 		const session = runtime.open(spec());
 
 		await session.run([input(bigText("A"))]);
 		await session.run([input(bigText("B")), input(bigText("C"))]);
 
-		const [handoff, ...rest] = texts(requests[1]?.context.messages ?? [], "user");
+		const [summary, resumed] = requests.map((request) => texts(request.context.messages, "user"));
+		expect(summary?.join("")).not.toContain("B:あいう");
+		const [handoff, ...rest] = resumed ?? [];
 		expect(handoff).not.toContain("B:あいう");
 		expect(rest.map((text) => text.split("\n").at(-2)?.slice(0, 2))).toEqual(["B:", "C:"]);
 	});
 
-	it("切れる位置がなければ警告を残し、そのまま送る", async () => {
+	it("切れる位置がなければ警告を残し、要約させずに送る", async () => {
 		const { runtime, faux, logger } = await setup({
-			models: [{ id: "faux-1", contextWindow: 1_000 }],
-			reserveTokens: 200,
+			...compactionOptions,
 			keepRecentTokens: 100_000,
 		});
 		const requests: { context: TranscriptContext; model: string }[] = [];
-		faux.setResponses([capture(requests, "了解1"), capture(requests, "了解2")]);
+		faux.setResponses([fauxAssistantMessage("了解1"), capture(requests, "了解2")]);
 		const session = runtime.open(spec());
 
 		await session.run([input(bigText("A"))]);
 		await session.run([input("B")]);
 
-		expect(texts(requests[1]?.context.messages ?? [], "user")[0]).toContain("\nA:あいう");
+		expect(texts(requests[0]?.context.messages ?? [], "user")[0]).toContain("\nA:あいう");
 		expect(logger.entries.map((entry) => entry.event)).toContain("agent.pi.compaction_skipped");
+	});
+
+	it.each([
+		["ツールを呼んだ", fauxAssistantMessage([fauxToolCall("look", { value: "1" })])],
+		["本文のない", fauxAssistantMessage([])],
+		["途中で切れた", fauxAssistantMessage("途中ま", { stopReason: "length" })],
+	])("%s応答は要約に使わず、やり直す", async (_label, unusable) => {
+		const { runtime, faux } = await setup(compactionOptions);
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([
+			fauxAssistantMessage("了解1"),
+			unusable,
+			fauxAssistantMessage("やり直した要約"),
+			capture(requests, "了解2"),
+		]);
+		const session = runtime.open(spec());
+
+		await session.run([input(bigText("A"))]);
+		await expect(session.run([input("B")])).resolves.toEqual({
+			status: "completed",
+			finalText: "了解2",
+		});
+
+		expect(texts(requests[0]?.context.messages ?? [], "user")[0]).toContain("やり直した要約");
+	});
+
+	it("要約をやり直しても作れなければ、実行を失敗にする", async () => {
+		const { runtime, faux, transcriptDir } = await setup({
+			...compactionOptions,
+			retryDelaysMs: [1],
+		});
+		faux.setResponses([
+			fauxAssistantMessage("了解1"),
+			fauxAssistantMessage([]),
+			fauxAssistantMessage([]),
+		]);
+		const session = runtime.open(spec());
+
+		await session.run([input(bigText("A"))]);
+		await expect(session.run([input("B")])).resolves.toEqual({
+			status: "failed",
+			reason: "transient_exhausted",
+			message: "Unusable compaction summary: the reply has no text",
+		});
+
+		await session.close();
+		const transcript = await readTranscript(transcriptDir, session.id);
+		expect(transcript.map((line) => line.type)).not.toContain("compaction");
+	});
+
+	it("要約の依頼が一時的でない理由で失敗したら、やり直さずに実行を失敗にする", async () => {
+		const { runtime, faux } = await setup(compactionOptions);
+		faux.setResponses([fauxAssistantMessage("了解1"), errorStep("Invalid schema for function")]);
+		const session = runtime.open(spec());
+
+		await session.run([input(bigText("A"))]);
+
+		await expect(session.run([input("B")])).resolves.toMatchObject({
+			status: "failed",
+			reason: "fatal",
+			message: "Invalid schema for function",
+		});
+		expect(faux.state.callCount).toBe(2);
+	});
+
+	it("文脈長の超過で断られたら、基準に届いていなくても圧縮して送り直す", async () => {
+		const { runtime, faux } = await setup({ ...compactionOptions, minReserveTokens: 100 });
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		faux.setResponses([
+			fauxAssistantMessage("了解1"),
+			errorStep("prompt is too long: 1004937 tokens > 1000000 maximum"),
+			fauxAssistantMessage("要約"),
+			capture(requests, "了解2"),
+		]);
+		const session = runtime.open(spec());
+
+		await session.run([input(bigText("A"))]);
+		await expect(session.run([input("B")])).resolves.toEqual({
+			status: "completed",
+			finalText: "了解2",
+		});
+
+		const [handoff, unread] = texts(requests[0]?.context.messages ?? [], "user");
+		expect(handoff).toContain("<summary>\n要約\n</summary>");
+		expect(unread).toContain("\nB\n");
+	});
+
+	it("圧縮しても文脈長の超過で断られたら、失敗にする", async () => {
+		const { runtime, faux } = await setup({ ...compactionOptions, minReserveTokens: 100 });
+		faux.setResponses([
+			fauxAssistantMessage("了解1"),
+			errorStep("prompt is too long"),
+			fauxAssistantMessage("要約"),
+			errorStep("prompt is too long"),
+		]);
+		const session = runtime.open(spec());
+
+		await session.run([input(bigText("A"))]);
+
+		await expect(session.run([input("B")])).resolves.toMatchObject({
+			status: "failed",
+			reason: "fatal",
+		});
+		expect(faux.state.callCount).toBe(4);
+	});
+
+	it("要約の依頼も文脈長の超過で断られ続けたら、失敗にする", async () => {
+		const { runtime, faux } = await setup(compactionOptions);
+		faux.setResponses([
+			fauxAssistantMessage("了解1"),
+			errorStep("prompt is too long"),
+			errorStep("prompt is too long"),
+		]);
+		const session = runtime.open(spec());
+
+		await session.run([input(bigText("A"))]);
+
+		await expect(session.run([input("B")])).resolves.toMatchObject({
+			status: "failed",
+			reason: "fatal",
+		});
+		expect(faux.state.callCount).toBe(3);
+	});
+
+	it("要約を待つ間は圧縮中とし、届いた入力は圧縮の後に渡す", async () => {
+		const { runtime, faux } = await setup(compactionOptions);
+		const requests: { context: TranscriptContext; model: string }[] = [];
+		const started = Promise.withResolvers<void>();
+		const summary = Promise.withResolvers<void>();
+		faux.setResponses([
+			fauxAssistantMessage("了解1"),
+			async () => {
+				started.resolve();
+				await summary.promise;
+				return fauxAssistantMessage("要約");
+			},
+			capture(requests, "了解2"),
+			capture(requests, "了解3"),
+		]);
+		const session = runtime.open(spec());
+		await session.run([input(bigText("A"))]);
+
+		const run = session.run([input("B")]);
+		await started.promise;
+		expect(session.status().phase).toBe("compacting");
+		session.steer(input("割り込み"));
+		summary.resolve();
+
+		await expect(run).resolves.toEqual({ status: "completed", finalText: "了解3" });
+		const sent = texts(requests.at(-1)?.context.messages ?? [], "user");
+		expect(sent[0]).not.toContain("割り込み");
+		expect(sent.at(-1)).toContain("\n割り込み\n");
+	});
+
+	it("要約を待つ間に中断したら、圧縮せずに終える", async () => {
+		const { runtime, faux, transcriptDir } = await setup(compactionOptions);
+		const started = Promise.withResolvers<void>();
+		const summary = Promise.withResolvers<void>();
+		faux.setResponses([
+			fauxAssistantMessage("了解1"),
+			async () => {
+				started.resolve();
+				await summary.promise;
+				return fauxAssistantMessage("要約");
+			},
+		]);
+		const session = runtime.open(spec());
+		await session.run([input(bigText("A"))]);
+
+		const run = session.run([input("B")]);
+		await started.promise;
+		const aborted = session.abort();
+		summary.resolve();
+		await aborted;
+
+		await expect(run).resolves.toEqual({ status: "aborted" });
+		await session.close();
+		const transcript = await readTranscript(transcriptDir, session.id);
+		expect(transcript.map((line) => line.type)).not.toContain("compaction");
 	});
 });
 
@@ -1437,23 +1656,24 @@ describe("記録からの再開", () => {
 		expect(toolResults(sent).map((message) => message.toolCallId)).toEqual(["call-1"]);
 	});
 
-	it("圧縮の引き継ぎを作り直し、開き直しを重ねても切り口の位置がずれない", async () => {
-		const bigText = (label: string) => `${label}:${"あいうえお".repeat(800)}`;
+	it("圧縮の引き継ぎを記録の要約から作り直し、開き直しを重ねても要約し直さない", async () => {
+		const bigText = (label: string) => `${label}:${"あいうえお".repeat(12_000)}`;
 		const { runtime, faux } = await setup({
-			models: [{ id: "faux-1", contextWindow: 1_000 }],
-			reserveTokens: 200,
-			keepRecentTokens: 50,
+			models: [{ id: "faux-1", contextWindow: 60_000 }],
+			minReserveTokens: 50_000,
+			keepRecentTokens: 1,
 		});
 		const requests: { context: TranscriptContext; model: string }[] = [];
 		faux.setResponses([
 			fauxAssistantMessage("了解1"),
+			fauxAssistantMessage("要約"),
+			errorStep("Invalid schema for function"),
 			capture(requests, "了解2"),
-			fauxAssistantMessage("了解3"),
-			capture(requests, "了解4"),
+			capture(requests, "了解3"),
 		]);
 		const first = runtime.open(spec());
 		await first.run([input(bigText("A"))]);
-		await first.run([input(bigText("C"))]);
+		await first.run([input("C")]);
 		await first.close();
 		const second = await runtime.restore(spec(), first.id);
 		await second?.run([input("D")]);
@@ -1464,9 +1684,10 @@ describe("記録からの再開", () => {
 
 		const beforeRestore = texts(requests[0]?.context.messages ?? [], "user");
 		const [handoff, ...rest] = texts(requests[1]?.context.messages ?? [], "user");
+		expect(handoff).toContain("<summary>\n要約\n</summary>");
 		expect(handoff).toContain(`${first.id}.jsonl\n`);
 		expect(handoff).toBe(beforeRestore[0]);
-		expect(rest.map((text) => text.split("\n").at(-2)?.slice(0, 2))).toEqual(["C:", "D", "E"]);
+		expect(rest.map((text) => text.split("\n").at(-2))).toEqual(["C", "D", "E"]);
 	});
 
 	it("形式に合わない記録は例外にする", async () => {
@@ -1481,11 +1702,20 @@ describe("記録からの再開", () => {
 			messageRecord(lunaInput("依頼")),
 		]);
 		await writeTranscript(transcriptDir, "unknown", [openRecord, { type: "mystery" }]);
+		await writeTranscript(transcriptDir, "no-summary", [
+			openRecord,
+			messageRecord(oldSystem),
+			messageRecord(lunaInput("依頼")),
+			{ type: "compaction", at: NOW.toISOString(), firstKeptIndex: 1 },
+		]);
 		await appendFile(transcriptPath(transcriptDir, "unknown"), "");
 
 		await expect(runtime.restore(spec(), "old")).rejects.toThrow("Invalid transcript message");
 		await expect(runtime.restore(spec(), "no-system")).rejects.toThrow(
 			"Transcript does not start with a system message",
+		);
+		await expect(runtime.restore(spec(), "no-summary")).rejects.toThrow(
+			"Invalid transcript record at line 4",
 		);
 		await expect(runtime.restore(spec(), "unknown")).rejects.toThrow(
 			"Invalid transcript record at line 2",
