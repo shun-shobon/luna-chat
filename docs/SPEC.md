@@ -2,20 +2,20 @@
 
 本書は、Lunaの外部仕様のうち機能をまたぐもの（責務、信頼境界、入力の形式、会話セッション、ワークスペース、設定、記録、エラー時の挙動）を定める。内部設計の全体像は [ARCHITECTURE.md](./ARCHITECTURE.md) にある。機能ごとの仕様と設計は次のファイルに分けている。
 
-| ファイル                                 | 内容                                                                            |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| [discord.md](./discord.md)               | Discordの受付条件、集約と順序制御、スラッシュコマンド、編集・削除とリアクション |
-| [agent.md](./agent.md)                   | モデルの提供元、システムプロンプト、再試行と圧縮、認証と使用枠、再生            |
-| [tools.md](./tools.md)                   | ツールの一覧、一時ディレクトリ、バックグラウンド実行、待機                      |
-| [skills.md](./skills.md)                 | スキルの置き場所、一覧の提示、`load_skill`、使用記録                            |
-| [http-api.md](./http-api.md)             | HTTPイベントAPIと `http_respond`                                                |
-| [automation.md](./automation.md)         | ハートビート、日次整理、スケジュール実行                                        |
-| [triggers.md](./triggers.md)             | 出来事をきっかけに会話や作業エージェントを動かす予定                            |
-| [sources.md](./sources.md)               | 外部のサービスの出来事を知らせる別プロセスのプログラム                          |
-| [sessions.md](./sessions.md)             | セッション間メッセージと作業エージェント                                        |
-| [dashboard.md](./dashboard.md)           | 閲覧専用のダッシュボード                                                        |
-| [home-assistant.md](./home-assistant.md) | Home Assistantのツール、状態変化の取得、Assist                                  |
-| [voice.md](./voice.md)                   | ボイスチャンネル                                                                |
+| ファイル                                 | 内容                                                                               |
+| ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| [discord.md](./discord.md)               | Discordの受付条件、集約と順序制御、スラッシュコマンド、編集・削除とリアクション    |
+| [agent.md](./agent.md)                   | モデルの提供元、システムプロンプト、再試行と圧縮、認証と使用枠、再生               |
+| [tools.md](./tools.md)                   | ツールの一覧、一時ディレクトリ、バックグラウンド実行、待機                         |
+| [skills.md](./skills.md)                 | スキルの置き場所、一覧に載せるセッションの指定、一覧の提示、`load_skill`、使用記録 |
+| [http-api.md](./http-api.md)             | HTTPイベントAPIと `http_respond`                                                   |
+| [automation.md](./automation.md)         | ハートビート、日次整理、スケジュール実行                                           |
+| [triggers.md](./triggers.md)             | 出来事をきっかけに会話や作業エージェントを動かす予定                               |
+| [sources.md](./sources.md)               | 外部のサービスの出来事を知らせる別プロセスのプログラム                             |
+| [sessions.md](./sessions.md)             | セッション間メッセージと作業エージェント                                           |
+| [dashboard.md](./dashboard.md)           | 閲覧専用のダッシュボード                                                           |
+| [home-assistant.md](./home-assistant.md) | Home Assistantのツール、状態変化の取得、Assist                                     |
+| [voice.md](./voice.md)                   | ボイスチャンネル                                                                   |
 
 デスクトップ（エージェント専用の画面）はLunaとは別に配備するもので、[deploy/desktop/README.md](../deploy/desktop/README.md) にある。
 
