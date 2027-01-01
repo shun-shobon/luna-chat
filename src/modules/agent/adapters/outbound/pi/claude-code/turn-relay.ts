@@ -14,7 +14,6 @@ const errorBodySchema = z.object({ error: z.object({ message: z.string() }) });
 export class AnthropicCapture {
 	message?: NativeMessage;
 	complete = false;
-	// HTTP 200 のストリームの中で届いたエラー。
 	error?: string;
 	private pending = "";
 	private readonly decoder = new TextDecoder();
@@ -159,7 +158,6 @@ export class TurnRelay {
 	status?: number;
 	requestId?: string;
 	failure?: string;
-	// Anthropic が状態を返す前に上流への要求が失敗した。
 	upstreamFailed = false;
 	errorBody = Buffer.alloc(0);
 	originalRequestBody?: Buffer;
@@ -224,7 +222,6 @@ export class TurnRelay {
 		this.cancelled = false;
 	}
 
-	// ワーカーと同じ寿命の HTTP サーバーは閉じず、今のターンだけを解除する。
 	finishTurn(): void {
 		if (this.cancelled) return;
 		this.cancelled = true;

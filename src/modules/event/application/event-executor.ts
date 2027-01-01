@@ -55,7 +55,6 @@ export class EventExecutor implements EventExecutionPort {
 		});
 	}
 
-	// シャットダウンで、バックグラウンド実行の終了を待たずに閉じられるようにする。
 	public async stopBackground(): Promise<void> {
 		this.#stoppingBackground = true;
 		await Promise.all(

@@ -13,7 +13,6 @@ import { describeDay } from "./usage-tooltip";
 
 const CHART_HEIGHT_PX = 260;
 
-// 横軸は「11/30」のように月日だけを見せる。
 function formatMonthDay(date: string): string {
 	const [, month, day] = date.split("-");
 	return `${String(Number(month))}/${String(Number(day))}`;
@@ -31,7 +30,6 @@ function createUsageChart(rows: readonly UsageChartRow[], series: readonly Usage
 
 	return defineChart({
 		marks: [
-			// 同じ日付の行は暗黙に積み上がる。
 			barY(rows, {
 				x: "date",
 				y: "tokens",

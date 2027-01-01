@@ -12,7 +12,6 @@ import {
 } from "./cloud-code";
 import type { CliGenerationRequest, StreamEnvelope } from "./cloud-code";
 
-// agy 1.5.17 が起動と認証の確認で呼ぶ Cloud Code Assist のメソッド。生成を含まないので、そのまま通す。
 const PASSTHROUGH_METHODS = new Set([
 	"loadCodeAssist",
 	"fetchUserInfo",
@@ -24,7 +23,6 @@ const PASSTHROUGH_METHODS = new Set([
 const QUOTA_METHOD = "retrieveUserQuotaSummary";
 const GENERATION_METHOD = "streamGenerateContent";
 
-// 上流へ渡す agy のヘッダー。値は転送するだけで、記録しない。
 const FORWARDED_HEADERS = ["authorization", "content-type", "user-agent"] as const;
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_STREAM_BYTES = 64 * 1024 * 1024;
@@ -41,7 +39,6 @@ const STRIPPED_RESPONSE_HEADERS = new Set([
 type Destroyable = { destroy(error?: Error): void };
 
 export type GenerationHandler = Readonly<{
-	// agy の session/new が返したセッションと、session/set_config_option で選んだ CLI のスラッグ。
 	sessionId: string;
 	slug: string;
 	buildBody(cli: CliGenerationRequest): string;
@@ -58,7 +55,6 @@ export type RelayTurnOptions = Readonly<{
 	onActivity(): void;
 }>;
 
-// 1回の要求のあいだの中継の状態。常駐する agy の要求ごとに作り直し、前の要求の生成や数を持ち越さない。
 export class RelayTurn {
 	readonly timeoutMs: number | undefined;
 	readonly onActivity: () => void;
@@ -127,12 +123,10 @@ export class AntigravityRelay {
 		});
 	}
 
-	// 失敗は一度だけ記録し、待っている側へ知らせる。
 	onFailure(listener: (error: Error) => void): void {
 		this.#onFailure = listener;
 	}
 
-	// agy が起動時に自分のログインで問い合わせる使用枠の、上流の最初の応答。
 	get quotaSummary(): Promise<unknown> {
 		return this.#quota.promise;
 	}
@@ -192,7 +186,6 @@ export class AntigravityRelay {
 		this.#turn?.reject(new RelayFailure("Antigravity relay closed before the generation finished"));
 	}
 
-	// 失敗した中継は使い続けない。最初の失敗だけを、要求中ならその要求と持ち主へ知らせる。
 	#fail(error: Error): void {
 		if (this.#failure !== undefined) return;
 		this.#failure = error;
@@ -207,7 +200,6 @@ export class AntigravityRelay {
 		response.setHeader("connection", "close");
 		try {
 			const url = new URL(request.url ?? "/", "http://127.0.0.1");
-			// 接頭辞を知らない相手（ブラウザ経由の要求を含む）は相手にしない。
 			if (
 				this.#closed ||
 				request.method !== "POST" ||
@@ -252,7 +244,6 @@ export class AntigravityRelay {
 		response.writeHead(status).end();
 	}
 
-	// 生成の要求には、上流の結果にかかわらず固定の応答だけを返す。生の応答も上流のエラーも agy には渡さない。
 	#respondSynthetic(response: http.ServerResponse): void {
 		const body = Buffer.from(SYNTHETIC_STREAM);
 		response
@@ -296,7 +287,6 @@ export class AntigravityRelay {
 		response.end();
 	}
 
-	// 使用枠の問い合わせの失敗は、生成の失敗にしない。
 	#settleQuota(status: number, text: string): void {
 		if (status !== 200) {
 			this.#quota.reject(new RelayFailure(upstreamErrorText(status, text)));
@@ -356,7 +346,6 @@ export class AntigravityRelay {
 			return;
 		}
 		if (turn.generationStarted) {
-			// 再試行や続きの要求は上流へ送らない。同じ生成を二度しない。
 			turn.duplicateGenerations += 1;
 			return;
 		}
@@ -465,7 +454,6 @@ export class AntigravityRelay {
 			headers: { ...headers, "content-length": body.length },
 			...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
 		});
-		// 常駐する中継は要求を重ねて受けるので、終わった接続を手放す。
 		this.#sockets.add(outgoing);
 		outgoing.once("close", () => this.#sockets.delete(outgoing));
 		outgoing.once("timeout", () => {

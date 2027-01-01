@@ -14,7 +14,6 @@ const STATUS_INPUT_KINDS = new Set(["worker_board", "background_exit", "subagent
 export type HandoffSource = Readonly<{
 	summary: string;
 	transcriptPath: string;
-	// 文脈から外すメッセージ。
 	omitted: readonly AgentMessage[];
 	timestamp: number;
 }>;
@@ -107,7 +106,6 @@ function truncate(text: string, maxCharacters: number): string {
 	].join("\n");
 }
 
-// 投稿や要約に閉じタグが混ざっても、区画の外へ出られないようにする。
 function formatSection(name: string, text: string): string {
 	return `<${name}>\n${text.replaceAll("</", "<\\/")}\n</${name}>`;
 }

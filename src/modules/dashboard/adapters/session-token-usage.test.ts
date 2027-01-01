@@ -223,7 +223,6 @@ function dayOf(days: readonly UsageDay[], date: string): UsageDay["groups"] {
 	return day.groups;
 }
 
-// 次に open されるハンドルを差し替え、read に渡された読み取り位置を記録する。
 async function watchReadPositions(
 	openTranscript: Mock<OpenTranscript>,
 	path: string,
@@ -235,7 +234,6 @@ async function watchReadPositions(
 	return () => read.mock.calls.map((call) => Number(call.at(3)));
 }
 
-// 保存した集計値を、再起動をまたぐ間だけメモリに持つ。
 function createUsageFile() {
 	let saved: ReadonlyMap<string, SessionFileUsage> = new Map();
 	return {

@@ -71,7 +71,6 @@ describe("writeFileAtomicSync", () => {
 	});
 });
 
-// 中身のあるディレクトリへのファイルの rename は失敗する。
 async function createNonEmptyDirectory(path: string): Promise<void> {
 	await mkdir(path);
 	await writeFile(join(path, "child"), "");

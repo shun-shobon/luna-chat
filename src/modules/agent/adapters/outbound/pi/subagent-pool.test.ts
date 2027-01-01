@@ -310,7 +310,6 @@ function resultAt(exits: readonly AgentInputMessage[], index: number): Record<st
 	return jsonObjectSchema.parse(JSON.parse(exits[index]?.text ?? "null"));
 }
 
-// 実行の終わりをテストから決められる、子のセッション。
 class FakeSession implements SubagentSession {
 	readonly inputs: Array<readonly AgentInputMessage[]> = [];
 	text: string | null = null;

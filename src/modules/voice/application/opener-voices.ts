@@ -5,14 +5,12 @@ import type { SpeechSynthesizerPort, VoicePcm } from "../ports/speech-port";
 
 export type OpenerVoice = Readonly<{ text: string; audio: VoicePcm }>;
 
-// ひとことの声を先に合成しておき、返事が決まった時に待たずに出せるようにする。
 export class OpenerVoices {
 	readonly #voices = new Map<Opener, OpenerVoice>();
 
 	constructor(
 		private readonly dependencies: Readonly<{
 			synthesizer: SpeechSynthesizerPort;
-			// TTS が読み方のタグを読むか。
 			tags: boolean;
 			logger: LoggerPort;
 		}>,
@@ -33,7 +31,6 @@ export class OpenerVoices {
 		}
 	}
 
-	// まだ合成できていなければ undefined。
 	get(opener: Opener): OpenerVoice | undefined {
 		return this.#voices.get(opener);
 	}

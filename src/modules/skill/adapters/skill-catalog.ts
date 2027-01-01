@@ -29,7 +29,6 @@ export class SkillCatalog {
 			cwd: workspace,
 			agentDir: workspace,
 			includeDefaults: false,
-			// 組み込みは必ずあるはずなので、なければ問題として知らせる。
 			skillPaths: SKILL_SOURCES.map((source) => this.#directories[source]).filter(
 				(directory) => directory === builtin || existsSync(directory),
 			),

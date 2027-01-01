@@ -3,28 +3,21 @@ import type { Opener } from "../domain/opener";
 import type { TurnClassifierPort } from "../ports/turn-classifier-port";
 import type { SpeechSegment } from "../ports/voice-gateway-port";
 
-// 言い終えた確率がこれ以上なら、続きを待たずに確定する。
 const SURELY_FINISHED = 0.9;
-// これに満たなければ、まだ続きを言う途中と見る。
 const LIKELY_FINISHED = 0.5;
 
-// 1人の話者がひと続きに話した内容。
 export type Turn = Readonly<{
 	userId: string;
 	speaker: string;
 	text: string;
-	// 同じ話者の区切りを受けるたびに増える。先行生成がどの版に対するものかを見分ける。
 	version: number;
-	// 話し終えた時刻の見積もり（区切れた時刻から silence_ms を引いたもの、performance.now() の値）。
 	speechEndedAt: number;
 	sttMs: number;
 }>;
 
 type TurnTrackerDependencies = Readonly<{
 	classifier: TurnClassifierPort;
-	// エージェントが直前に声に出したこと。短い答えが言い終えたものかを見分ける手がかりにする。
 	lunaSaid(): string;
-	// 取得できなくても失敗せず、代わりの名前を返す。
 	speakerName(userId: string): Promise<string>;
 	logger: LoggerPort;
 	now(): number;
@@ -34,31 +27,24 @@ type TurnTrackerDependencies = Readonly<{
 }>;
 
 export type TurnHandlers = Readonly<{
-	// 区切りの文字起こしが届いた。まだターンの終わりとは限らない。
 	onDraft(turn: Turn): void;
-	// opener は返事の前に出すひとこと。判定が間に合わなかった時と、出さない方がよい時は null。
 	onCommit(turn: Turn, opener: Opener | null): void;
-	// 待っていた話者の声が、文字にならなかった。
 	onDiscard(userId: string): void;
 }>;
 
 type Pending = {
-	// これまでの区切りをつないだ文字。
 	text: string;
 	turn: Turn | undefined;
 	version: number;
-	// 話者が続きを話している間は、ターンの確定を待たない。
 	continuing: boolean;
 	wait: Wait | undefined;
 };
 
-// ターンの確定待ち。中止すると、返っていない判定の結果も使わない。
 type Wait = {
 	readonly controller: AbortController;
 	timer: ReturnType<typeof setTimeout>;
 };
 
-// 話者ごとに区切りをつなげ、続きが来なければターンを確定する。
 export class TurnTracker {
 	readonly #pending = new Map<string, Pending>();
 
@@ -98,7 +84,6 @@ export class TurnTracker {
 			chars: segment.text.length,
 		});
 		if (segment.text === "") {
-			// 前の区切りの話者名を待っている途中なら、それが届いた時に確定へ回る。
 			if (pending.turn?.version === pending.version || pending.version === 0) {
 				this.#skipSegment(userId, pending);
 			}
@@ -120,7 +105,6 @@ export class TurnTracker {
 		this.#pending.clear();
 	}
 
-	// 何も足さない区切り。前の区切りまでのターンがあればそれを確定へ回す。
 	#skipSegment(userId: string, pending: Pending): void {
 		if (pending.turn === undefined) {
 			this.#pending.delete(userId);
@@ -130,7 +114,6 @@ export class TurnTracker {
 		if (!pending.continuing) this.#arm(userId, pending);
 	}
 
-	// 言い終えた見込みに応じて待ちを変える。判定が返るまでは turnWaitMs で確定するつもりで待つ。
 	#arm(userId: string, pending: Pending): void {
 		const turn = pending.turn;
 		if (turn === undefined) return;

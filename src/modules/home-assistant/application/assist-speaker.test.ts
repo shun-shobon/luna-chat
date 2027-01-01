@@ -59,7 +59,6 @@ describe("AssistSpeaker", () => {
 	});
 });
 
-// 渡した状態を順に返し、尽きたら最後のものを返し続ける。
 function create(states: readonly (string | undefined)[]) {
 	let now = 0;
 	let index = 0;

@@ -1,6 +1,5 @@
 import type { ToolProvider } from "../ports/tool-provider";
 
-// プロバイダーのツールのうち、名前を挙げたものだけを渡す。
 export function pickTools(provider: ToolProvider, names: readonly string[]): ToolProvider {
 	return Object.freeze({
 		// 設定の読み直しで変わる定義があるため、求められるたびに選び直す。

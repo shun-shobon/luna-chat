@@ -7,7 +7,6 @@ import { hasErrorCode } from "../../../shared/error-code";
 import type { SourceDefinition } from "../domain/source";
 import type { SourceDefinitionPort } from "../ports/source-storage-port";
 
-// 本体のイベントの種類の先頭に使っている名前。
 const RESERVED_IDS: ReadonlySet<string> = new Set(["discord", "home_assistant", "luna", "system"]);
 const MAX_INTERVAL_SECONDS = 86_400;
 

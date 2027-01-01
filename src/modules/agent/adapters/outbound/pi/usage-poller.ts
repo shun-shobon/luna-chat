@@ -10,7 +10,6 @@ type UsagePollerInput = Readonly<{
 	onError: (message: string) => void;
 }>;
 
-// 1つの提供元の使用枠を定期的に取得する。提供元ごとに分け、遅い取得や失敗をほかの提供元へ広げない。
 export class UsagePoller {
 	readonly #controller = new AbortController();
 	#timer: NodeJS.Timeout | undefined;

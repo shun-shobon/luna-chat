@@ -26,7 +26,6 @@ const entitiesSchema = z.array(
 	}),
 );
 
-// 管理者のトークンでなければHAが断る。
 const exposedEntitiesSchema = z.looseObject({
 	exposed_entities: z.record(z.string(), z.record(z.string(), z.boolean())),
 });

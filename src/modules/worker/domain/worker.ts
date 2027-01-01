@@ -24,7 +24,6 @@ const workerMessageSchema = z.strictObject({
 	to: sessionPartySchema,
 	text: z.string(),
 	sentAt: isoDateTime,
-	// 作業エージェントが送ったものは、相手が受け付けた時に記録するため常に値を持つ。
 	deliveredAt: isoDateTime.nullable(),
 });
 
@@ -33,9 +32,7 @@ const workerStopSchema = z.strictObject({
 	reason: z.enum(["finished", "run_failed", "interrupted", "stopped"]),
 	detail: z.string().nullable(),
 	lastText: z.string().nullable(),
-	// session_stop で止めたセッション。ほかの理由では null。
 	by: z.string().min(1).nullable(),
-	// 止まった時点のメッセージの件数。これより後のものが、次に動き始めてから受け取ったものになる。
 	messageCount: z.number().int().min(0),
 });
 
@@ -47,13 +44,11 @@ export const workerSchema = z.strictObject({
 	worker: chosenModelSchema,
 	startedBy: sessionPartySchema,
 	running: z.boolean(),
-	// 最後まで終わらずに中断された実行が、いくつ続いているか。
 	interruptions: z.number().int().min(0),
 	createdAt: isoDateTime,
 	updatedAt: isoDateTime,
 	messages: z.array(workerMessageSchema),
 	lastStop: workerStopSchema.nullable(),
-	// 最後に作業したセッション。続きの実行はこれを記録から開き直す。
 	sessionId: z.string().min(1).nullable(),
 });
 
@@ -62,7 +57,6 @@ export type WorkerMessage = Worker["messages"][number];
 export type WorkerStop = NonNullable<Worker["lastStop"]>;
 export type WorkerModel = Readonly<Omit<Worker["worker"], "name">>;
 
-// session_start で選べる作業エージェント。description は選ぶ手がかりとしてモデルに見せる。
 export type WorkerChoice = Readonly<{ name: string; description: string; model: WorkerModel }>;
 
 export type WorkerCatalog = Readonly<{
@@ -98,7 +92,6 @@ export function pendingMessagesOf(worker: Worker): readonly WorkerMessage[] {
 	return worker.messages.filter((message) => message.deliveredAt == null);
 }
 
-// 動き始めてから今までにメッセージを受け取った相手。返事を送れる相手だけを、受け取った本文と合わせて返す。
 export function waitingSendersOf(worker: Worker): readonly WaitingSender[] {
 	const self = workerLabel(worker.id);
 	const received = worker.messages

@@ -34,7 +34,6 @@ function conversationNameLabel(name: ConversationName): string {
 	}
 }
 
-// 名前が分からないDiscordの会話は、文脈（DM・スレッド・チャンネル）のIDで表す。
 function discordIdLabel(context: JsonObject): string | undefined {
 	switch (readString(context, "kind")) {
 		case "dm":
@@ -55,8 +54,6 @@ function assistLabel(key: string, context: JsonObject | undefined): string {
 	return `Assist ${where}`;
 }
 
-// 会話セッションのキーと文脈から、人が読める名前を作る。どれにも当たらなければキーをそのまま返す。
-// 出来事のように文脈が分からない場合は、context に null を渡す。
 export function sessionLabel(key: string, context: JsonValue, names: ConversationNames): string {
 	const name = names[key];
 	if (name !== undefined) {

@@ -291,7 +291,6 @@ describe("WorkerService", () => {
 			await harness.waitForRuns(1);
 
 			harness.finishRun(0);
-			// 実行のPromiseが解決した後、続きの判断が走る前に届いた状況を作る。
 			await Promise.resolve();
 			await harness.receive(worker.id, DM, "間に合った？");
 			await harness.waitForRuns(2);
@@ -465,7 +464,6 @@ describe("WorkerService", () => {
 			await harness.receive(worker.id, DM, "読まれなかった依頼");
 			await harness.stop(worker.id, DM, "方針を変える");
 
-			// 前のセッションを閉じ終える前に届いても、閉じてから開き直す。
 			await harness.receive(worker.id, DM, "新しい方針で");
 			await harness.waitForRuns(2);
 
@@ -811,7 +809,6 @@ async function createHarness(
 		ownerId: owners.get(workerId) ?? "none",
 	});
 	return {
-		// 実行 index のセッションで、モデルの発言以外の動きが起きたことにする。
 		act: (index: number, activity: AgentSessionActivity): void => {
 			const session = sessions.find(({ id }) => id === runs[index]?.sessionId);
 			session?.observe.mock.calls.forEach(([listener]) => listener(activity));

@@ -6,7 +6,6 @@ export type DashboardSnapshot = Readonly<{
 	activity: ReturnType<DashboardSourcePort["activity"]>;
 	agent: ReturnType<DashboardSourcePort["agent"]>;
 	automation: ReturnType<DashboardSourcePort["automation"]>;
-	// 応答に現れる会話セッションのうち、名前が分かるもの。
 	conversationNames: Readonly<Record<string, ConversationName>>;
 	conversations: ReturnType<DashboardSourcePort["conversations"]>;
 	events: ReturnType<DashboardSourcePort["events"]>;

@@ -1,4 +1,3 @@
-// 分かれて届く出力を行に分ける。長すぎる行は、溜め込まずに次の改行まで捨てる。
 export class LineSplitter {
 	#buffer = "";
 	#discarding = false;
@@ -21,7 +20,6 @@ export class LineSplitter {
 		this.#append(rest);
 	}
 
-	// 最後の行は改行がなくても渡す。
 	end(): void {
 		this.#endLine();
 	}

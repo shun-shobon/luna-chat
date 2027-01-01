@@ -125,7 +125,6 @@ function setup(
 		if (found === undefined) throw new Error("not connected");
 		return found;
 	};
-	// 声を検知してから区切れ、続きがなくターンが確定するまで。
 	const speak = async (text: string, userId = "42"): Promise<void> => {
 		link().handlers.onSpeechStarted(userId);
 		link().handlers.onSegment(userId, speechSegment(text));

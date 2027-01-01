@@ -1,4 +1,3 @@
-// LUNA.md・MEMORY.md と、memory/ 以下の日次メモやトピック、users/ の人ごとのメモ。ワークスペースからの相対パス。
 export type MemoryFileName = "LUNA.md" | "MEMORY.md" | `memory/${string}.md` | `users/${string}.md`;
 
 export function isMemoryFileName(name: string): name is MemoryFileName {
@@ -9,18 +8,14 @@ export function isMemoryFileName(name: string): name is MemoryFileName {
 	);
 }
 
-// 大きな書き換えは全文（消えた時は null）、入力に載せきれない変化は増減した行の数だけを渡す。
 export type MemoryFileChange =
 	| Readonly<{ file: MemoryFileName; added: readonly string[]; removed: readonly string[] }>
 	| Readonly<{ file: MemoryFileName; content: string | null }>
 	| Readonly<{ file: MemoryFileName; omitted: Readonly<{ added: number; removed: number }> }>;
 
-// 増減した行がこの割合を超える書き換えは、差分では読みにくいため全文を渡す。
 const FULL_CONTENT_RATIO = 0.5;
-// 整理でトピックを移した時などに、開いている会話すべてへ大きな本文を流し込まないための上限（文字数）。
 const CHANGE_TEXT_LIMIT = 8_000;
 
-// ownText に含まれる行は、そのセッションが自分で書いた行として除く。
 export function describeMemoryFileChange(
 	file: MemoryFileName,
 	seen: string | undefined,

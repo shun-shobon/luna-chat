@@ -6,7 +6,6 @@ export type LevelFilter = "all" | "warn" | "error";
 export type ActivityFilter = Readonly<{
 	level: LevelFilter;
 	text: string;
-	// 会話セッションのキー。null なら絞り込まない。
 	sessionKey: string | null;
 }>;
 
@@ -24,7 +23,6 @@ const MINIMUM_RANK = {
 	error: 2,
 } as const satisfies Record<LevelFilter, number>;
 
-// 表示している会話の名前でも、本文やIDでも探せるよう、まとめて検索対象にする。
 function searchableText(record: ActivityRecord, names: ConversationNames): string {
 	const parts = [
 		record.event,
@@ -57,7 +55,6 @@ function matches(
 	return true;
 }
 
-// 条件に合う記録を新しい順に返す。
 export function filterActivity(
 	records: readonly ActivityRecord[],
 	filter: ActivityFilter,
@@ -68,7 +65,6 @@ export function filterActivity(
 	return records.filter((record) => matches(record, filter, query, names)).toReversed();
 }
 
-// 一覧の見出しに添える会話の名前と識別子。長いIDは先頭8文字だけ見せる。
 export function contextSummary(record: ActivityRecord, names: ConversationNames): string {
 	const { conversationSession, workerId, jobId, eventId } = record.context;
 	const parts: string[] = [];

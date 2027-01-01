@@ -2,10 +2,8 @@ import type { AuthEvent, AuthPrompt, Models } from "@earendil-works/pi-ai";
 
 import { OPENAI_CODEX_PROVIDER_ID } from "./chatgpt-backend";
 
-// openai-codex のログイン方法の選択肢のうち、ブラウザを開けない常駐環境で使えるもの。
 const DEVICE_CODE_LOGIN_METHOD = "device_code";
 
-// ChatGPT にデバイスコードでログインし、資格情報を models の資格情報ストアへ保存する。
 export async function loginWithDeviceCode(models: Models, signal: AbortSignal): Promise<void> {
 	await models.login(OPENAI_CODEX_PROVIDER_ID, "oauth", {
 		signal,

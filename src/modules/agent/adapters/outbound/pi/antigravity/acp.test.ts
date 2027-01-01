@@ -12,14 +12,12 @@ afterEach(() => {
 	for (const child of children.splice(0)) child.kill("SIGKILL");
 });
 
-// stdin に来た行を stdout の script へ渡すだけの子プロセス。
 function echoChild(script: string): ChildProcessWithoutNullStreams {
 	const child = spawn(process.execPath, ["-e", script], { stdio: ["pipe", "pipe", "pipe"] });
 	children.push(child);
 	return child;
 }
 
-// 違反の知らせだけを見るテストでは、接続そのものは使わない。
 function attach(
 	child: ChildProcessWithoutNullStreams,
 	onViolation: (error: Error) => void,

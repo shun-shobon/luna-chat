@@ -23,7 +23,6 @@ function HeartbeatFacts({ heartbeat }: Readonly<{ heartbeat: Automation["heartbe
 		return <span>無効</span>;
 	}
 
-	// 実行中は次回を持たない。完了後に次の発火時刻を抽選する。
 	if (heartbeat.nextFireAt == null) {
 		return <span>実行中（完了後に次回を抽選）</span>;
 	}

@@ -10,17 +10,13 @@ import type { API_ID } from "./model-catalog";
 import { streamAntigravity } from "./stream";
 import type { AntigravityRuntime } from "./stream";
 
-// 会話の続き（ツールの結果を返す次の要求など）は数分以内に来ることが多い。Claude Code のプロセスの保持と同じ長さにする。
 const AGY_PROCESS_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 export type AntigravityProviderOptions = Readonly<{
-	// agy の --gemini-dir。luna のシェルから人やエージェントが使う agy と、ログインや設定を混ぜない。
 	dataDir: string;
-	// agy の生成の転送先。本番は CLOUD_CODE_UPSTREAM。
 	upstream: string;
 }>;
 
-// 資格情報は agy が持つ。luna は読みも保存もせず、agy が中継に送る要求の認証ヘッダーを転送するだけ。
 export function antigravityProvider(
 	options: AntigravityProviderOptions,
 ): CliProvider<typeof API_ID> {

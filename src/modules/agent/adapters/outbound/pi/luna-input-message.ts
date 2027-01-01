@@ -63,7 +63,6 @@ export function toLlmMessage(message: AgentMessage): Message | undefined {
 				timestamp: message.timestamp,
 			};
 		default:
-			// pi-coding-agent が型に足す独自ロール（bashExecution など）。このアダプターは作らない。
 			return undefined;
 	}
 }

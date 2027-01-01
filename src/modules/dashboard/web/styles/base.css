@@ -1,5 +1,3 @@
-/* 色と文字の基本。状態の色（ok・busy・wait・bad・idle）はバッジと出来事の印で使う。 */
-
 :root {
 	color-scheme: light;
 

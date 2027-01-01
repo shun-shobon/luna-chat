@@ -1,6 +1,5 @@
 import type { z } from "zod";
 
-// 3秒ごとに取得するため、応答しない取得はこの時間で打ち切って失敗として表示し、次の取得に進む。
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export class DashboardApiError extends Error {
@@ -19,7 +18,6 @@ async function readJsonBody(response: Response): Promise<unknown> {
 	}
 }
 
-// API の応答は外部入力として扱い、スキーマで検証してから返す。
 export async function fetchValidated<TSchema extends z.ZodType>(
 	path: string,
 	schema: TSchema,

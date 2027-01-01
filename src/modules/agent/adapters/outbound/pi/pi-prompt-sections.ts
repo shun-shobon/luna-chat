@@ -4,7 +4,6 @@ import type { SystemMessage } from "@earendil-works/pi-ai";
 
 import { toLlmMessages } from "./luna-input-message";
 
-// 会話が今持っている区画と比べ、変わった区画だけを差し替える system メッセージを作る。null は区画の削除を表す。
 export function createSectionUpdate(
 	messages: readonly AgentMessage[],
 	current: Readonly<Record<string, string>>,

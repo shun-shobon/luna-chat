@@ -496,7 +496,6 @@ function buildClaudeRequest(
 	};
 }
 
-// 次のリクエストを受けるプロセスを、リクエストを送らずに用意する。context はここまでの会話とする。
 export function prepareClaudeCode(
 	model: Model<Api>,
 	context: TranscriptContext,

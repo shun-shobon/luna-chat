@@ -25,7 +25,6 @@ import type { SpeechCppListener, SpeechListenerHandlers } from "./speech-cpp-lis
 
 const PLAY_SAMPLE_RATE = 48_000;
 const PLAY_CHANNELS = 2;
-// Discordの音声は20msごとのOpusフレームで送る。
 const FRAME_SAMPLES = 960;
 const FRAME_BYTES = FRAME_SAMPLES * PLAY_CHANNELS * 2;
 const READY_TIMEOUT_MS = 20_000;
@@ -103,7 +102,6 @@ export class DiscordVoiceGateway implements VoiceGatewayPort {
 class DiscordVoiceLink implements VoiceLink {
 	readonly #player: AudioPlayer;
 	readonly #encoder = new OpusScript(PLAY_SAMPLE_RATE, PLAY_CHANNELS, OpusScript.Application.VOIP);
-	// Discordの音声を受信している話者。
 	readonly #receiving = new Set<string>();
 	readonly #listeners = new Map<string, SpeechCppListener>();
 	readonly #onVoiceState: (oldState: VoiceState, newState: VoiceState) => void;
@@ -237,7 +235,6 @@ class DiscordVoiceLink implements VoiceLink {
 		});
 	}
 
-	// 話者ごとに1本つなぎ、VCを出るまで使い続ける。途切れたら、その人が次に話し始めた時につなぎ直す。
 	#openListener(userId: string): void {
 		const listener = this.options.openListener({
 			onSpeechStarted: () => this.handlers.onSpeechStarted(userId),
@@ -276,7 +273,6 @@ class DiscordVoiceLink implements VoiceLink {
 	async #onDisconnected(connection: VoiceConnection): Promise<void> {
 		if (this.#closed || this.#reconnecting || connection !== this.#connection) return;
 		try {
-			// 別のVCへ移されたなど、Discord側で張り直している途中なら戻るのを待つ。
 			await Promise.race([
 				entersState(connection, VoiceConnectionStatus.Signalling, RECONNECT_GRACE_MS),
 				entersState(connection, VoiceConnectionStatus.Connecting, RECONNECT_GRACE_MS),

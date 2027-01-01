@@ -36,7 +36,6 @@ export function quotaTone(usedPercent: number): "normal" | "warning" | "critical
 	return "normal";
 }
 
-// 最も使用率の高い枠。先に上限へ達する見込みの高いものを概要で見せる。
 export function tightestWindow(usage: AvailableUsage): NamedQuotaWindow | undefined {
 	const windows = usage.limits.flatMap((limit) =>
 		limit.windows.map((window): NamedQuotaWindow => ({ limitName: limit.name, window })),

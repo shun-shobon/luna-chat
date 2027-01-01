@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { runClaudeRequest } from "./claude-cli";
 import { AUTH_STATUS_OK, fakeClaude, userFrame } from "./testing";
 
-// 本物と同じく、中継された応答を読んでから一度だけ自前で再試行する偽の Claude Code で1ターンを流す。
 async function failingUpstreamTurn(
 	upstream?: http.RequestListener,
 ): Promise<{ message: string; retryable: boolean }> {
@@ -24,7 +23,6 @@ async function failingUpstreamTurn(
 		server = http.createServer(upstream);
 		port = await listen(server);
 	} else {
-		// 空いたポートを取ってから閉じ、接続を拒ませる。
 		const probe = http.createServer();
 		port = await listen(probe);
 		await new Promise<void>((resolve) => {
@@ -86,7 +84,6 @@ for await (const line of input) {
 
 async function drain(request: http.IncomingMessage): Promise<void> {
 	for await (const _chunk of request) {
-		// 本文を読み切ってから応答する。
 	}
 }
 

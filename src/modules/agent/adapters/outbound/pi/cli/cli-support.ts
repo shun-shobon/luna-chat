@@ -14,9 +14,7 @@ export async function findExecutable(
 		try {
 			await access(candidate, fsConstants.X_OK);
 			return candidate;
-		} catch {
-			// 次のディレクトリを探す。
-		}
+		} catch {}
 	}
 	return undefined;
 }
@@ -26,7 +24,6 @@ export function abortReason(signal: AbortSignal): Error {
 	return reason instanceof Error ? reason : new Error("The request was aborted");
 }
 
-// detached で起動した子を、子孫を含むプロセスグループごと止める。すでに終わっていれば false を返す。
 export function killProcessGroup(child: ChildProcess): boolean {
 	if (child.exitCode != null || child.signalCode != null || child.pid === undefined) return false;
 	try {

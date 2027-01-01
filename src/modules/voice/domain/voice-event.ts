@@ -39,7 +39,6 @@ export function createVoiceUtteranceEvent(
 	};
 }
 
-// 音声モードの表が、調べ物や操作を会話のエージェント（裏）に頼む。
 export function createVoiceDelegatedEvent(
 	input: EventBase & Readonly<{ request: string; transcript: readonly VoiceRecordEntry[] }>,
 ): LunaEvent {
@@ -58,7 +57,6 @@ export function createVoiceDelegatedEvent(
 	};
 }
 
-// 音声モードを終える時に、裏へまだ渡していない会話記録を渡す。
 export function createVoiceTranscriptEvent(
 	input: EventBase & Readonly<{ transcript: readonly VoiceRecordEntry[] }>,
 ): LunaEvent {

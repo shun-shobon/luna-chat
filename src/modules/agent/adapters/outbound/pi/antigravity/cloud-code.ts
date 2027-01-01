@@ -17,7 +17,6 @@ import { z } from "zod";
 import { API_ID, PROVIDER_ID } from "./model-catalog";
 import type { AntigravitySelection } from "./model-catalog";
 
-// agy 1.5.17 が Cloud Code Assist（v1internal）へ送る生成要求の種類。agent が本体の生成で、checkpoint は会話の題名などの補助。
 export const cliRequestTypeSchema = z.object({ requestType: z.string().min(1) });
 
 // 本体の生成要求の包み。中継が頼る項目だけを検証する（checkpoint には labels が無い）。
@@ -57,7 +56,6 @@ const usageMetadataSchema = z.object({
 });
 export type UsageMetadata = z.infer<typeof usageMetadataSchema>;
 
-// SSE の data: 1行ぶん。Gemini の GenerateContentResponse を response に包んでいる。
 export const streamEnvelopeSchema = z.object({
 	response: z.object({
 		candidates: z
@@ -92,9 +90,7 @@ export function upstreamErrorText(status: number, body: string): string {
 			const { message, status: code } = parsed.data.error;
 			return `Antigravity upstream HTTP ${status}${code === undefined ? "" : ` ${code}`}: ${message}`;
 		}
-	} catch {
-		// JSON でない本文はそのまま見せる。
-	}
+	} catch {}
 	const text = body.trim();
 	return `Antigravity upstream HTTP ${status}${text === "" ? "" : `: ${text.slice(0, 500)}`}`;
 }
@@ -181,8 +177,6 @@ export function buildGeminiRequest(
 	};
 }
 
-// 元の要求からは、認証と Cloud Code Assist の会計に要る包みの項目だけを残す。
-// 生成の中身（履歴・システムプロンプト・ツール・生成設定）は Luna のものだけにする。
 export function buildUpstreamBody(cli: CliGenerationRequest, gemini: GeminiRequest): string {
 	return JSON.stringify({
 		project: cli.project,

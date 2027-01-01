@@ -59,7 +59,6 @@ describe("FileCredentialStore", () => {
 		expect((await stat(directory)).mode & 0o777).toBe(0o700);
 	});
 
-	// 置き換えの失敗時の後片付けは writeFileAtomic のテストで確かめる。
 	it("上書きしても一時ファイルを残さない", async () => {
 		const store = new FileCredentialStore(filePath);
 		await store.modify("openai-codex", async () => oauth("a1"));

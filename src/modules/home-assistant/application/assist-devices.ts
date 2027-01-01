@@ -2,7 +2,6 @@ import type { HomeAssistantRegistryPort } from "../ports/home-assistant-api-port
 
 const SATELLITE_PREFIX = "assist_satellite.";
 
-// Assistの端末。話しかけられる機器（device）と、聞き取りと読み上げを担うエンティティ（satellite）の組。
 export type AssistDevice = Readonly<{
 	deviceId: string;
 	deviceName: string | null;

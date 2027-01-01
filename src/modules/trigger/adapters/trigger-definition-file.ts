@@ -9,7 +9,6 @@ import { sessionAddressSchema } from "../../messaging/domain/session-address";
 import type { FieldCondition, Trigger } from "../domain/trigger";
 import type { TriggerDefinitionPort } from "../ports/trigger-storage-port";
 
-// 既定値と長さの上限は docs/triggers.md で定めたもの。
 const DEFAULT_COOLDOWN_SECONDS = 30;
 const MAX_TEXT_LENGTH = 20_000;
 
@@ -61,7 +60,6 @@ class TriggerDefinitionError extends Error {
 export class TriggerDefinitionFile implements TriggerDefinitionPort {
 	constructor(
 		private readonly path: string,
-		// 受け付けた会話が決まり、届け先を省略できるイベントの種類。
 		private readonly receivableTypes: readonly string[],
 	) {}
 

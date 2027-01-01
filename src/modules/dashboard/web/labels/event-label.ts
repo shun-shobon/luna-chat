@@ -11,7 +11,6 @@ const EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
 	"luna.trigger.fired.v1": "trigger",
 };
 
-// 名前を付けていない種類は、HTTPから来たものを除いてイベント種別をそのまま見せる。
 export function eventTypeLabel(eventType: string, eventSource: string | null): string {
 	const known = EVENT_TYPE_LABELS[eventType];
 	if (known !== undefined) {

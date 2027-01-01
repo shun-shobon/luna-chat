@@ -4,7 +4,6 @@ import { AUTH_STATUS_OK, createFakeClaude } from "./testing";
 import type { FakeClaude } from "./testing";
 import { fetchClaudeCodeUsage } from "./usage";
 
-// 同時に走るテストが互いの偽物を片付けないよう、後始末をテストごとに持つ。
 // oxlint-disable-next-line eslint/no-empty-pattern -- vitest は fixture の第1引数に分割代入を求める。
 const it = test.extend("usageWith", ({}, { onCleanup }) => {
 	const fakes: FakeClaude[] = [];
@@ -114,7 +113,6 @@ describe.concurrent("fetchClaudeCodeUsage", () => {
 	});
 });
 
-// 使用枠の問い合わせだけに答える偽物。関係のない行を先に混ぜる。
 function respond(response: unknown): string {
 	return `import readline from "node:readline";
 ${AUTH_STATUS_OK}

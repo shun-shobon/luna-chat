@@ -1,8 +1,5 @@
 import { z } from "zod";
 
-// GET /api/snapshot の応答のうち、ページが読む項目を定める。ページはこのスキーマで検証してから表示し、
-// サーバーは応答の型がこのスキーマを満たすことを型検査で確かめる。日時はすべて ISO 8601 の文字列。
-
 const errorRecordSchema = z.object({
 	at: z.string(),
 	message: z.string(),
@@ -255,7 +252,6 @@ const activityRecordSchema = z.object({
 export const snapshotResponseSchema = z.object({
 	startedAt: z.string(),
 	agent: agentSchema,
-	// 会話セッションのキーごとの名前。名前が分からない会話は含まない。
 	conversationNames: z.record(z.string(), conversationNameSchema),
 	conversations: z.array(conversationSchema).readonly(),
 	events: z.array(eventSchema).readonly(),

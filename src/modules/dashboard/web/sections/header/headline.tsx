@@ -18,7 +18,6 @@ export function Headline({ snapshot }: Readonly<{ snapshot: Snapshot }>) {
 	);
 }
 
-// 最初のスナップショットが届くまでの表示。
 export function PendingHeadline({ error }: Readonly<{ error: Error | null }>) {
 	if (error == null) {
 		return <div className="headline">状態を読み込んでいます…</div>;

@@ -68,7 +68,6 @@ type Outcome = Readonly<{
 	error: string | null;
 }>;
 
-// 1つのセッションが始めたサブエージェント。シェルのバックグラウンド実行と同じ口で、件数・停止・完了を扱う。
 export class SubagentPool {
 	readonly tool: AgentTool;
 	readonly background: HarnessBackground = {
@@ -83,7 +82,6 @@ export class SubagentPool {
 		private readonly input: Readonly<{
 			open: OpenSubagent;
 			listener: HarnessBackgroundListener;
-			// 長い結果の全文を置く、親の一時ディレクトリの中の場所。
 			resultDir: string;
 			logger: LoggerPort;
 			now(): Date;
@@ -112,7 +110,6 @@ export class SubagentPool {
 		}));
 	}
 
-	// シェルのバックグラウンド実行を止めるツールで、サブエージェントも止められるようにする。
 	extendStopTool(tool: AgentTool): AgentTool {
 		return {
 			...tool,
@@ -223,7 +220,6 @@ async function finish(session: SubagentSession, task: string): Promise<Outcome> 
 	};
 }
 
-// 子が始めたバックグラウンド実行が残っている間は、その完了を受けて続けさせる。
 async function runToEnd(session: SubagentSession, task: string): Promise<string | null> {
 	let result: AgentRunResult = await session.run([{ kind: "subagent_task", text: task }]);
 	while (result.status === "completed" && (await session.waitForBackground())) {

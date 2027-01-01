@@ -36,7 +36,6 @@ describe.concurrent("プロセスの後始末", () => {
 			yield_time_ms: 250,
 			login: false,
 		});
-		// PID のファイルがあれば trap は済んでいる。
 		const [pid] = await shell.readPids("pid");
 		expect(isAlive(pid ?? 0)).toBe(true);
 

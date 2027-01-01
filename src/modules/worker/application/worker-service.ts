@@ -64,12 +64,10 @@ type ActiveRun = {
 	halted: boolean;
 	lastText: string | null;
 	opened: OpenedAgentSession | undefined;
-	// 最後にメッセージを送ってから、ほかの作業をしていない相手。
 	reported: Set<string>;
 	running: boolean;
 	// 割り込みで渡したメッセージ。モデルが読む前に中断されうるため、実行が最後まで終わってから配送済みにする。
 	steered: Set<string>;
-	// バックグラウンド実行の終了を待っている間に届いた入力で待ちを解く。
 	wake: (() => void) | undefined;
 };
 
@@ -88,7 +86,6 @@ class WorkerError extends Error {
 
 export class WorkerService implements WorkerMailboxPort {
 	readonly #background = new ActiveExecutionSet();
-	// メッセージに数えない知らせは配送し直さないため、保存せずに次の入力まで持つ。
 	readonly #notices = new Map<string, AgentInputMessage[]>();
 	readonly #runs = new Map<string, ActiveRun>();
 	readonly #workers = new Map<string, Worker>();
@@ -293,7 +290,6 @@ export class WorkerService implements WorkerMailboxPort {
 		run.opened?.session.steer(input);
 	}
 
-	// 止まっていれば動かし、バックグラウンド実行を待っていれば待ちを解く。
 	#awaken(workerId: string): void {
 		if (!this.#require(workerId).running) this.#update(workerId, { running: true });
 		this.#runs.get(workerId)?.wake?.();
@@ -407,7 +403,6 @@ export class WorkerService implements WorkerMailboxPort {
 		];
 	}
 
-	// 次の実行の入力を返す。undefinedならこの作業エージェントは止まっている。
 	async #runOnce(
 		workerId: string,
 		run: ActiveRun,
@@ -432,7 +427,6 @@ export class WorkerService implements WorkerMailboxPort {
 			const exited = await this.#waitForBackgroundOrInput(run, opened);
 			if (isHalted(run)) return undefined;
 			const pending = this.#takePending(workerId);
-			// 届いた完了通知は次の run の入力の前にセッションが入れる。
 			if (exited || pending.length > 0) return pending;
 		}
 		this.#settle(workerId, run, { reason: "finished", detail: null });
@@ -489,7 +483,6 @@ export class WorkerService implements WorkerMailboxPort {
 		});
 	}
 
-	// 止まった印を付け、待っている相手へ知らせる。
 	#settle(workerId: string, run: ActiveRun | undefined, cause: StopCause): void {
 		const worker = this.#require(workerId);
 		const lastText = run?.lastText?.slice(0, LAST_TEXT_LIMIT) ?? null;
@@ -603,7 +596,6 @@ export class WorkerService implements WorkerMailboxPort {
 	}
 }
 
-// 止められた後か、中断した後に続ける時に、その事情を伝える。
 function resumeOf(worker: Worker): JsonObject | null {
 	if (worker.interruptions > 0 || worker.lastStop?.reason === "interrupted") {
 		return { cause: "interrupted" };

@@ -22,8 +22,6 @@ async function readChunk(handle: FileHandle, position: number, length: number): 
 	return buffer.subarray(0, bytesRead);
 }
 
-// start から end までのうち改行で終わる行だけを順に渡し、最後の改行の次の位置を返す。
-// 改行のない末尾は書きかけの行なので渡さず、次に読むときは返した位置から読み直す。
 export async function readCompleteLines(
 	handle: FileHandle,
 	range: Readonly<{ start: number; end: number }>,

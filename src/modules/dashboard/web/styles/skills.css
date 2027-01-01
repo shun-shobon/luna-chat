@@ -1,5 +1,3 @@
-/* スキルの一覧。説明は2行まで見せ、開くと全文にする。 */
-
 .skill-description {
 	display: -webkit-box;
 	grid-column: 1 / -1;

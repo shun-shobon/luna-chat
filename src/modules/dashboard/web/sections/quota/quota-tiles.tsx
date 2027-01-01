@@ -4,7 +4,6 @@ import { Clock } from "../../components/time-text";
 import { USAGE_PROVIDER_LABELS, USAGE_UNAVAILABLE_LABELS } from "../../labels/status-labels";
 import { describeWindow, tightestWindow } from "./quota-window";
 
-// 概要では、提供元ごとに最も使用率の高い枠だけを見せる。
 function QuotaTile({ status }: Readonly<{ status: ProviderUsageStatus }>) {
 	const label = `使用枠 ${USAGE_PROVIDER_LABELS[status.provider]}`;
 	const { usage, lastError } = status;

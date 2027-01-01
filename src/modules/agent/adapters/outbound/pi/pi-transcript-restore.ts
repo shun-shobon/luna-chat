@@ -8,12 +8,10 @@ import { findLastReply } from "./pi-compaction";
 import type { TranscriptImageStore } from "./pi-transcript-images";
 
 export type RestoredConversation = Readonly<{
-	// 先頭の system は開き直す時の新しいものに置き換えるため含めない。
 	messages: readonly AgentMessage[];
 	compaction:
 		| Readonly<{
 				firstKeptMessage: AgentMessage;
-				// 圧縮した時点で最後だった応答。
 				lastReply: AssistantMessage | undefined;
 				summary: string;
 				at: number;
@@ -53,7 +51,6 @@ const usage = z.looseObject({
 	}),
 });
 
-// 記録の message は pi の型をJSONにしたもの。送り直しに要る項目を確かめ、プロバイダ固有の項目（claude-code の再生用の diagnostics など）はそのまま残す。
 const messageSchema = z.discriminatedUnion("role", [
 	z.looseObject({
 		role: z.literal("system"),
@@ -176,7 +173,6 @@ function restoreConversation(
 			replacingLeadingSystem = false;
 			continue;
 		}
-		// 開いている間も、エラーで終わった応答は再試行の前に外すか、そのまま実行を失敗させてセッションを閉じる。
 		if (message.role === "assistant" && message.stopReason === "error") {
 			continue;
 		}

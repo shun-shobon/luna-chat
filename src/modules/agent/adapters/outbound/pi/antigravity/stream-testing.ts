@@ -58,7 +58,6 @@ const upstreamBodySchema = z.object({
 
 type Setup = Readonly<{ agy: FakeAgy; upstream: FakeUpstream; pool: ProcessPool<AgyProcess> }>;
 
-// 同時に走るテストが互いの偽物を片付けないよう、後始末をテストごとに持つ。
 // oxlint-disable-next-line eslint/no-empty-pattern -- vitest は fixture の第1引数に分割代入を求める。
 export const it = test.extend("setup", ({}, { onCleanup }) => {
 	const environments: Setup[] = [];

@@ -18,7 +18,6 @@ export function saveLongResults(tool: AgentTool, directory: string): AgentTool {
 	};
 }
 
-// 長ければ全文をファイルに保存し、場所と先頭だけを伝える文を返す。短ければそのまま返す。
 export async function saveLongText(name: string, text: string, directory: string): Promise<string> {
 	if (text.length <= MAX_INLINE_CHARACTERS) return text;
 	const characters = Array.from(text).length;

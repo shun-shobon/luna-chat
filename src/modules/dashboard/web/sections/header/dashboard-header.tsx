@@ -26,12 +26,10 @@ function AgentBadge({ agent }: Readonly<{ agent: AgentStatus | undefined }>) {
 }
 
 type UpdateStatusProps = Readonly<{
-	// 最後に取得に成功した時刻（ミリ秒）。まだ成功していなければ0。
 	updatedAt: number;
 	error: Error | null;
 }>;
 
-// 取得に失敗している間は、表示中の状態がどれだけ古いかを見せる。
 function UpdateStatus({ updatedAt, error }: UpdateStatusProps) {
 	const nowMs = useNow();
 

@@ -26,7 +26,6 @@ const discordSnowflake = z.string().regex(/^\d+$/u);
 const thinkingSchema = z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]);
 const modelIdSchema = z.string().regex(/^[^/\s]+\/[^\s]+$/u, "model must be provider/model");
 
-// 依頼元のツール入力で列挙値として渡すため、名前は識別子に使える文字に限る。
 const workerNameSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/u);
 const workerSettingSchema = z
 	.strictObject({

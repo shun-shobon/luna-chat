@@ -2,16 +2,12 @@ import { z } from "zod";
 
 import type { SpeechSegment } from "../ports/voice-gateway-port";
 
-// speech.cpp の /v1/realtime が受け取る形式。
 export const LISTEN_SAMPLE_RATE = 24_000;
 const BYTES_PER_MS = (LISTEN_SAMPLE_RATE * 2) / 1000;
 const VAD_THRESHOLD = 0.5;
-// 発話の頭と末尾の子音を切り落とさないよう、声の区間の前後に残す長さ。
 const PADDING_MS = 200;
 const TICK_MS = 100;
-// 検知の遅れを見込んで、区切れるはずの長さより余分に送る無音。
 const EXTRA_SILENCE_MS = 500;
-// 別のホストが落ちたり返事をしなくなったりした時に、話者を待ち続けないため。
 const RESPONSE_TIMEOUT_MS = 5_000;
 
 const ServerEventSchema = z.discriminatedUnion("type", [
@@ -58,11 +54,8 @@ export type CreateSpeechSocket = (
 
 export type SpeechListenerHandlers = Readonly<{
 	onSpeechStarted(): void;
-	// ここまでの文字起こし。
 	onProgress(text: string): void;
-	// onSpeechStarted と必ず対で、同じ順に呼ぶ。
 	onSegment(segment: SpeechSegment): void;
-	// 使えなくなった。以後は何も呼ばない。
 	onFailed(error: Error): void;
 }>;
 
@@ -73,11 +66,9 @@ type Utterance = {
 	stopped: Readonly<{ at: number; endMs: number }> | undefined;
 };
 
-// 1人の話者の音声を speech.cpp に流し続け、声の始まりと、区切れた発話の文字起こしを受け取る。
 export class SpeechCppListener {
 	readonly #socket: ReturnType<CreateSpeechSocket>;
 	readonly #utterances: Utterance[] = [];
-	// つながるまでに受け取った音声。つながったら undefined。
 	#unsent: string[] | undefined = [];
 	#timer: ReturnType<typeof setInterval> | undefined;
 	#lastAudioAt: number;
@@ -104,7 +95,6 @@ export class SpeechCppListener {
 		});
 	}
 
-	// 24kHzモノラルの符号付き16bitリトルエンディアンPCM。
 	append(pcm: Buffer): void {
 		if (this.#closed) return;
 		this.#lastAudioAt = this.input.now();
@@ -192,7 +182,6 @@ export class SpeechCppListener {
 					text: "",
 					stopped: undefined,
 				});
-				// 前の発話の文字起こしがまだなら、それを渡し終えてから知らせる。
 				if (this.#utterances.length === 1) this.handlers.onSpeechStarted();
 				return;
 			case "input_audio_buffer.speech_stopped": {
@@ -227,7 +216,6 @@ export class SpeechCppListener {
 		return this.#utterances.find((utterance) => utterance.itemId === itemId);
 	}
 
-	// サーバーは発話を始まった順に認識する。
 	#complete(itemId: string, text: string): void {
 		const [utterance] = this.#utterances;
 		if (utterance?.itemId !== itemId || utterance.stopped === undefined) {

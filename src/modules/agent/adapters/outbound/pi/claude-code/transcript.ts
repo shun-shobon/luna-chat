@@ -42,7 +42,6 @@ const DEFERRED_TOOL_PLACEHOLDER = {
 };
 
 export type NativeSystemInjection = {
-	// この0始まりの assistant の直前に入れる。null は末尾。
 	beforeAssistant: number | null;
 	content: Record<string, unknown>[];
 };
@@ -63,7 +62,6 @@ type AssistantProjection = {
 	toolCalls: { id: string; name: string; input: JsonObject }[];
 };
 
-// 保存済みのセッションから読み戻すため、外部入力として検証する。
 const replayCarrierSchema = z.object({
 	version: z.literal(1),
 	message: nativeMessageSchema,

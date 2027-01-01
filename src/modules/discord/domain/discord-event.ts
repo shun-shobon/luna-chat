@@ -28,7 +28,6 @@ export function createDiscordConversationSession(scope: ConversationScope): Conv
 	};
 }
 
-// Discordの会話セッションのキーでなければ null を返す。
 export function parseDiscordConversationKey(sessionKey: string): ConversationScope | null {
 	if (!sessionKey.startsWith(SESSION_KEY_PREFIX)) {
 		return null;
@@ -54,7 +53,6 @@ const speakerSchema = z.object({
 	message: z.object({ author: z.object({ id: discordIdSchema }) }),
 });
 
-// 投稿した人。編集やリアクションなど、発言でない入力では空。
 export function discordSpeakersOf(event: LunaEvent): readonly string[] {
 	if (event.type !== DISCORD_MESSAGE_CREATED_EVENT_TYPE) return [];
 	return [speakerSchema.parse(event.data).message.author.id];

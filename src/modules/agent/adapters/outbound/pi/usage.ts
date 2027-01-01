@@ -3,10 +3,8 @@ import { z } from "zod";
 import type { ProviderUsage, UsageWindow } from "../../../ports/outbound/agent-session-port";
 import type { ChatGptBackend } from "./chatgpt-backend";
 
-// Codex の backend-client（rate_limit_snapshots_from_payload）と同じく、本体の枠を "codex" と呼ぶ。
 const PRIMARY_LIMIT_ID = "codex";
 
-// ワークスペースのスクリプトが読む usage.json の形。
 export type UsageSnapshot = Readonly<{
 	fetchedAt: string;
 	planType: string | null;
@@ -89,7 +87,6 @@ function toWindow(window: z.infer<typeof windowSchema> | null | undefined): Usag
 	if (window == null) return null;
 	return {
 		usedPercent: window.used_percent,
-		// Codex と同じく秒を分へ切り上げる。
 		windowMinutes: Math.ceil(window.limit_window_seconds / 60),
 		resetsAt: new Date(window.reset_at * 1000).toISOString(),
 	};

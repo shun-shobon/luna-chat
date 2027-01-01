@@ -65,7 +65,6 @@ describe("要求より先の用意", () => {
 		expect(first.message.id).toBe("m_fake");
 		expect(await processCount()).toBe(1);
 
-		// 温まったプロセスが期限で消えた後に、履歴を流したプロセスを用意する。
 		await closeClaudeProcesses(common.sessionId);
 		const history = [
 			userFrame("one"),

@@ -7,11 +7,9 @@ import type { API_ID } from "./model-catalog";
 import { prepareClaudeCode, streamClaudeCode } from "./stream";
 
 export type ClaudeCodeProviderOptions = Readonly<{
-	// luna のシェルから人やエージェントが使う claude と、ログインや設定を混ぜないための専用の設定ディレクトリ。
 	configDir: string;
 }>;
 
-// 資格情報は Claude Code が持つ。luna は読みも保存もせず、ログイン済みかどうかだけを claude auth status で確かめる。
 export function claudeCodeProvider(options: ClaudeCodeProviderOptions): CliProvider<typeof API_ID> {
 	const env = { CLAUDE_CONFIG_DIR: options.configDir };
 	const stream: typeof streamClaudeCode = (model, context, streamOptions) =>

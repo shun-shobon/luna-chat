@@ -92,7 +92,6 @@ export class SessionMessenger {
 		);
 	}
 
-	// メッセージに数えない知らせを、メッセージと同じ届き方で渡す。
 	async deliverEvent(to: SessionAddress, event: LunaEvent): Promise<void> {
 		const target = await this.#targetOf(to);
 		target.deliverEvent(event);

@@ -33,12 +33,10 @@ export type ResponderEvent =
 	| Readonly<{ type: "text"; delta: string }>
 	| Readonly<{ type: "delegate"; request: string }>;
 
-// 表に何をきっかけに話させるか。
 export type ResponderTrigger =
 	| Readonly<{ kind: "turn"; speaker: string }>
 	| Readonly<{ kind: "report" }>;
 
-// 表のモデルに会話記録を渡し、返事の文字と裏への依頼を流す。
 export class VoiceResponder {
 	constructor(
 		private readonly stream: ModelStream,

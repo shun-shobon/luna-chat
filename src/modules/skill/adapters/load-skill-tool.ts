@@ -26,7 +26,6 @@ export function createLoadSkillTool(
 			const { name } = argumentsSchema.parse(argumentsValue);
 			const { skills, problems } = input.catalog.scan();
 			const skill = skills.find((candidate) => candidate.name === name);
-			// 書いたばかりのskillが壊れていた時に、その場で直せるよう理由も返す。
 			if (skill === undefined) {
 				const reasons = problems.length === 0 ? "" : `\n\nProblems found:\n${problems.join("\n")}`;
 				throw new Error(`Unknown skill: ${name}${reasons}`);

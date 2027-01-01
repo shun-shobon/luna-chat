@@ -35,7 +35,6 @@ type ExecuteTool = (
 	tools?: ShellTools,
 ) => Promise<AgentToolResult>;
 
-// SIGTERM を無視するプロセスを片付けるテストは、この猶予を実際に待つ。
 export const TERMINATE_GRACE_MS = 1_000;
 
 async function createShellToolsHarness() {
@@ -110,7 +109,6 @@ async function createShellToolsHarness() {
 	return { harness, dispose };
 }
 
-// 同時に走るテストが互いのプロセスや通知を見ないよう、作業ディレクトリとシェルツールをテストごとに持つ。
 // oxlint-disable-next-line eslint/no-empty-pattern -- vitest は fixture の第1引数に分割代入を求める。
 export const it = test.extend("shell", async ({}, { onCleanup }) => {
 	const { harness, dispose } = await createShellToolsHarness();

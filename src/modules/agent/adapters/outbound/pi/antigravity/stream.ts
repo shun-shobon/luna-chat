@@ -23,7 +23,6 @@ import { antigravitySelection } from "./model-catalog";
 import type { API_ID } from "./model-catalog";
 
 export type AntigravityRuntime = Readonly<{
-	// agy の --gemini-dir。Luna 専用のログインと設定がここに入る。
 	dataDir: string;
 	upstream: string;
 	pool: ProcessPool<AgyProcess>;
@@ -54,7 +53,6 @@ function mapFinishReason(reason: string): "stop" | "length" | "error" {
 	}
 }
 
-// Gemini の応答の部品を pi のイベントへ順に写す。pi-ai の google-generative-ai と同じ区切り方をする。
 class EventTranslator {
 	#current: TextContent | ThinkingContent | undefined;
 	readonly #toolNames: ReadonlySet<string>;
@@ -176,7 +174,6 @@ class EventTranslator {
 	): void {
 		this.#closeBlock();
 		const id = call.id;
-		// Gemini 3 以降は呼び出しごとに ID を返す。ID が無い・重複する応答は結果を対応づけられないので失敗にする。
 		if (id === undefined || id === "")
 			throw new Error(`Antigravity returned a call to ${call.name} without an ID`);
 		if (this.output.content.some((block) => block.type === "toolCall" && block.id === id)) {

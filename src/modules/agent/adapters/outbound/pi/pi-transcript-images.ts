@@ -26,9 +26,7 @@ const EXTENSIONS = {
 
 const imageReferenceSchema = z.strictObject({
 	type: z.literal("image_ref"),
-	// 変換前の画像のハッシュ。同じ画像なら変換せずに保存済みと分かる。
 	sha256: z.string().regex(/^[0-9a-f]{64}$/u),
-	// 保存した画像の形式。
 	mimeType: storedMimeType,
 });
 export type ImageReference = Readonly<z.infer<typeof imageReferenceSchema>>;
@@ -44,7 +42,6 @@ const messageWithBlocksSchema = z.looseObject({ content: z.array(z.unknown()) })
 const BLOB_NAME = /^(?<sha256>[0-9a-f]{64})\.(?:webp|png|jpg|gif)$/u;
 const REFERENCED_SHA256 = /"sha256":"(?<sha256>[0-9a-f]{64})"/gu;
 
-// 記録に載る画像を、記録とは別のファイルに1枚ずつ保存する。
 export class TranscriptImageStore {
 	readonly #root: string;
 	readonly #logger: LoggerPort;
@@ -54,7 +51,6 @@ export class TranscriptImageStore {
 		this.#logger = input.logger;
 	}
 
-	// メッセージの画像を保存し、画像を参照に置き換えた写しを返す。
 	async detach(message: unknown): Promise<unknown> {
 		return await mapBlocks(message, async (block) => {
 			const image = imageBlockSchema.safeParse(block);
@@ -62,7 +58,6 @@ export class TranscriptImageStore {
 		});
 	}
 
-	// detach で置き換えた参照を、保存した画像に戻した写しを返す。
 	async attach(message: unknown): Promise<unknown> {
 		return await mapBlocks(message, async (block) => {
 			const reference = imageReferenceSchema.safeParse(block);
@@ -70,7 +65,6 @@ export class TranscriptImageStore {
 		});
 	}
 
-	// 期限より前から使われておらず、残っている記録からも参照されていない画像を消す。
 	async prune(cutoffMs: number, transcriptPaths: readonly string[]): Promise<void> {
 		const expired = await this.#findExpired(cutoffMs);
 		if (expired.length === 0) {
@@ -122,7 +116,6 @@ export class TranscriptImageStore {
 		return undefined;
 	}
 
-	// 使った時刻を残して prune に消されないようにする。ファイルがなければ false を返す。
 	async #touch(filePath: string): Promise<boolean> {
 		const now = new Date();
 		try {

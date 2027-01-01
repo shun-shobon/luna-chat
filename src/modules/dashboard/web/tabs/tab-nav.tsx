@@ -3,7 +3,6 @@ import type { TabId } from "./tab";
 
 type TabNavProps = Readonly<{
 	current: TabId;
-	// 名前の横に件数を出すタブ。0件なら出さない。
 	counts: Readonly<Partial<Record<TabId, number>>>;
 }>;
 

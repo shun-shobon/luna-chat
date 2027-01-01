@@ -22,7 +22,6 @@ const lunaMetadataSchema = z.strictObject({
 		.default("all"),
 });
 
-// SKILL.md の metadata から、skillを一覧に載せるセッションの種類を読む。
 export function readSkillSessions(filePath: string): readonly SkillSession[] {
 	const { frontmatter } = parseFrontmatter(readFileSync(filePath, "utf8"));
 	const { metadata } = parseOrThrow(frontmatterSchema, frontmatter);
@@ -35,7 +34,6 @@ export function readSkillSessions(filePath: string): readonly SkillSession[] {
 	return sessions === "all" ? SKILL_SESSIONS : sessions;
 }
 
-// 問題の一覧で1行に収まるよう、Zodの失敗を短くまとめる。
 function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown): T {
 	const result = schema.safeParse(value);
 	if (result.success) return result.data;

@@ -15,7 +15,6 @@ export interface DashboardSourcePort {
 	activity(): readonly RecentLogRecord[];
 	agent(): AgentRuntimeStatus;
 	automation(): AutomationStatus;
-	// Discordの会話でない場合と、名前をまだ取得できていない場合は null を返す。
 	conversationName(sessionKey: string): DiscordConversationName | null;
 	conversations(): readonly ConversationStatus[];
 	eventSources(): SourceSnapshot;

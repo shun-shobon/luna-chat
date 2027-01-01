@@ -14,7 +14,6 @@ function nextFireTime(job: ScheduleJob): number {
 	return Date.parse(job.nextFireAt);
 }
 
-// 次に発火するものから並べ、予定のないジョブは最後にする。
 function sortByNextFire(jobs: readonly ScheduleJob[]): ScheduleJob[] {
 	return jobs.toSorted((left, right) => nextFireTime(left) - nextFireTime(right));
 }

@@ -7,7 +7,6 @@ import type { AgyRunInput } from "./agy-cli";
 const bucketSchema = z.looseObject({
 	window: z.string().optional(),
 	remainingFraction: z.number().min(0).max(1).optional(),
-	// まだ使っていない枠では省かれる。
 	resetTime: z.iso.datetime({ offset: true }).optional(),
 	disabled: z.boolean().optional(),
 });
@@ -34,14 +33,12 @@ function windowMinutes(window: string): number {
 	return Number(hours) * 60;
 }
 
-// 長さか残量のない項目は説明だけのもので、使用率を持たない。
 function toWindow(bucket: QuotaBucket): UsageWindow | undefined {
 	const { window, remainingFraction, resetTime } = bucket;
 	if (window === undefined || remainingFraction === undefined || (bucket.disabled ?? false)) {
 		return undefined;
 	}
 	return {
-		// 0.88 の残りを 12 と表す。小数の誤差は0.1%の単位で落とす。
 		usedPercent: Math.round((1 - remainingFraction) * 1000) / 10,
 		windowMinutes: windowMinutes(window),
 		resetsAt: resetTime === undefined ? null : new Date(resetTime).toISOString(),

@@ -56,7 +56,6 @@ export class HeartbeatController {
 		if (enabled === this.#enabled) return;
 		this.#enabled = enabled;
 		if (!enabled) this.#cancelTimer();
-		// 実行中なら、終わった時に次回を予約する。
 		else if (!this.#running) this.#scheduleNext();
 	}
 

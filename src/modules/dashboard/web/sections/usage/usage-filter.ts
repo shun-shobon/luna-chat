@@ -1,9 +1,7 @@
 import type { UsageDay, UsageGroup } from "../../../domain/token-usage";
 
-// 絞り込みに使う組の項目。どちらも記録から特定できなければ null になる。
 export type GroupField = "model" | "kind";
 
-// 1つの項目の選択。value が null の選択は「不明」を指す。
 export type FieldSelection =
 	| Readonly<{ type: "all" }>
 	| Readonly<{ type: "value"; value: string | null }>;
@@ -32,7 +30,6 @@ export function valueLabel(value: string | null): string {
 }
 
 export function compareValues(left: string | null, right: string | null): number {
-	// 「不明」は最後に置く。
 	if (left == null) {
 		return right == null ? 0 : 1;
 	}
@@ -42,7 +39,6 @@ export function compareValues(left: string | null, right: string | null): number
 	return left.localeCompare(right);
 }
 
-// 期間内に現れた値を選択肢にする。先頭は「すべて」。
 export function selectionOptions(days: readonly UsageDay[], field: GroupField): SelectionOption[] {
 	const values = new Set(days.flatMap((day) => day.groups.map((group) => group[field])));
 	const sorted = [...values].toSorted(compareValues);
@@ -68,7 +64,6 @@ export function matchesFilter(group: UsageGroup, filter: UsageFilter): boolean {
 	return matchesSelection(group.model, filter.model) && matchesSelection(group.kind, filter.kind);
 }
 
-// 再取得で選んでいた値が期間から消えたら、その項目は「すべて」に戻す。
 export function keepAvailableSelection(
 	selection: FieldSelection,
 	options: readonly SelectionOption[],

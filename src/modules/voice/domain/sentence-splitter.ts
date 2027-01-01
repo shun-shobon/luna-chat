@@ -1,16 +1,13 @@
 import { withoutSpeechTags } from "./speech-tags";
 
-// 文末の記号の後に閉じ括弧が続けば、それも同じ文に含める。
 const SENTENCE_END = /[。．！!？?♪\n]+[」』）)]*/gu;
 // 返事の最初の区切りだけは読点でも切る。一文を書き終えるのを待たずに読み上げを始めるため。
 const FIRST_PIECE_END = /[。．！!？?♪\n]+[」』）)]*|[、，,]/gu;
-// 区切りの頭に置かれた、読み方を指示するタグ。その場で音を出すだけのタグは含めない。
 const LEADING_TAG = /^\[(?!(?:giggle|sigh)\])[^\]]*\]/u;
 const SPOKEN_CHAR = /[\p{L}\p{N}]/gu;
 // Irodori-TTS は0.5秒に満たない読み上げを断る。「うん。」だけのような短い区切りは次とつなげて読ませる。
 const MIN_SPOKEN_CHARS = 3;
 
-// モデルが流す文字を、読み上げに回せる区切りずつに切る。
 export class SentenceSplitter {
 	#buffer = "";
 	#emitted = false;
@@ -27,7 +24,6 @@ export class SentenceSplitter {
 		return pieces;
 	}
 
-	// 区切りの記号がないまま終わった残り。
 	flush(): string | undefined {
 		const rest = this.#buffer.trim();
 		this.#buffer = "";

@@ -2,7 +2,6 @@ const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const SECONDS_PER_DAY = 86_400;
 
-// 大きい方から2つの単位で表す（「3日4時間」「5分12秒」など）。
 export function formatDuration(milliseconds: number): string {
 	const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
 

@@ -13,7 +13,6 @@ import type { ResponderTrigger, VoiceResponder } from "./voice-responder";
 
 // 表に渡す会話記録の長さ。古い話題まで読ませると返事が遅くなる。
 const RECORD_ENTRIES_FOR_FRONT = 40;
-// 声が重なった間の読み上げの音量。止めずに、話している人の声を聞き取りやすくする。
 const DUCKED_VOLUME = 0.3;
 
 type VoiceSessionDependencies = Readonly<{
@@ -23,10 +22,7 @@ type VoiceSessionDependencies = Readonly<{
 	openers: Pick<OpenerVoices, "get">;
 	speakerName(userId: string): Promise<string>;
 	back: Readonly<{
-		// 裏（会話のエージェント）に頼む。transcript は裏へまだ渡していない会話記録。
-		// 会話が受け付けたら true。受け付けなかった会話記録は次の依頼か閉じる時に渡し直す。
 		delegate(request: string, transcript: readonly VoiceRecordEntry[]): boolean;
-		// 裏が依頼を進めている間だけ発話を届ける。届けたら true。
 		hear(turn: Turn): boolean;
 	}>;
 	logger: LoggerPort;
@@ -38,20 +34,16 @@ type Reply = {
 	readonly speech: SpeechReply;
 	readonly controller: AbortController;
 	readonly trigger: ResponderTrigger;
-	// 返事の相手のターン。ターン確定の前に作り始めた返事（先行生成）では、確定前の版。
 	readonly turn: Turn | undefined;
 	readonly pregenerated: boolean;
 	readonly startedAt: number;
 	committedAt: number | undefined;
 	firstTextAt: number | undefined;
-	// 確定前に出た裏への依頼。確定してから出す。
 	held: string[];
 	recorded: boolean;
-	// 確定前に何も言わずに終わった先行生成の結果。
 	settledEarly: Spoken | undefined;
 };
 
-// 音声モードの会話の進行。人の声をターンにまとめて表に返事を作らせ、読み上げ・割り込み・裏とのやりとりを受け持つ。
 export class VoiceSession {
 	readonly #record = new VoiceRecord();
 	readonly #judge: InterruptJudge;
@@ -75,7 +67,6 @@ export class VoiceSession {
 		);
 	}
 
-	// 直前にエージェントが声に出したこと。その後に人が話していれば空。
 	get justSaid(): string {
 		const last = this.#record.recent(RECORD_ENTRIES_FOR_FRONT).findLast(isSpoken);
 		return last?.kind === "said" ? [...last.played, last.cut ?? ""].join("") : "";
@@ -88,14 +79,12 @@ export class VoiceSession {
 			if (!this.#judge.isJudging(userId)) {
 				this.#judge.start(userId, this.#reply?.speech.current() ?? "");
 				this.dependencies.output.setVolume(DUCKED_VOLUME);
-				// ひとことの途中なら話の続きかもしれないので、返事の言葉は扱いが決まるまで控える。
 				if (this.#reply?.speech.playingOpener ?? false) {
 					this.#reply?.speech.pause();
 				}
 			}
 			return;
 		}
-		// 返事が決まってから声が出るまでの間に話し始めた。続きかもしれないので、かぶせて話し始めない。
 		if (this.#reply?.speech.released ?? false) this.#reply?.speech.pause();
 		this.turns.speechStarted(userId);
 	}
@@ -139,7 +128,6 @@ export class VoiceSession {
 			reply.turn?.userId === turn.userId &&
 			reply.turn.version === turn.version
 		) {
-			// 黙ると決めた返事には、ひとことも付けない。
 			if (reply.settledEarly === undefined) this.#openWith(reply, opener);
 			this.#release(reply);
 			if (reply.settledEarly !== undefined) this.#finishReply(reply, reply.settledEarly);
@@ -160,7 +148,6 @@ export class VoiceSession {
 		this.#maybeTellReport();
 	}
 
-	// 読み上げを止めて閉じ、裏へまだ渡していない会話記録を返す。人の声もエージェントの声もなければ空。
 	async close(): Promise<readonly VoiceRecordEntry[]> {
 		if (this.#closed) return [];
 		this.#closed = true;
@@ -339,7 +326,6 @@ export class VoiceSession {
 		this.#maybeTellReport();
 	}
 
-	// 人に聞こえ得た返事だけを残す。確定前に捨てた先行生成は誰も聞いていない。
 	#recordSaid(reply: Reply, spoken: Spoken): void {
 		if (reply.recorded || !reply.speech.released) return;
 		reply.recorded = true;

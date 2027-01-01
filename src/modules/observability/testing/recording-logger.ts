@@ -2,7 +2,6 @@ import type { LogContext, LogDetails, LogEntry, LoggerPort } from "../ports/logg
 
 export type RecordingLogger = LoggerPort & Readonly<{ entries: LogEntry[] }>;
 
-// テストで、child で束ねた context も含めて出力されたログを検証するためのロガー。
 export function createRecordingLogger(
 	entries: LogEntry[] = [],
 	context: LogContext = {},

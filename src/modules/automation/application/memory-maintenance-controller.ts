@@ -51,7 +51,6 @@ export class MemoryMaintenanceController {
 		this.#timer = undefined;
 	}
 
-	// 実行中の整理は止めず、次回からの予約だけを変える。
 	reconfigure(settings: Readonly<{ cron: string; enabled: boolean }>): void {
 		if (settings.cron === this.#cron && settings.enabled === this.#enabled) return;
 		this.#cron = settings.cron;

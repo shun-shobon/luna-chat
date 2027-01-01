@@ -6,7 +6,6 @@ const TIME_FORMAT = new Intl.DateTimeFormat("ja-JP", {
 	second: "2-digit",
 });
 
-// 今日の時刻は秒まで、別の日は日付と時分で表す。today はローカル日付（YYYY-MM-DD）。
 export function formatClock(iso: string, today: string): string {
 	const date = new Date(iso);
 	const time = TIME_FORMAT.format(date);

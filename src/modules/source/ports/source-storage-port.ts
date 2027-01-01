@@ -7,7 +7,6 @@ export type SourceStateRecord = Readonly<{
 }>;
 
 export interface SourceDefinitionPort {
-	// ファイルがなければ空。不正なら例外にする。
 	read(): Promise<readonly SourceDefinition[]>;
 }
 

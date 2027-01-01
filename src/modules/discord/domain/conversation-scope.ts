@@ -38,7 +38,6 @@ export function conversationScopeKey(scope: ConversationScope): string {
 	}
 }
 
-// conversationScopeKey の逆。キーの形に合わなければ null を返す。
 export function parseConversationScopeKey(key: string): ConversationScope | null {
 	const [kind, ...ids] = key.split(":");
 	const scope = conversationScopeSchema.safeParse(toScopeFields(kind, ids));

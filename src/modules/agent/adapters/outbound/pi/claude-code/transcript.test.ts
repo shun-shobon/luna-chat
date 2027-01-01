@@ -276,13 +276,11 @@ describe("prepareTools と buildExtraBody", () => {
 			},
 			output_config: { effort: "high" },
 		});
-		// Haiku 5.5 は thinking.type: disabled を受け付ける。
 		expect(buildExtraBody("claude-haiku-5-5", [], {})).toEqual({
 			tools: [],
 			thinking: { type: "disabled" },
 			context_management: { edits: [] },
 		});
-		// Opus 5.5 などは disabled を拒む（上流 issue #2）。
 		for (const id of [
 			"claude-opus-5-6",
 			"claude-sonnet-5-6",

@@ -33,7 +33,6 @@ type ScanResult = Readonly<{
 	files: Map<string, SessionFileUsage>;
 }>;
 
-// 今日を含む直近の日付を古い順に返す。
 function recentLocalDates(now: Date): string[] {
 	const dates: string[] = [];
 
@@ -54,7 +53,6 @@ async function listTranscriptPaths(directory: string): Promise<string[]> {
 			.map((entry) => join(directory, entry.name))
 			.toSorted();
 	} catch (error: unknown) {
-		// 記録のない日は日付のディレクトリ自体がない。
 		if (hasErrorCode(error, "ENOENT")) {
 			return [];
 		}
@@ -73,14 +71,11 @@ function hasChanged(
 	);
 }
 
-// LUNA_HOME/sessions/YYYY-MM-DD/*.jsonl から日別のトークン使用量を集計する。
-// 前回読んだファイルの読み取り位置と集計値を持って保存もし、再集計では、再起動の後でも追記された分だけを読む。
 export class SessionTokenUsage implements TokenUsagePort {
 	readonly #sessionsDir: string;
 	readonly #now: () => Date;
 	readonly #openTranscript: OpenTranscript;
 	readonly #usageFile: SessionTokenUsageInput["usageFile"];
-	// 最初の集計で保存済みの集計値を読み込むまでは undefined。
 	#files: ReadonlyMap<string, SessionFileUsage> | undefined;
 	#cached: CachedUsage | undefined;
 	#inFlight: Promise<readonly UsageDay[]> | undefined;
@@ -99,7 +94,6 @@ export class SessionTokenUsage implements TokenUsagePort {
 			return this.#cached.days;
 		}
 
-		// 同時に来た取得は、進行中の集計を共有する。
 		this.#inFlight ??= this.#refresh(now).finally(() => {
 			this.#inFlight = undefined;
 		});
@@ -112,11 +106,9 @@ export class SessionTokenUsage implements TokenUsagePort {
 	}
 
 	async #refresh(now: Date): Promise<readonly UsageDay[]> {
-		// 途中で失敗したら、前回の読み取り位置と結果を残したまま例外にし、次の取得で読み直す。
 		const previous = this.#files ?? (await this.#usageFile.load());
 		const { days, files } = await this.#scan(recentLocalDates(now), previous);
 
-		// 期間外になったファイルや消えたファイルは、ここで手放す。
 		this.#files = files;
 		this.#cached = {
 			date: formatLocalDate(now),
@@ -165,7 +157,6 @@ export class SessionTokenUsage implements TokenUsagePort {
 		try {
 			return await readSessionFileUsage(this.#openTranscript, path, previous);
 		} catch (error: unknown) {
-			// 一覧を取ってから開くまでの間に消えたファイルは、記録がないものとして扱う。
 			if (hasErrorCode(error, "ENOENT")) {
 				return undefined;
 			}

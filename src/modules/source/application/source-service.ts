@@ -17,7 +17,6 @@ type SourceServiceDependencies = Readonly<{
 	createId: () => string;
 	definitions: SourceDefinitionPort;
 	logger: LoggerPort;
-	// 使えるイベントの種類が変わった時に、trigger の検証をやり直させる。
 	onEventTypesChanged(): Promise<void>;
 	process: SourceProcessPort;
 	reloadDebounceMs: number;
@@ -62,7 +61,6 @@ export class SourceService {
 		});
 	}
 
-	// 止まるまでに書かれた行は、解決する前に trigger へ渡し終える。
 	async stop(): Promise<void> {
 		this.#running = false;
 		this.#reloadTimer?.cancel();
@@ -111,7 +109,6 @@ export class SourceService {
 		};
 	}
 
-	// 不正なら undefined。
 	async #read(): Promise<readonly SourceDefinition[] | undefined> {
 		this.#loadedAt = this.#now().toISOString();
 		try {
@@ -136,7 +133,6 @@ export class SourceService {
 		await this.#stopSources([...this.#registered.keys()].filter((id) => !unchanged.has(id)));
 		this.#definitions = definitions;
 		await this.dependencies.onEventTypesChanged();
-		// 止めるのを待つ間に終了処理が始まっていれば、新しく始めない。
 		if (!this.#running) return;
 		for (const definition of definitions) {
 			if (!unchanged.has(definition.id)) this.#startSource(definition);

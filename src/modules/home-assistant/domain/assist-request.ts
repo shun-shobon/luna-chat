@@ -18,7 +18,6 @@ export const assistRequestSchema = z.strictObject({
 
 export type AssistRequest = z.infer<typeof assistRequestSchema>;
 
-// 発話を受け取った時点の、声で使う家の状態。
 export type AssistHomeState = Readonly<{
 	entity_id: string;
 	state: string;
@@ -47,7 +46,6 @@ export function isAssistSession(session: ConversationSession): boolean {
 	return session.key.startsWith(ASSIST_SESSION_KEY_PREFIX);
 }
 
-// 端末の会話でなければ undefined。
 export function assistDeviceIdOf(session: Readonly<{ key: string }>): string | undefined {
 	return session.key.startsWith(ASSIST_DEVICE_KEY_PREFIX)
 		? session.key.slice(ASSIST_DEVICE_KEY_PREFIX.length)

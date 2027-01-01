@@ -3,7 +3,6 @@ import type { AuthResult, Models } from "@earendil-works/pi-ai";
 import { z } from "zod";
 
 export const OPENAI_CODEX_PROVIDER_ID = "openai-codex";
-// pi-ai の openai-codex プロバイダが Codex 本体へ送るものと同じ値。
 const ORIGINATOR = "pi";
 const JWT_AUTH_CLAIM = "https://api.openai.com/auth";
 const MAX_ERROR_BODY_LENGTH = 1024;
@@ -33,9 +32,7 @@ export class ChatGptBackendError extends Error {
 
 export type ChatGptBackendRequest<T> = Readonly<{
 	method: "GET" | "POST";
-	// プロバイダの baseUrl（https://chatgpt.com/backend-api）からの相対パス。
 	path: string;
-	// 自前で組み立てた送信ペイロードなので、JSONに直せることは呼び出し側が保証する。
 	body?: Readonly<Record<string, unknown>>;
 	schema: z.ZodType<T>;
 	signal: AbortSignal;
@@ -46,7 +43,6 @@ export type ChatGptBackendOptions = Readonly<{
 	timeoutMs: number;
 }>;
 
-// pi-ai が保存・更新する openai-codex の資格情報で chatgpt.com/backend-api を呼ぶ。
 export class ChatGptBackend {
 	constructor(private readonly options: ChatGptBackendOptions) {}
 
@@ -137,7 +133,6 @@ export class ChatGptBackend {
 	private async accessToken(signal: AbortSignal): Promise<string> {
 		let auth: AuthResult | undefined;
 		try {
-			// 期限が近ければ pi-ai が資格情報ストアのロック内で更新し、保存してから返す。
 			auth = await this.options.models.getAuth(OPENAI_CODEX_PROVIDER_ID, { signal });
 		} catch (error) {
 			if (error instanceof ModelsError && error.code === "oauth") {
@@ -163,9 +158,7 @@ function accountIdFromAccessToken(accessToken: string): string {
 				JSON.parse(Buffer.from(payload, "base64url").toString("utf8")),
 			);
 			if (parsed.success) return parsed.data[JWT_AUTH_CLAIM].chatgpt_account_id;
-		} catch {
-			// 下の auth_required に揃える
-		}
+		} catch {}
 	}
 	throw new ChatGptBackendError(
 		"auth_required",

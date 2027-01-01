@@ -5,7 +5,6 @@ import { basename, dirname, join } from "node:path";
 
 type AtomicWriteOptions = Readonly<{ mode?: number }>;
 
-// 書き込み途中のファイルを読まれないよう、同じディレクトリの一時ファイルへ書いてから置き換える。
 export async function writeFileAtomic(
 	path: string,
 	data: string | Uint8Array,

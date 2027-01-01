@@ -20,7 +20,6 @@ import type {
 } from "../../../ports/outbound/agent-session-port";
 import type { HarnessBackground, HarnessBackgroundListener } from "./pi-agent-session";
 
-// 定数とツール定義・出力書式は Codex の unified exec (codex-rs/core/src/unified_exec) に合わせている。
 const SHELL_PATH = "/bin/bash";
 const DEFAULT_EXEC_YIELD_TIME_MS = 10_000;
 const DEFAULT_WRITE_STDIN_YIELD_TIME_MS = 250;
@@ -28,7 +27,6 @@ const MIN_YIELD_TIME_MS = 250;
 const MAX_YIELD_TIME_MS = 30_000;
 const MIN_EMPTY_YIELD_TIME_MS = 5_000;
 const MAX_EMPTY_YIELD_TIME_MS = 300_000;
-// Codex はモデルごとの切り詰めポリシーで上限を掛ける。GPT 系の既定ポリシーと同じ値で固定する。
 const MAX_OUTPUT_TOKENS = 10_000;
 const OUTPUT_MAX_BYTES = 1024 * 1024;
 const APPROX_BYTES_PER_TOKEN = 4;
@@ -54,13 +52,10 @@ const UNIFIED_EXEC_ENV: Readonly<Record<string, string>> = {
 
 export type ShellToolsOptions = Readonly<{
 	cwd: string;
-	// 子プロセスへ渡す環境変数。秘密情報を除くのは呼び出し側の責務。
 	env: Readonly<Record<string, string | undefined>>;
-	// 作業ディレクトリの記録と、background/ にバックグラウンド実行の出力を置く、セッションの一時ディレクトリ。
 	scratchDir: string;
 	background: HarnessBackgroundListener;
 	maxSessions?: number;
-	// SIGTERM で終わらないプロセスグループへ SIGKILL を送るまでの時間。
 	terminateGraceMs: number;
 }>;
 
@@ -178,7 +173,6 @@ type ShellSession = {
 	readonly stdinOpen: boolean;
 	readonly exited: Promise<void>;
 	readonly outputClosed: Promise<void>;
-	// 終わった時の作業ディレクトリを引き継がないコマンドでは undefined。
 	readonly cwdReport: CwdReport | undefined;
 	exitCode: number | null;
 	pending: HeadTailBuffer;
@@ -190,7 +184,6 @@ type ShellSession = {
 
 type CwdReport = Readonly<{
 	startedIn: string;
-	// シェルが終わる時に、その時の作業ディレクトリを書き出すファイル。
 	path: string;
 }>;
 
@@ -203,7 +196,6 @@ type BackgroundProcess = {
 	readonly timer: NodeJS.Timeout;
 	reason: "exited" | "timed_out";
 	notify: boolean;
-	// コマンドは終了し、残った子孫の片付けと通知を待っている。
 	exited: boolean;
 	termination: Promise<void> | null;
 };
@@ -237,7 +229,6 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 		return trackTermination(entry);
 	};
 
-	// 終了したら Codex のセッションと同じくグループに残った子孫も片付けてから知らせる。
 	const finishBackground = async (
 		entry: BackgroundProcess,
 		exitCode: number,
@@ -339,7 +330,6 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 		}
 	};
 
-	// Codex と同じく最近使った8件を守り、終了済みを優先して最も古いセッションを追い出す。
 	const pruneSessionsIfNeeded = (): void => {
 		if (sessions.size < maxSessions) {
 			return;
@@ -362,7 +352,6 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 		void trackTermination(victim);
 	};
 
-	// 終了したセッションは Codex と同様にグループに残った子孫ごと片付ける。
 	const finishSession = (session: ShellSession): void => {
 		if (sessions.get(session.id) === session) {
 			sessions.delete(session.id);
@@ -370,7 +359,6 @@ export function createShellTools(options: ShellToolsOptions): ShellTools {
 		void trackTermination(session);
 	};
 
-	// コマンドが別のディレクトリで終わっていれば、次のコマンドの作業ディレクトリにして返す。
 	const followCwd = async (session: ShellSession): Promise<string | null> => {
 		const { cwdReport } = session;
 		if (cwdReport === undefined) return null;
@@ -719,7 +707,6 @@ async function runExclusive<T>(session: ShellSession, task: () => Promise<T>): P
 	}
 }
 
-// Codex と同じく、プロセスが終了するか待ち時間が尽きるまで出力を溜めてから返す。
 async function collectOutput(
 	session: ShellSession,
 	yieldTimeMs: number,
@@ -887,7 +874,6 @@ function formatResponse(
 	return `${header.join("\n")}\n${output}`;
 }
 
-// Codex の CapturedStream::render と同じ規則で、収集上限で落ちた分の注記とトークン予算での中略を付ける。
 function renderOutput(
 	text: string,
 	omittedBytes: number,
@@ -985,7 +971,6 @@ function describeError(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-// 先頭と末尾を半分ずつ保持し、中間を捨てて捨てたバイト数を数える (Codex の HeadTailBuffer)。
 class HeadTailBuffer {
 	private readonly head: Buffer[] = [];
 	private headBytes = 0;

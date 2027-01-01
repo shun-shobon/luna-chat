@@ -92,7 +92,6 @@ describe("Assistの会話", () => {
 		expect(home.calls).toContain(
 			'POST /api/services/climate/turn_on {"entity_id":"climate.living"}',
 		);
-		// 家の一覧は、用意した時に1度だけ読む。
 		expect(home.calls.filter((call) => call === "GET /api/services")).toHaveLength(1);
 		expect(systemPrompts[0]).toContain("climate.living | エアコン | リビング");
 		expect(systemPrompts[0]).not.toContain("lock.front");
@@ -152,7 +151,6 @@ async function speak(app: Hono, text: string): Promise<unknown> {
 	return await response.json();
 }
 
-// HAのRESTとWebSocketの代わり。プロセスの外へは出ない。
 function stubHomeAssistant() {
 	const calls: string[] = [];
 	const states = [

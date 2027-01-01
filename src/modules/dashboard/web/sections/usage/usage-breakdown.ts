@@ -3,15 +3,12 @@ import type { TokenField, UsageDay, UsageGroup } from "../../../domain/token-usa
 import { compareValues, selectionKey, valueLabel } from "./usage-filter";
 import type { GroupField } from "./usage-filter";
 
-// 使用量を何で分けて見せるか。グラフの色分け・期間合計・表の列がこれに従う。
 export type BreakdownField = "token" | GroupField;
 
-// 内訳の1項目。色はライトとダークの値を styles/usage.css で定める。
 export type UsageSeries = Readonly<{ key: string; label: string; color: string }>;
 
 export type UsageBreakdown = Readonly<{
 	series: readonly UsageSeries[];
-	// 1つの組の使用量を、項目のキーごとのトークン数に分ける。
 	split: (group: UsageGroup) => ReadonlyArray<readonly [key: string, tokens: number]>;
 }>;
 
@@ -27,7 +24,6 @@ const TOKEN_BREAKDOWN: UsageBreakdown = {
 	split: (group) => TOKEN_FIELDS.map((field) => [field, group[field]]),
 };
 
-// 隣り合っても見分けられることを確かめてある色の並び。これより多い値は「その他」にまとめる。
 const VALUE_COLORS = [
 	"var(--usage-series-1)",
 	"var(--usage-series-2)",
