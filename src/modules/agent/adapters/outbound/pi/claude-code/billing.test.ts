@@ -31,7 +31,6 @@ describe("describeUsageCreditsRejection", () => {
 		const message = normalizeError(new Error(upstream));
 		expect(message).toMatch(/^Claude Code billing:/u);
 		expect(message.endsWith(upstream)).toBe(true);
-		// 一時的に見える文言が付いていても再試行させない。
 		expect(retryable(`${message} 429 overloaded`)).toBe(false);
 	});
 

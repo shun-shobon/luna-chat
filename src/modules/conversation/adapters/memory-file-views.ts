@@ -6,16 +6,13 @@ import type { MemoryFileChange, MemoryFileName } from "../domain/memory-file-cha
 import type { UserNotes } from "../domain/user-notes";
 import type { ConversationMemoryPort } from "../ports/conversation-memory-port";
 
-// 自分で書いた行を見分けるために残す、ツール呼び出しの引数の量。古いものから捨てる。
 const OWN_TEXT_LIMIT = 256 * 1024;
-// 全文を渡すメモの長さ（文字数）。docs/SPEC.md で定めたもの。
 const NOTES_LENGTH_LIMIT = 3_000;
 
 type Files = ReadonlyMap<MemoryFileName, string>;
 
 type SessionView = {
 	seen: Files;
-	// メモを渡したか、ないことを確かめた人。
 	readonly introduced: Set<string>;
 	ownTexts: string[];
 	ownLength: number;
@@ -33,7 +30,6 @@ export class MemoryFileViews implements ConversationMemoryPort {
 		this.#workspaceDir = workspaceDir;
 	}
 
-	// LUNA.md・MEMORY.md はシステムプロンプトに入れた版を、memory/ は開いた時の版を、そのセッションが見た版にする。
 	track(
 		sessionId: string,
 		files: Readonly<{ luna: string | undefined; memory: string | undefined }>,
@@ -44,7 +40,6 @@ export class MemoryFileViews implements ConversationMemoryPort {
 		this.#views.set(sessionId, { seen, introduced: new Set(), ownTexts: [], ownLength: 0 });
 	}
 
-	// セッションのツール呼び出しの引数。ここに含まれる行は、そのセッションへ差分として戻さない。
 	recordToolInput(sessionId: string, texts: readonly string[]): void {
 		const view = this.#views.get(sessionId);
 		if (view === undefined) return;

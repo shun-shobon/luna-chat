@@ -26,8 +26,6 @@ const savedFileSchema = z.strictObject({
 });
 const versionSchema = z.looseObject({ version: z.number() });
 
-// 記録ファイルごとの集計値を保存し、Luna の再起動後に全期間の記録を読み直さずに済ませる。
-// 中身はすべて記録から作り直せるため、読み書きの失敗は警告にとどめて集計を続ける。
 export class SessionUsageFile {
 	readonly #filePath: string;
 	readonly #logger: LoggerPort;

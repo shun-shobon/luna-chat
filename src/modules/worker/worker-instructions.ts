@@ -12,7 +12,6 @@ The worker_board input lists the workers that are running or were active in the 
 
 To continue, correct, or extend a worker's work, send it a session_message, whether it is running or stopped. It continues from its earlier conversation, with the files it read and what it tried, so write only what to do next. session_stop stops a worker that should not go on; it can be continued the same way.`;
 
-// 会話とイベント実行に渡す。
 export const SESSION_MESSAGING_INSTRUCTIONS = `Work and conversations run in separate sessions that talk to each other with session_message. ${ADDRESSING} The call returns once the message is accepted, without waiting for the other side; an answer arrives later as a new input, so finish when you have nothing else to do.
 
 ${WRITING}
@@ -23,7 +22,6 @@ Start a worker with session_start when work needs extended research, coding, fil
 
 After starting a worker for someone, tell them briefly that you started. When its message arrives, pass on what people need in your own words, and check the files it names before presenting them.`;
 
-// ハートビートなど、終わると閉じて返事を受け取れない実行に渡す。
 export const UNREACHABLE_SESSION_INSTRUCTIONS = `Other sessions cannot send messages to this one. When you start a worker or send a message from here, have it finish the matter by itself, and name in your text the channel, thread, or DM that should hear the result.`;
 
 export const WORKER_INSTRUCTIONS = `You are a worker: a separate execution of you that carries out one piece of work in its own session. Your process has full filesystem and command access, host network access, no approval prompts, and may use passwordless sudo. You cannot post to Discord directly; only the Discord read tools are available here. To have something said in a channel, thread, or DM, send a session_message to it, and that conversation posts it and handles the replies.

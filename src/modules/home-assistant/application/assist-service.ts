@@ -18,7 +18,6 @@ export type AssistSubmission = AssistOutcome | Readonly<{ kind: "unavailable" }>
 
 export class AssistService {
 	#accepting = true;
-	// 端末ごとの、最後に聞き取りを始めた時刻。返事の速さを測るために使う。
 	readonly #listeningSince = new Map<string, Date>();
 
 	constructor(
@@ -28,7 +27,6 @@ export class AssistService {
 				prepare(session: ConversationSession): void;
 			}>;
 			createId: () => string;
-			// HAの接続を設定していなければ undefined。
 			home:
 				| Readonly<{
 						devices: Pick<AssistDevices, "bySatellite">;
@@ -51,7 +49,6 @@ export class AssistService {
 			this.dependencies.logger.error("assist.home_unavailable", { error });
 			return { kind: "failed" };
 		}
-		// 家の状態を読む間に受付が止まっていれば、会話が受け付けない。
 		const event = createAssistRequestedEvent(
 			request,
 			home,
@@ -72,7 +69,6 @@ export class AssistService {
 		return settled;
 	}
 
-	// 端末が聞き取りを始めたら、話している間にその端末の会話を用意する。
 	async onStateChanged(change: StateChange): Promise<void> {
 		const { home, logger } = this.dependencies;
 		if (

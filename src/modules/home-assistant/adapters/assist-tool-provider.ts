@@ -28,7 +28,6 @@ type HomeAssistantTools = Readonly<{
 
 export function createAssistToolProvider(
 	responses: Pick<AssistResponseRegistry, "respond">,
-	// HAの接続を設定していなければ undefined。
 	home: HomeAssistantTools | undefined,
 ): ToolProvider {
 	const respond = defineTool({

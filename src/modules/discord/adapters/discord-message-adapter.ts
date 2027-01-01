@@ -15,7 +15,6 @@ import type {
 	DiscordGatewayVoiceMove,
 } from "../ports/discord-gateway-port";
 
-// discord.js の Collection は Map を継承している。
 const collectionSchema = z.custom<ReadonlyMap<unknown, unknown>>((value) => value instanceof Map);
 const userSchema = z.object({
 	id: z.string(),
@@ -95,7 +94,6 @@ const reactionSchema = z.object({
 	emoji: emojiSchema,
 });
 
-// partial なメッセージ（キャッシュにないメッセージの削除やリアクション）は id・チャンネル・guildId しか持たない。
 const sdkPartialMessageSchema = z.object({
 	id: z.string(),
 	guildId: z.string().nullable(),

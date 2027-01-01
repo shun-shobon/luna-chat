@@ -6,7 +6,6 @@ export type TimelineEntry =
 	| Readonly<{ type: "sent"; at: string; message: WorkerMessage }>
 	| Readonly<{ type: "stop"; at: string; stop: WorkerStop }>;
 
-// 依頼と、受け取ったメッセージ・送ったメッセージ・最後の停止を、起きた順の1本の流れにする。
 export function workerTimeline(worker: Worker): TimelineEntry[] {
 	const self = `worker:${worker.id}`;
 	const messages = worker.messages.map((message): TimelineEntry => ({

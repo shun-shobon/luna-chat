@@ -9,7 +9,6 @@ import { startHttpEventServer } from "../modules/http/adapters/http-event-server
 import { ChokidarFileWatcher } from "../shared/chokidar-file-watcher";
 import { createAgentModels, createUsageFetchers } from "./agent-runtime";
 
-// プロセスの外（Discord、モデル、待ち受けるポート、ファイルの監視、時計）との接点。テストはここだけを差し替えて全体を組み立てる。
 export type RuntimeAdapters = Readonly<{
 	createAgentModels: typeof createAgentModels;
 	createDiscordClient: typeof createDiscordGatewayClient;

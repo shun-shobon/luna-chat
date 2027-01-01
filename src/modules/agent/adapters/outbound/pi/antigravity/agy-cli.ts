@@ -9,7 +9,6 @@ import type { HeldProcess, ProcessPool } from "../cli/process-pool";
 import { AgyProcess, AntigravityLoginRequiredError, RequestGuard } from "./agy-process";
 import type { AgyLaunch, GenerationReport, GenerationRequest } from "./agy-process";
 
-// agy 1.5.17 の --cloud_code_endpoint の既定値。中継はここへだけ転送する。
 export const CLOUD_CODE_UPSTREAM = "https://daily-cloudcode-pa.googleapis.com";
 
 const AGY_COMMAND = "agy";
@@ -25,12 +24,10 @@ const ROUTING_ENV = new Set([
 	"GEMINI_API_KEY",
 	"GOOGLE_GEMINI_BASE_URL",
 ]);
-// agy が自分のログインで使う ACP の認証方法。これ以外が保存されていたら使わない。
 const LOGIN_METHOD = "oauth-personal";
 
 type Env = Record<string, string | undefined>;
 
-// 中継を通らない経路の設定があれば、agy を使う前に止める。黙って別の認証へ切り替えさせない。
 class AntigravityRoutingConflictError extends Error {
 	override name = "AntigravityRoutingConflictError";
 	constructor(conflicts: string[]) {
@@ -75,7 +72,6 @@ function conflictingEnvironment(env: Record<string, string>): string[] {
 const settingsSchema = z.looseObject({ modelProvider: z.unknown().optional() });
 const authStateSchema = z.looseObject({ methodId: z.string() });
 
-// 設定ファイルは agy のもの（資格情報を含まない）だけを読む。無ければ agy の既定の経路を使う。
 async function readAgyConfig(path: string): Promise<unknown> {
 	let text: string;
 	try {
@@ -134,7 +130,6 @@ async function assertRoutingConfig(dataDir: string): Promise<void> {
 	if (conflicts.length > 0) throw new AntigravityRoutingConflictError(conflicts);
 }
 
-// 常駐プロセスを分けるキー。同じプロセスを使い回すのは、起動の引数・環境変数・モデルがすべて同じ要求だけにする。
 function launchKey(launch: AgyLaunch, configModel: string): string {
 	const env = Object.entries(launch.env).toSorted(([left], [right]) => left.localeCompare(right));
 	return createHash("sha256")
@@ -166,7 +161,6 @@ export async function runAntigravityGeneration(input: GenerationInput): Promise<
 	);
 }
 
-// 要求が来る前に agy を起動しておく。
 export async function prepareAntigravity(
 	input: AgyRunInput & Pick<GenerationInput, "pool" | "selection">,
 ): Promise<void> {
@@ -184,7 +178,6 @@ async function withAgy<T>(
 ): Promise<T> {
 	const guard = new RequestGuard(input);
 	try {
-		// 使い回すプロセスでも、専有するたびに設定を読み直す。経路の設定が変わったら、そのプロセスも捨てる。
 		await assertRoutingConfig(input.dataDir);
 		let agy = await held.current();
 		if (agy === undefined) {
@@ -203,7 +196,6 @@ export type AgyProbe<T> =
 	| Readonly<{ state: "ready"; value: T }>
 	| Readonly<{ state: Exclude<LoginState, "ready"> }>;
 
-// 生成を送らない確認。常駐プロセスを使わず、確認のたびに起動して止める。
 export async function probeAntigravity<T>(
 	input: AgyRunInput,
 	probe: (agy: AgyProcess, guard: RequestGuard) => Promise<T>,

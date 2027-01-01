@@ -13,7 +13,6 @@ function hasContext(record: ActivityRecord): boolean {
 
 type ActivityEntryProps = Readonly<{ record: ActivityRecord; names: ConversationNames }>;
 
-// 1件の出来事。閉じているときは要約を、開くと文脈・詳細・本文の全文を見せる。
 export function ActivityEntry({ record, names }: ActivityEntryProps) {
 	return (
 		<details className="log">

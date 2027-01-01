@@ -1,4 +1,3 @@
-// 直近の出来事に出すログの名前。ここにないイベント名はそのまま見せる。
 const LOG_EVENT_LABELS: Readonly<Record<string, string>> = {
 	"application.started": "起動完了",
 	"application.shutdown_started": "終了開始",

@@ -5,12 +5,10 @@ import type { JsonObject } from "../../../../../shared/json";
 import type { AgentTool, AgentToolResult } from "../../../ports/outbound/agent-session-port";
 import type { ChatGptBackend } from "./chatgpt-backend";
 
-// Codex の codex-rs/ext/web-search に合わせる。
 const MAX_SEARCH_ERROR_BYTES = 1024;
 const ASSISTANT_CONTEXT_TOKEN_LIMIT = 1000;
 const APPROX_BYTES_PER_TOKEN = 4;
 
-// web_run_description.md をそのまま使う。ツール名だけ Luna の web_run に置き換えた。
 const WEB_RUN_DESCRIPTION = `Tool for accessing the internet.
 
 
@@ -143,7 +141,6 @@ function searchQueryListSchema(description: string): JsonObject {
 	};
 }
 
-// codex-api の SearchCommands から schemars が作るスキーマを手で写したもの。
 // literature_search_query は対応モデルでしか公開されないため含めない。
 const WEB_RUN_PARAMETERS: JsonObject = {
 	type: "object",
@@ -297,7 +294,6 @@ const searchQuerySchema = z.object({
 	recency: uintSchema.optional(),
 	domains: z.array(z.string()).optional(),
 });
-// Codex（serde）と同じく未知のキーは無視して落とす。
 const searchCommandsSchema = z.object({
 	search_query: z.array(searchQuerySchema).optional(),
 	literature_search_query: z.array(searchQuerySchema).optional(),
@@ -365,9 +361,7 @@ export type WebRunToolOptions = Readonly<{
 	backend: ChatGptBackend;
 	sessionId: string;
 	model: string;
-	// Codex はモデルごとのツール出力の上限（truncation_policy）をそのまま渡している。
 	maxOutputTokens: number;
-	// 検索の文脈に使う会話履歴。Codex は直近の会話をリクエストの input に入れる。
 	conversation: () => readonly Message[];
 }>;
 
@@ -395,7 +389,6 @@ export function createWebRunTool(options: WebRunToolOptions): AgentTool {
 						commands,
 						settings: {
 							allowed_callers: ["direct"],
-							// Codex の web_search = "live" に相当する。
 							external_web_access: true,
 						},
 						max_output_tokens: options.maxOutputTokens,
@@ -423,8 +416,6 @@ function truncateUtf8(message: string, maxBytes: number): string {
 	return `${sliceUtf8(message, budget)}${suffix}`;
 }
 
-// Codex の recent_input と同じく、直前のユーザー発言・その後のアシスタントの文章（合計1kトークンまで）・
-// 現在のユーザー発言だけを残す。画像やツール呼び出しは含めない。
 function recentSearchInput(messages: readonly Message[]): SearchInputMessage[] {
 	const visible: SearchInputMessage[] = [];
 	for (const message of messages) {
@@ -491,7 +482,6 @@ function approxTokenCount(text: string): number {
 	return Math.ceil(Buffer.byteLength(text) / APPROX_BYTES_PER_TOKEN);
 }
 
-// codex-rs/utils/string の plan_token_truncation と同じく、先頭と末尾を残して中央を省く。
 function truncateMiddle(text: string, maxTokens: number): string {
 	const maxBytes = maxTokens * APPROX_BYTES_PER_TOKEN;
 	const totalBytes = Buffer.byteLength(text);
@@ -502,7 +492,6 @@ function truncateMiddle(text: string, maxTokens: number): string {
 	return `${sliceUtf8(text, left)}…${removedTokens} tokens truncated…${sliceUtf8FromEnd(text, right)}`;
 }
 
-// UTF-8 のバイト数で先頭・末尾を切り出す。Codex の floor/ceil_char_boundary と同じく文字の途中では切らない。
 function sliceUtf8(text: string, maxBytes: number): string {
 	const bytes = Buffer.from(text);
 	let end = Math.min(maxBytes, bytes.length);

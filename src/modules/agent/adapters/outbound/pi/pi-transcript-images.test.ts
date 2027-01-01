@@ -70,7 +70,6 @@ describe("detach", () => {
 
 	it("WebP にすると大きくなる PNG はそのまま保存する", async () => {
 		const { store, root } = await setup();
-		// 規則的な模様は PNG の方が小さく圧縮できる。
 		const png = await createPng(
 			{ width: 64, height: 48, channels: 3 },
 			(_channel, index) => (index * index * 31) % 251,
@@ -268,7 +267,6 @@ async function listBlobs(root: string): Promise<string[]> {
 			.map((entry) => path.join(entry.parentPath, entry.name))
 			.toSorted();
 	} catch {
-		// 1枚も保存していなければディレクトリもない。
 		return [];
 	}
 }

@@ -1,7 +1,6 @@
 import { formatTokenCount } from "../../format/tokens";
 import type { UsageChartRow } from "./usage-aggregation";
 
-// グラフのツールチップの文面。その日に使った項目と合計を整数で並べる。
 export function describeDay(
 	rows: readonly UsageChartRow[],
 	labelOf: (key: string) => string,

@@ -1,5 +1,3 @@
-// 音声モードで声の返事を担う速いモデル（表）の指示。LUNA.md と MEMORY.md をこの後に続ける。
-// tags は、TTS が読み方の指示として文中のタグを読むか（Irodori-TTS v5）。
 export function voiceFrontInstructions(options: Readonly<{ tags: boolean }>): string {
 	const symbols = options.tags
 		? "the only exception is the voice tags described below"

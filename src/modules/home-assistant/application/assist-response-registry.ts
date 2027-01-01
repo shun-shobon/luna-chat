@@ -12,7 +12,6 @@ export class AssistResponseRegistry {
 		});
 	}
 
-	// 応答待ちであることを確かめてから perform を実行し、成功したら応答する。失敗したら応答待ちに戻す。
 	async respond(
 		requestId: string,
 		answer: Readonly<{ speech: string; continueConversation: boolean }>,

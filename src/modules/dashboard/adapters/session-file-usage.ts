@@ -6,7 +6,6 @@ import { z } from "zod";
 import { readCompleteLines } from "./complete-lines";
 import { TranscriptUsage } from "./transcript-usage";
 
-// ファイルの実体と内容が変わったかを判断するための属性。
 // デバイス番号はホストの再起動で変わり得るため使わない。保存した集計値がすべて無効になる。
 export const fileStampSchema = z.strictObject({
 	ino: z.number(),
@@ -19,7 +18,6 @@ type FileStamp = Readonly<z.infer<typeof fileStampSchema>>;
 
 export type SessionFileUsage = Readonly<{
 	stamp: FileStamp;
-	// 次に読み始める位置。改行まで書き終わった最後の行の直後を指す。
 	readOffset: number;
 	usage: TranscriptUsage;
 }>;
@@ -77,7 +75,6 @@ export async function readSessionFileUsage(
 
 	const start = decideReadStart(previous, stamp);
 
-	// 読み始めた時点のサイズまでを読み、その後の追記は次回に回す。
 	const readOffset = await readCompleteLines(
 		handle,
 		{ start: start.readOffset, end: stamp.size },

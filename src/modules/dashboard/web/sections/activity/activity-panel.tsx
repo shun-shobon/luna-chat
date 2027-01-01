@@ -15,7 +15,6 @@ const DISPLAY_LIMIT = 200;
 type ActivityPanelProps = Readonly<{
 	records: readonly ActivityRecord[];
 	names: ConversationNames;
-	// 会話セッションのカードから選ばれたセッション。null なら絞り込まない。
 	sessionKey: string | null;
 	onSessionKeyChange: (sessionKey: string | null) => void;
 }>;

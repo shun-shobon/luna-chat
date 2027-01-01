@@ -14,7 +14,6 @@ export function tabHref(tab: TabId): string {
 	return `#${tab}`;
 }
 
-// URLの # から開くタブを決める。# がない、または知らない名前なら概要を開く。
 export function tabFromHash(hash: string): TabId {
 	const tab = TABS.find((candidate) => tabHref(candidate.id) === hash);
 	return tab?.id ?? "overview";

@@ -8,7 +8,6 @@ const SOURCE_LABELS = [
 	["builtin", "組み込み"],
 ] as const satisfies ReadonlyArray<readonly [Skill["source"], string]>;
 
-// 置き場所ごとに分け、よく読み込まれるものから並べる。skillのない置き場所は出さない。
 export function groupSkills(skills: readonly Skill[]): SkillGroup[] {
 	return SOURCE_LABELS.flatMap(([source, label]) => {
 		const group = skills

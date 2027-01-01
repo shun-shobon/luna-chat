@@ -1,8 +1,6 @@
 import { abortReason } from "./cli-support";
 
-// プールが常駐プロセスに求めるもの。
 export type PooledProcess = Readonly<{
-	// 真なら二度と使わない。
 	broken: boolean;
 	close(): Promise<void>;
 }>;
@@ -12,21 +10,16 @@ type Waiter = { resolve(): void; reject(error: Error): void };
 type Slot<P> = {
 	process: P | undefined;
 	held: boolean;
-	// 閉じられたら、使用中の要求が終わった後にプロセスを残さない。次の要求は新しい枠を使う。
 	closed: boolean;
 	waiters: Waiter[];
 	idleTimer: NodeJS.Timeout | undefined;
 	readonly active: Set<Promise<void>>;
 };
 
-// 専有している間だけ触れる、そのキーの常駐プロセス。
 export type HeldProcess<P> = Readonly<{
-	// 使える常駐プロセス。壊れていれば片付けて undefined を返す。
 	current(): Promise<P | undefined>;
-	// 起動したプロセスを常駐させる。枠が閉じられた後なら、プロセスを片付けの対象にしたうえで投げる。
 	keep(process: P): void;
 	discard(): Promise<void>;
-	// 結果を呼び出し元へ返した後も専有を続けて、次の要求の用意をする。次の要求は用意が終わるのを待つ。失敗は報告しない。
 	continueWith(task: () => Promise<void>): void;
 }>;
 
@@ -37,9 +30,7 @@ class ProcessPoolClosedError extends Error {
 	}
 }
 
-// キーごとにプロセスを1つ常駐させ、要求を1つずつ順に通す。要求が失敗したら、そのプロセスは信用せずに捨てる。
 export class ProcessPool<P extends PooledProcess> {
-	// 最後に使った順に並べる。
 	readonly #slots = new Map<string, Slot<P>>();
 	readonly #idleTimeoutMs: number;
 	readonly #maxIdle: number;
@@ -47,7 +38,6 @@ export class ProcessPool<P extends PooledProcess> {
 	constructor(
 		options: Readonly<{
 			idleTimeoutMs: number;
-			// 待機させておく数の上限。超えたら、最後に使ってから長いものを片付ける。
 			maxIdle?: number;
 		}>,
 	) {
@@ -55,7 +45,6 @@ export class ProcessPool<P extends PooledProcess> {
 		this.#maxIdle = options.maxIdle ?? Number.POSITIVE_INFINITY;
 	}
 
-	// 常駐しているプロセスの数。
 	get size(): number {
 		return [...this.#slots.values()].filter((slot) => slot.process !== undefined).length;
 	}
@@ -72,14 +61,11 @@ export class ProcessPool<P extends PooledProcess> {
 		return await this.#track(slot, this.#acquireAndRun(key, slot, signal, task));
 	}
 
-	// 要求が来る前に task で用意する。使用中なら、その要求が必要な用意をするので何もしない。失敗は次の要求が自分で報告する。
 	warm(key: string, task: (held: HeldProcess<P>) => Promise<void>): void {
 		if (this.#slots.get(key)?.held ?? false) return;
 		void this.use(key, undefined, task).catch(() => {});
 	}
 
-	// key の枠、省けばすべての枠を閉じる。使用中のプロセスも止めてその要求を失敗にし、待っている要求も失敗にする。
-	// 起動の途中だったものは起動の後で片付ける。使用中の要求が終わるまで待って戻る。
 	async close(key?: string): Promise<void> {
 		const closing = [...this.#slots].filter(
 			([candidate]) => key === undefined || candidate === key,
@@ -190,7 +176,6 @@ export class ProcessPool<P extends PooledProcess> {
 			return;
 		}
 		await new Promise<void>((resolve, reject) => {
-			// 待っているだけの要求の中断は、その要求だけを外す。使用中のプロセスには触れない。
 			const onAbort = () => {
 				slot.waiters = slot.waiters.filter((candidate) => candidate !== waiter);
 				if (signal) reject(abortReason(signal));

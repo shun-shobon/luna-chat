@@ -63,13 +63,11 @@ import type { RestoredConversation } from "./pi-transcript-restore";
 import type { RunningSubagent } from "./subagent-pool";
 
 const FAST_SERVICE_TIER = "priority";
-// openai-codex のリクエスト本文。知らない項目はそのまま送り返し、service_tier だけを足す。
 const RequestPayloadSchema = z.looseObject({});
 
 export type PiCompactionSettings = Readonly<{
 	minReserveTokens: number;
 	keepRecentTokens: number;
-	// 要約を頼む時に、要約の出力のために空けておく量。
 	summaryTokens: number;
 }>;
 
@@ -82,15 +80,12 @@ export type HarnessBackground = Readonly<{
 }>;
 
 export type HarnessBackgroundListener = Readonly<{
-	// 終了したバックグラウンド実行の background_exit か subagent_result の入力。止めたものには呼ばない。
 	exited(message: AgentInputMessage): void;
-	// 通知を出さずに止まった時に呼ぶ。
 	stopped(): void;
 }>;
 
 export type HarnessToolSet = Readonly<{
 	tools: readonly AnyPiAgentTool[];
-	// シェルのバックグラウンド実行とサブエージェントを合わせたもの。
 	background: HarnessBackground;
 	runningSubagents(): readonly RunningSubagent[];
 	dispose(): Promise<void>;
@@ -128,7 +123,6 @@ export type PiAgentSessionInput = Readonly<{
 	requestTimeoutMs: number;
 	compaction: PiCompactionSettings;
 	transcript: TranscriptWriter;
-	// 記録から開き直す時の会話。なければ空の会話で開く。
 	restored: RestoredConversation | undefined;
 	logger: LoggerPort;
 	now(): Date;
@@ -156,10 +150,8 @@ export class PiAgentSession implements AgentSession {
 	#compaction: CompactionState | undefined;
 	// 圧縮した後も最後の応答の usage は大きいままなので、同じ応答で二度圧縮しないよう覚えておく。
 	#compactedReply: AssistantMessage | undefined;
-	// この応答の次のリクエストが文脈長の超過で断られた。基準に届いていなくても圧縮する。
 	#overflowReply: AssistantMessage | undefined;
 	#modelSelection: ModelSelection;
-	// 実行していない間に届いた完了通知。次の run の入力の前に入れる。
 	#pendingBackground: AgentInputMessage[] = [];
 	#phase: AgentSessionPhase = "idle";
 	#phaseSince: string;
@@ -168,7 +160,6 @@ export class PiAgentSession implements AgentSession {
 	#runSettled: Promise<void> | undefined;
 	#running = false;
 	#signals: RequestFailureSignals = EMPTY_REQUEST_FAILURE_SIGNALS;
-	// 次のリクエストに入る入力へ、サブエージェントの状況をもう添えたか。
 	#subagentStatusAttached = false;
 
 	constructor(input: PiAgentSessionInput) {
@@ -270,7 +261,6 @@ export class PiAgentSession implements AgentSession {
 		return this.#harness.runningSubagents();
 	}
 
-	// 最後の、本文のある発言。エラーで途切れた応答の本文も含む。
 	lastText(): string | null {
 		for (const message of this.#agent.state.messages.toReversed()) {
 			const text = extractFinalText(message);
@@ -305,7 +295,6 @@ export class PiAgentSession implements AgentSession {
 		this.onBackgroundStopped();
 	}
 
-	// 汎用ツールのバックグラウンド実行が終了した時に呼ばれる。
 	// 実行中かどうかは run の持ち主ではなくここで判定し、run の完了直後に届いた通知を取りこぼさない。
 	onBackgroundExit(message: AgentInputMessage): void {
 		if (this.#closed) {
@@ -326,7 +315,6 @@ export class PiAgentSession implements AgentSession {
 		}
 	}
 
-	// web_run と image_gen が直近の会話を参照するため、LLMへ送る形の履歴を返す。
 	llmMessages(): Message[] {
 		return toLlmMessages(this.#agent.state.messages);
 	}
@@ -344,7 +332,6 @@ export class PiAgentSession implements AgentSession {
 	setModel(selection: ModelSelection): void {
 		this.#assertOpen();
 		const model = resolveModel(this.#models, selection);
-		// 実行中でも次のリクエストから効くよう、prepareRequest で state の値を毎回渡している。
 		this.#agent.state.model = model;
 		this.#agent.state.thinkingLevel = selection.thinking;
 		this.#modelSelection = selection;
@@ -422,7 +409,6 @@ export class PiAgentSession implements AgentSession {
 				return { status: "aborted" };
 			}
 			if (last?.role !== "assistant" || last.stopReason !== "error") {
-				// 最後のリクエストの後に steer されたものはキューに残るので、この run の中で続けて処理する。
 				if (this.#agent.hasQueuedMessages()) {
 					await this.#agent.continue();
 					continue;
@@ -464,7 +450,6 @@ export class PiAgentSession implements AgentSession {
 		}
 	}
 
-	// 同じ応答の次で二度断られたら、圧縮しても収まらないとみなす。
 	#shouldCompactAfterOverflow(failed: AssistantMessage): boolean {
 		const reply = findLastReply(this.#agent.state.messages);
 		if (
@@ -698,7 +683,6 @@ export class PiAgentSession implements AgentSession {
 		}
 		const compacted = applyCompaction(messages, this.#compaction);
 		if (compacted === undefined) {
-			// 記録から消すのは末尾の error だけで、切り口には選ばれないため起きないはず。
 			throw new Error(`Compaction cut point is missing from the transcript: ${this.id}`);
 		}
 		return compacted;

@@ -2,7 +2,6 @@ type ThinkingSetting = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
 export type ModelSetting = Readonly<{ provider: string; model: string; thinking: ThinkingSetting }>;
 
-// 依頼元のエージェントが名前で選ぶ作業エージェントのモデル。説明は選ぶ手がかりとしてモデルに見せる。
 type WorkerChoiceSetting = Readonly<ModelSetting & { description: string }>;
 
 export type WorkerSetting = Readonly<{
@@ -37,7 +36,6 @@ export type WorkspaceConfig = {
 	models: {
 		conversation: ModelSetting;
 		event: ModelSetting;
-		// 音声モードで声の返事を担う速いモデル（表）。
 		voice: ModelSetting;
 		worker: WorkerSetting;
 		subagent: Readonly<{ explore: ModelSetting; general: ModelSetting }>;
@@ -46,13 +44,11 @@ export type WorkspaceConfig = {
 };
 
 export type VoiceSetting = {
-	// speech.cpp の OpenAI 互換 API。
 	sttUrl: URL;
 	silenceMs: number;
 	turnWaitMs: number;
 	unfinishedTurnWaitMs: number;
 	interruptModel: Readonly<{ provider: string; model: string }>;
-	// speech.cpp の OpenAI 互換 API。tags は、読み方の指示に文中のタグを読むモデル（Irodori-TTS v5）かどうか。
 	tts: Readonly<{ url: URL; voice: string; speed: number; tags: boolean }>;
 };
 

@@ -12,7 +12,6 @@ import { workerTimeline } from "./worker-timeline";
 import type { TimelineEntry } from "./worker-timeline";
 
 type EntryRowProps = Readonly<{
-	// 書いた側。作業エージェントとほかのセッションのどちらの発言かを色で見分けられるようにする。
 	from: "other" | "worker";
 	status: StatusLabel;
 	meta: ReactNode;
@@ -111,7 +110,6 @@ function entryKey(entry: TimelineEntry): string {
 
 type WorkerDetailsProps = Readonly<{ worker: Worker; names: ConversationNames }>;
 
-// 作業エージェントを開いたときに見せる全文。依頼から停止までを、上から古い順に読めるようにする。
 export function WorkerDetails({ worker, names }: WorkerDetailsProps) {
 	return (
 		<div className="details-body">

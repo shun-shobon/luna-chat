@@ -1,9 +1,7 @@
 import type { JsonObject } from "../../../shared/json";
 
-// 読み上げ中に聞こえ、割り込みと判定しなかった声の扱い。
 export type AsideKind = "backchannel" | "not_to_luna";
 
-// 音声モードの会話記録。表と裏の両方が読む。
 export type VoiceRecordEntry =
 	| Readonly<{
 			kind: "heard";
@@ -16,7 +14,6 @@ export type VoiceRecordEntry =
 	| Readonly<{
 			kind: "said";
 			at: Date;
-			// 再生し終えた文、再生の途中で止めた文、再生しなかった文。
 			played: readonly string[];
 			cut: string | null;
 			dropped: readonly string[];
@@ -24,12 +21,10 @@ export type VoiceRecordEntry =
 	| Readonly<{ kind: "delegated"; at: Date; request: string }>
 	| Readonly<{ kind: "report"; at: Date; text: string }>;
 
-// 長く話し続けてもメモリを使い切らないよう、古いものから捨てる。
 const MAX_ENTRIES = 300;
 
 export class VoiceRecord {
 	#entries: VoiceRecordEntry[] = [];
-	// 捨てた分も含めた通し番号で、まだ裏へ渡していない位置を指す。
 	#firstSeq = 0;
 
 	get endSeq(): number {

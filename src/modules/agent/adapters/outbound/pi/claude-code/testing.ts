@@ -13,7 +13,6 @@ const FAKE_CLAUDE = fileURLToPath(new URL("fake-claude.mjs", import.meta.url));
 
 export type FakeClaude = Readonly<{
 	root: string;
-	// claude を PATH から探すため、偽物のディレクトリを先頭に置いた PATH を渡す。
 	env: { PATH: string };
 	cleanup(): Promise<void>;
 }>;
@@ -31,7 +30,6 @@ export async function createFakeClaude(body: string): Promise<FakeClaude> {
 	};
 }
 
-// テストの終わりに、温めた Claude Code のプロセスを止めてから偽物を消す。
 export async function fakeClaude(body: string): Promise<FakeClaude> {
 	const fake = await createFakeClaude(body);
 	onTestFinished(async () => {
@@ -86,7 +84,6 @@ for await (const line of input) {
     appendFileSync(process.env.FRAME_LOG, \`\${process.pid} \${kind}\\n\`);
   }
   if (frame.shouldQuery === false) {
-    // FIRST_REPLAY=<reject|hang|hold>:<印のファイル> で、全プロセスを通じて最初の再生だけを失敗させるか、releaseReplay まで待たせる。
     const [mode, marker] = (process.env.FIRST_REPLAY ?? "").split(":");
     if (marker && !existsSync(marker)) {
       writeFileSync(marker, "");

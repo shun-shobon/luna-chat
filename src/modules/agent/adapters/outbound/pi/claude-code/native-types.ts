@@ -9,7 +9,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export const jsonObjectSchema = z.record(z.string(), z.json());
 
-// pi の diagnostics は JsonObject しか持てないため、自前で組み立てた値もここを通して JSON であることを確かめる。
 export function toJsonObject(value: unknown): JsonObject {
 	return jsonObjectSchema.parse(value);
 }
@@ -148,7 +147,6 @@ const KNOWN_OUTPUT_TYPES = new Set<string>(
 	nativeOutputEventSchema.options.map((option) => option.shape.type.value),
 );
 
-// system や user（MCP の拒否結果）など、run が読まない行は捨てる。
 export function parseNativeOutputEvent(raw: unknown): NativeOutputEvent | undefined {
 	const typed = typedSchema.parse(raw);
 	if (!KNOWN_OUTPUT_TYPES.has(typed.type)) return undefined;

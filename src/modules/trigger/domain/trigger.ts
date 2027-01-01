@@ -17,14 +17,12 @@ export type Trigger = Readonly<{
 	on: string;
 	where: FieldConditions;
 	unless: FieldConditions | undefined;
-	// undefined なら、イベントを受け付けた会話へ届ける。
 	to: TriggerTarget | undefined;
 	memo: string;
 	cooldownSeconds: number;
 	once: boolean;
 	expiresAt: string | null;
 	onExpire: string | null;
-	// triggers.toml に書かれたままの内容。書き直されたかどうかの比較に使う。
 	definition: JsonObject;
 }>;
 
@@ -63,7 +61,6 @@ export function createTriggerState(trigger: Trigger): TriggerState {
 	};
 }
 
-// イベントの種類は sources.toml で増減するため、書き間違いの trigger だけを止め、他は動かし続ける。
 export function findTriggerProblem(
 	trigger: Trigger,
 	eventTypes: readonly TriggerEventType[],

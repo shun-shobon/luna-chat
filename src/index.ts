@@ -13,7 +13,6 @@ type LunaApplication = Awaited<ReturnType<typeof startLunaApplication>>;
 
 const skillDirectories = {
 	user: resolve(homedir(), ".agents", "skills"),
-	// ビルドで src/builtin-skills を dist/builtin-skills に写すため、どちらから起動しても隣にある。
 	builtin: resolve(import.meta.dirname, "builtin-skills"),
 };
 
@@ -47,9 +46,7 @@ const start = defineCommand({
 			application = await startLunaApplication({
 				adapters: runtimeAdapters,
 				startupSignal: startupAbortController.signal,
-				// src/index.ts と dist/index.mjs のどちらから起動しても同じ階層にある。
 				templatesDir: resolve(import.meta.dirname, "../templates"),
-				// フロントエンドは pnpm run build（開発時は pnpm run dev）が dist/dashboard に出力する。
 				dashboardAssetsDir: resolve(import.meta.dirname, "../dist/dashboard"),
 				skillDirectories,
 			});

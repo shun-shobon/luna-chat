@@ -7,7 +7,6 @@ type ServiceDomain = Readonly<{
 	services: Readonly<Record<string, Readonly<{ fields: Readonly<Record<string, unknown>> }>>>;
 }>;
 
-// 今の状態は発話ごとに渡すため、ここには変わりにくいものだけを書く。
 export function formatHome(
 	states: readonly HomeAssistantState[],
 	placements: ReadonlyMap<string, EntityPlacement>,

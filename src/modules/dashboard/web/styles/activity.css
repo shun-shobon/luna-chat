@@ -1,5 +1,3 @@
-/* 最近の出来事の一覧。1行目に時刻・レベルの印・名前、2行目に要約を置く。 */
-
 .log {
 	padding: 6px 2px;
 	border-bottom: 1px solid var(--border);

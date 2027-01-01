@@ -6,7 +6,6 @@ import type { SourceExit } from "../domain/source";
 import type { SourceOutput, SourceProcess, SourceProcessPort } from "../ports/source-process-port";
 import { LineSplitter } from "./line-splitter";
 
-// 長さの上限は docs/sources.md で定めたもの。
 const MAX_LINE_LENGTH = 32_000;
 const RETAINED_STDERR_LENGTH = 2_000;
 

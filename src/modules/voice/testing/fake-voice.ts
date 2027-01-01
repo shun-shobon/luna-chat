@@ -2,7 +2,6 @@ import type { ModelStream, ModelStreamEvent } from "../../agent/ports/outbound/m
 import type { SpeechSynthesizerPort, VoicePcm } from "../ports/speech-port";
 import type { SpeechSegment, VoiceLink } from "../ports/voice-gateway-port";
 
-// 声が区切れ、text と聞き取られた1区切り。
 export function speechSegment(text: string): SpeechSegment {
 	return { text, durationMs: 500, sttMs: 40 };
 }
@@ -10,7 +9,6 @@ export function speechSegment(text: string): SpeechSegment {
 type FrontCall = Readonly<{
 	prompt: string;
 	signal: AbortSignal;
-	// <voice_record> の中の行。
 	recordLines(): string[];
 	say(delta: string): void;
 	toolCall(name: string, args: unknown): void;
@@ -30,7 +28,6 @@ type Item =
 	| Readonly<{ kind: "end" }>
 	| Readonly<{ kind: "fail"; error: Error }>;
 
-// 表のモデルの代わり。要求ごとに、返す文字やツール呼び出しをテストから流す。
 export function createFakeFront(): FakeFront {
 	const calls: FrontCall[] = [];
 	let closed = false;
@@ -98,11 +95,9 @@ export type FakePlayback = Pick<VoiceLink, "play" | "stop" | "setVolume"> &
 		plays: Play[];
 		volumes: number[];
 		stops(): number;
-		// 再生中の文を最後まで再生し終える。
 		finishPlaying(): void;
 	}>;
 
-// 合成した音声は元の文字列のまま持ち、再生は finishPlaying か stop まで終わらない。
 export const textSynthesizer: SpeechSynthesizerPort = {
 	synthesize: (text): Promise<VoicePcm> => Promise.resolve({ pcm: Buffer.from(text) }),
 };

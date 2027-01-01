@@ -38,19 +38,16 @@ export type Env = Record<string, string | undefined>;
 type ClaudeStatus = {
 	available: boolean;
 	loggedIn: boolean;
-	// Claude Pro/Max のようなサブスクでログインしている。
 	subscription: boolean;
 	authMethod?: string;
 	plan?: string;
 	detail?: string;
 	command?: string;
-	// claude auth status を起動できなかった、JSON を返さなかった、または読めない JSON だった。本当のログアウトでは立たない。
 	diagnostic?: boolean;
 };
 
 export type RunClaudeInput = {
 	model: string;
-	// Claude に見せる作業ディレクトリ。
 	cwd?: string;
 	frames: NativeFrame[];
 	systemPrompt: string;
@@ -60,14 +57,10 @@ export type RunClaudeInput = {
 	timeoutMs?: number;
 	env?: Env;
 	upstreamUrl?: string;
-	// Claude Code がその user メッセージの直後に差し込んだ system メッセージ。
 	initialSystemMessages?: unknown[];
-	// 過去の assistant の境界へ戻す system/ツールの差分。
 	nativeSystemInjections?: NativeSystemInjection[];
-	// リレーが Claude Code 自身のヘッダーへ足す beta。
 	betas?: string[];
 	onEvent?: (event: AnthropicStreamEvent) => void;
-	// 直線的な続きなら温まったプロセスを使い回せるセッション。
 	sessionId?: string;
 };
 
@@ -155,9 +148,7 @@ function statusPayload(stdout: string): AuthStatus | undefined {
 		try {
 			const parsed = authStatusSchema.safeParse(JSON.parse(candidate));
 			if (parsed.success) return parsed.data;
-		} catch {
-			// 次の候補を試す。失敗は呼び出し側が報告する。
-		}
+		} catch {}
 	}
 	return undefined;
 }
@@ -190,7 +181,6 @@ export async function getClaudeStatus(
 
 	const payload = statusPayload(result.stdout);
 	if (!payload) {
-		// 起動や CLI の失敗をログアウトに見せかけない。
 		const stdoutTail = outputTail(result.stdout);
 		const stderrTail = outputTail(result.stderr);
 		const output = stdoutTail !== "" ? stdoutTail : stderrTail !== "" ? stderrTail : "(no output)";
@@ -316,7 +306,6 @@ function envFlagEnabled(value: string | undefined): boolean {
 	);
 }
 
-// 認証や課金の経路を黙って変えないよう、差し替えの指定があれば拒む。
 export function conflictingEnvironment(env: Record<string, string>): string[] {
 	const conflicts = [
 		"ANTHROPIC_AUTH_TOKEN",
@@ -352,7 +341,6 @@ function processEnvironment(
 		DISABLE_FEEDBACK_COMMAND: "1",
 		CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: "1",
 		CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
-		// どちらも user メッセージとツール結果へのリマインダーになる。リレーでも Claude Code が足したものは落とす。
 		CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
 		CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
 		CLAUDE_CODE_MAX_RETRIES: "0",
@@ -370,7 +358,6 @@ function processEnvironment(
 	return env;
 }
 
-// 書いたフレームの uuid は、Claude Code がそのフレームの result で返してくる。
 async function writeFrame(child: ChildProcess, frame: NativeFrame): Promise<string> {
 	const stdin = child.stdin;
 	if (stdin == null || !stdin.writable)
@@ -492,7 +479,6 @@ function setReplayCacheBreakpoints(messages: NativeRequestMessage[]): void {
 	if (final) setCacheBreakpoint(final);
 }
 
-// Claude Code が縮小し座標の対応を書き足した画像の注記。
 function isImageScaleNote(block: unknown): boolean {
 	return (
 		isRecord(block) &&
@@ -519,7 +505,6 @@ function containsMediaRemovedNote(value: unknown): boolean {
 	return isMediaRemovedNote(value) || containsMediaRemovedNote(value["content"]);
 }
 
-// 正規の画像に対応しうる Claude Code のブロック。間引かれた画像は注記の text ブロックになっている。
 function isWireImageSlot(block: unknown): boolean {
 	return (isRecord(block) && block["type"] === "image") || isMediaRemovedNote(block);
 }
@@ -625,7 +610,6 @@ function restoreCanonicalUserContent(
 			: typeof message.content === "string"
 				? [{ type: "text", text: message.content }]
 				: [];
-		// 落としたブロックに区切りがあっても、このメッセージの区切りは残す。
 		const markedBlock = wire.findLast(
 			(block): block is Record<string, unknown> =>
 				isRecord(block) && isPresent(block["cache_control"]),
@@ -792,7 +776,6 @@ type ExitOutcome = { code?: number; error?: Error };
 
 class ClaudeProcess {
 	private readonly createdAt = Date.now();
-	// 流し終えた履歴。続きとして受けられなければ undefined。
 	private tipHash: string | undefined;
 	private closed = false;
 	private delivered = false;
@@ -936,7 +919,6 @@ class ClaudeProcess {
 		return !this.isAlive() || Date.now() - this.createdAt >= CLAUDE_PROCESS_MAX_AGE_MS;
 	}
 
-	// 起動の条件が同じで、流し終えた履歴の次に来る要求なら受けられる。
 	accepts(plan: ClaudeLaunchPlan, history: NativeFrame[]): boolean {
 		return this.fingerprint === plan.fingerprint && this.tipHash === frameHistoryHash(history);
 	}
@@ -951,7 +933,6 @@ class ClaudeProcess {
 		return true;
 	}
 
-	// ここまでの履歴を流しておき、次の要求を最後のフレームの書き込みだけにする。
 	async prepare(frames: NativeFrame[]): Promise<void> {
 		// 再生の途中で Claude Code が生成を頼んでも、書き換えずに上流へ流さない。
 		this.relay.finishTurn();
@@ -1065,7 +1046,6 @@ class ClaudeProcess {
 				throw new Error("Claude Code response did not include complete token usage");
 			}
 
-			// 課金はもう済んでいるが、ここで止めれば luna のループが追加の要求を超過分に積まない。
 			const chargeError = usageCreditsChargeError(rateLimit);
 			if (chargeError) throw chargeError;
 
@@ -1135,7 +1115,6 @@ class ClaudeProcess {
 			throw new Error(`Claude Code upstream connection lost before a response (${detail})`);
 		}
 		if (relay.status !== undefined && relay.status >= 500) {
-			// 529 のような 5xx は本文によらず一時的。
 			throw new Error(`Claude Code upstream server error (${detail})`);
 		}
 		throw new Error(`Incomplete Claude Code upstream response (${detail})`);
@@ -1164,13 +1143,11 @@ class ClaudeProcess {
 	}
 }
 
-// 会話（セッションID）ごとに、次の要求を受けるプロセスを1つ持つ。
 const processes = new ProcessPool<ClaudeProcess>({
 	idleTimeoutMs: CLAUDE_PROCESS_MAX_AGE_MS,
 	maxIdle: MAX_IDLE_CLAUDE_PROCESSES,
 });
 
-// 1つのセッション、または全セッションのプロセスを閉じる。
 export async function closeClaudeProcesses(sessionId?: string): Promise<void> {
 	await processes.close(sessionId);
 }
@@ -1183,7 +1160,6 @@ registerSessionResourceCleanup((sessionId) => {
 	void closeClaudeProcesses(sessionId).catch(() => {});
 });
 
-// history の次の要求を受けるプロセスを起動し、履歴を流しておく。
 async function startPrepared(
 	held: HeldProcess<ClaudeProcess>,
 	input: RunClaudeInput,
@@ -1197,7 +1173,6 @@ async function startPrepared(
 	await worker.prepare(history);
 }
 
-// 要求が来る前に、次の要求を受けるプロセスを用意する。frames は次の要求より前の履歴とする。
 export function prepareClaudeProcess(input: RunClaudeInput): void {
 	if (input.sessionId === undefined) return;
 	const plan = launchPlan(input);

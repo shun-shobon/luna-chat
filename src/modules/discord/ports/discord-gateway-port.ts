@@ -23,7 +23,6 @@ export type DiscordGatewayMessageEdit = Readonly<{
 }>;
 
 export type DiscordGatewayMessageDelete = Readonly<{
-	// キャッシュにないメッセージの削除は、Discordが投稿者を通知しないため分からない。
 	authorId: string | null;
 	messageId: string;
 	scope: ConversationScope;

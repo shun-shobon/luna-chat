@@ -85,7 +85,6 @@ describe("describeMemoryFileChange", () => {
 		expect(
 			describeMemoryFileChange("memory/topics/a.md", long.join("\n"), rewritten.join("\n"), ""),
 		).toEqual({ file: "memory/topics/a.md", omitted: { added: 100, removed: 100 } });
-		// 全文が短ければ、大きな書き換えでも全文を渡す。
 		expect(describeMemoryFileChange("memory/topics/a.md", long.join("\n"), "- 短い", "")).toEqual({
 			file: "memory/topics/a.md",
 			content: "- 短い",

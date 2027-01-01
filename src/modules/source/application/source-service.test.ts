@@ -254,7 +254,6 @@ async function createHarness(initial: readonly SourceDefinition[], readError?: E
 	const saved: SourceStateRecord[] = [];
 	const starts: string[] = [];
 	const stopped: string[] = [];
-	// 動いているプログラムを、コマンドごとに持つ。
 	const processes = new Map<string, { output: SourceOutput; finish(exit: SourceExit): void }>();
 	const read = vi.fn(async () => definitions);
 	if (readError !== undefined) read.mockRejectedValueOnce(readError);
@@ -347,7 +346,6 @@ async function createHarness(initial: readonly SourceDefinition[], readError?: E
 	};
 }
 
-// コマンドはidと同じ名前にして、どの source の実行かを見分ける。
 function source(overrides: Partial<SourceDefinition> & Pick<SourceDefinition, "id">) {
 	return {
 		command: overrides.id,

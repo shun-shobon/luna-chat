@@ -2,7 +2,6 @@ import type { ActivityRecord } from "../../api/snapshot-types";
 
 type JsonRecord = Readonly<Record<string, unknown>>;
 
-// 本文から一覧に出す1行を選ぶとき、この順に見て最初に見つかった文字列を使う。
 const TEXT_FIELDS = ["content", "summary", "brief", "title", "text", "prompt"] as const;
 
 function parseJsonText(text: string | null): unknown {
@@ -41,7 +40,6 @@ function pickText(value: unknown): string | undefined {
 	return undefined;
 }
 
-// 受け取ったメッセージは「送り主: 本文」にする。
 function acceptedMessageSnippet(payload: JsonRecord): string {
 	const author = isRecord(payload["author"]) ? payload["author"] : undefined;
 	const authorName =
@@ -51,7 +49,6 @@ function acceptedMessageSnippet(payload: JsonRecord): string {
 	return `${authorName}: ${content}`;
 }
 
-// ツール呼び出しなどの配列は、各要素の種類と内容を「 / 」でつなぐ。
 function itemsSnippet(items: readonly unknown[]): string | undefined {
 	const summaries: string[] = [];
 
@@ -83,7 +80,6 @@ function errorMessage(details: JsonRecord): string | undefined {
 	return nonEmptyString(error);
 }
 
-// 詳細の値のうち、入れ子でないものを「キー=値」で並べる。
 function primitiveFields(details: JsonRecord): string {
 	return Object.entries(details)
 		.filter(([, value]) => value != null && typeof value !== "object")
@@ -91,7 +87,6 @@ function primitiveFields(details: JsonRecord): string {
 		.join(" ");
 }
 
-// 直近の出来事の一覧に出す、本文または詳細の要約。
 export function logSnippet(record: ActivityRecord): string {
 	const payload = parseJsonText(record.payload);
 	const details = parseJsonText(record.details);

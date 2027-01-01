@@ -61,7 +61,6 @@ const OPENER_QUESTION = {
 // 認識モデルは文の途中でも句点を付けることがある。言い終えた印と読ませないよう外して渡す。
 const TRAILING_PERIODS = /[。．.]+$/u;
 
-// 判定は pi-ai の classify に任せ、提供元（OpenAI の Decisions API、TypeSafe の Jev）は設定で選ぶ。
 export class PiVoiceClassifier implements InterruptClassifierPort, TurnClassifierPort {
 	private constructor(
 		private readonly models: Models,

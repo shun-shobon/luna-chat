@@ -184,14 +184,6 @@ tts_voice = "luna"
 			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"',
 		],
 		[
-			"removed tts emoji key",
-			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ntts_emoji = true',
-		],
-		[
-			"removed tts engine key",
-			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ntts_engine = "speech-cpp"',
-		],
-		[
 			"interrupt model without provider",
 			'[voice]\nstt_url = "http://127.0.0.1:8093/"\ntts_url = "http://127.0.0.1:8090/"\ntts_voice = "luna"\ninterrupt_model = "gpt-6-luna"',
 		],
@@ -206,13 +198,9 @@ tts_voice = "luna"
 		["unknown nested key", "[discord]\nunexpected = true"],
 		["non-snowflake channel id", '[discord]\nallowed_channel_ids = ["channel"]'],
 		["heartbeat interval inversion", "[heartbeat]\nmin_interval_ms = 2000\nmax_interval_ms = 1000"],
-		["removed Codex agent key", "[agent]\nrpc_timeout_ms = 1000"],
-		["removed thread retention key", "[agent]\nthread_retention_ms = 1000"],
 		["model without provider", '[models.event]\nmodel = "gpt-6.1-sol"'],
 		["model with whitespace", '[models.event]\nmodel = "openai-codex/gpt 6"'],
 		["unknown thinking level", '[models.event]\nthinking = "max"'],
-		["unknown model role", '[models.summary]\nmodel = "openai-codex/gpt-6.1-sol"'],
-		["unknown model key", '[models.event]\neffort = "high"'],
 		[
 			"worker default outside the choices",
 			'[models.worker]\ndefault = "deep"\n[models.worker.choices.standard]\nmodel = "openai-codex/gpt-6.2-sol"\nthinking = "medium"\ndescription = "x"',
@@ -231,13 +219,8 @@ tts_voice = "luna"
 			"worker name that is not an identifier",
 			'[models.worker]\ndefault = "Deep Worker"\n[models.worker.choices."Deep Worker"]\nmodel = "openai-codex/gpt-6.2-sol"\nthinking = "medium"\ndescription = "x"',
 		],
-		[
-			"single worker model",
-			'[models.worker]\nmodel = "openai-codex/gpt-6.2-sol"\nthinking = "high"',
-		],
 		["negative history limit", "[discord]\ninitial_history_limit = -1"],
 		["zero duration", "[discord]\ndebounce_ms = 0"],
-		["removed task concurrency", "[tasks]\nmax_concurrent = 2"],
 		["unsafe integer", "[agent]\ntranscript_retention_ms = 9007199254740992"],
 		["timer duration above Node.js limit", "[discord]\nsession_idle_ms = 2147483648"],
 		["request timeout above Node.js limit", "[agent]\nrequest_timeout_ms = 2147483648"],

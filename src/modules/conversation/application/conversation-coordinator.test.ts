@@ -715,7 +715,6 @@ describe("ConversationCoordinator", () => {
 			]);
 			await harness.advance(500);
 
-			// 保存の後に会話がないため、閉じる時の保存はしない。
 			expect(harness.runs).toHaveLength(2);
 			expect(harness.sessions[0]?.close).toHaveBeenCalledOnce();
 			expect(harness.memory.forget).toHaveBeenCalledExactlyOnceWith("session-1");
@@ -919,7 +918,6 @@ describe("ConversationCoordinator", () => {
 			harness.accept("101", "2026-07-23T00:00:01.000Z");
 			await harness.advance(100);
 
-			// 履歴に出てくるだけの人の分は求めない。
 			expect(harness.memory.notesFor).toHaveBeenCalledExactlyOnceWith("session-1", [
 				"by-100",
 				"by-101",

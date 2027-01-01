@@ -6,7 +6,6 @@ import { closeClaudeProcesses, runClaudeRequest } from "./claude-cli";
 import type { NativeFrame } from "./native-types";
 import { fakeClaude, STREAMING_FAKE, userFrame } from "./testing";
 
-// 時間切れを待つテスト以外は、負荷で起動が遅れても時間切れにならない長さにする。
 export async function toolTurn(
 	firstReplay?: "reject" | "hang" | "hold",
 	closeDuringToolCall = false,

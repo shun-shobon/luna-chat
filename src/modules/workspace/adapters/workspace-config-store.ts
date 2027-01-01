@@ -12,12 +12,10 @@ type FileWatcher = Readonly<{
 }>;
 
 type WorkspaceConfigHooks = Readonly<{
-	// モデルのカタログとの照合のように、ファイルだけでは決まらない検証。通らなければ例外を投げる。
 	validate(config: WorkspaceConfig): void;
 	onChange(previous: WorkspaceConfig, next: WorkspaceConfig): void;
 }>;
 
-// config.toml の今の設定を持ち、ファイルの変更を監視して読み直す。検証を通った時だけ全体を置き換える。
 export class WorkspaceConfigStore {
 	readonly #logger: LoggerPort;
 	readonly #path: string;
@@ -76,7 +74,6 @@ export class WorkspaceConfigStore {
 		});
 	}
 
-	// change はファイルから読み直した設定を書き換え、変えたかどうかを返す。
 	update(change: (config: WorkspaceConfig) => boolean): Promise<boolean> {
 		return this.#queue.run(async () => {
 			const config = await this.#readValidated();

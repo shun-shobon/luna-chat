@@ -97,7 +97,6 @@ describe.concurrent("バックグラウンド実行", () => {
 			cmd: "trap '' TERM; echo $$ > pid; sleep 30 & exit 0",
 		});
 		const [pid] = await shell.readPids("pid");
-		// 親の sh が終われば、TERM を無視する子が残ったまま後片付けに入る。
 		expect(await waitForExit(pid ?? 0)).toBe(true);
 
 		await expect(shell.stopBackground(started.id)).resolves.toMatchObject({ isError: true });

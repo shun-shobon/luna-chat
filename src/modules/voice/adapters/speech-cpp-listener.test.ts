@@ -6,7 +6,6 @@ import { SpeechCppListener } from "./speech-cpp-listener";
 import type { SpeechSocketHandlers } from "./speech-cpp-listener";
 
 const SILENCE_MS = 300;
-// 24kHzモノラル16bitの20ms分。
 const FRAME = Buffer.alloc(960, 1);
 
 const SentSchema = z.object({
@@ -63,7 +62,6 @@ function setup(url = "http://stt.example:8093/") {
 			item_id: id,
 			transcript,
 		});
-	// 送った音声の合計の長さ。
 	const sentMs = (): number =>
 		sent.reduce((sum, { audio }) => sum + Buffer.from(audio ?? "", "base64").length, 0) / 48;
 	const open = (): void => opened.handlers?.onOpen();

@@ -697,7 +697,6 @@ describe("runClaudeRequest", () => {
 			expect(await processCount()).toBe(1);
 			expect(cachedClaudeProcessCount()).toBe(1);
 
-			// 分岐したら古い隠れた状態を当てにせず、温まったプロセスを入れ替える。
 			const branched = await runClaudeRequest({
 				...common,
 				sessionId: "stable-session",
@@ -706,7 +705,6 @@ describe("runClaudeRequest", () => {
 			expect(branched.message.id).toBe("m_fake");
 			expect(await processCount()).toBe(2);
 
-			// 残すワーカーは4つまで。新しいセッションが来たら一番古い空きを追い出す。
 			for (const sessionId of [
 				"second-session",
 				"third-session",
@@ -718,7 +716,6 @@ describe("runClaudeRequest", () => {
 			expect(cachedClaudeProcessCount()).toBe(4);
 			expect(await processCount()).toBe(6);
 
-			// ツール呼び出しの後は inert MCP の拒否が隠れた履歴に残るため、そのプロセスは捨て、ツールの実行中に次のプロセスへ履歴を流しておく。
 			const frameLog = join(fake.root, "frames.log");
 			const toolCommon = {
 				...common,
@@ -788,17 +785,14 @@ describe("runClaudeRequest", () => {
 					],
 				});
 			};
-			// 他の user メッセージ宛ての遅れた result で次のターンを終わらせない。
 			const foreign = await warmTurns("foreign-session", { STALE_RESULT: "foreign" });
 			expect(foreign.message.id).toBe("m_fake_2");
 			expect(await processCount()).toBe(9);
 
-			// uuid の無い迷子の result は出力前に温まったターンを失敗させるので、新しいプロセスで一度やり直す。
 			const bare = await warmTurns("bare-session", { STALE_RESULT: "bare" });
 			expect(bare.message.id).toBe("m_fake");
 			expect(await processCount()).toBe(11);
 
-			// エラーの assistant は不完全な応答ではなく、その本文を報告する。
 			await expect(
 				runClaudeRequest({
 					...common,

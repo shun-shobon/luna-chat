@@ -9,7 +9,6 @@ import type {
 	HomeAssistantServiceResult,
 } from "../ports/home-assistant-api-port";
 
-// HAは同じLANにあり、これを超える応答待ちは接続の異常として扱う。
 const REQUEST_TIMEOUT_MS = 15_000;
 const ERROR_BODY_MAX_LENGTH = 2_000;
 

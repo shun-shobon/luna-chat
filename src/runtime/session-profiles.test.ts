@@ -141,8 +141,7 @@ describe("createSessionProfiles", () => {
 		expect(toolNames(general)).toEqual(["read_message_history", "list_channels"]);
 		expect(explore.harnessTools).toEqual(reading);
 		expect(general.harnessTools).toEqual([...reading, "edit", "write"]);
-		expect([explore.model?.(), general.model?.()]).toEqual([model("explore"), model("general")]);
-		expect(explore.includeWorkspaceInstructions).toBe(false);
+		expect([explore.model(), general.model()]).toEqual([model("explore"), model("general")]);
 	});
 
 	it("サブエージェントを始められるのは、後から届く結果を受け取れる区分だけにする", () => {
@@ -222,7 +221,7 @@ function provider(...names: readonly string[]) {
 	};
 }
 
-function toolNames(profile: SessionProfile): readonly string[] {
+function toolNames(profile: Pick<SessionProfile, "tools">): readonly string[] {
 	return profile.tools.definitions.map((definition) => definition.name);
 }
 

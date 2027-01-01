@@ -36,7 +36,6 @@ export class PiModelStreams implements ModelStreamPort {
 
 class PiModelStream implements ModelStream {
 	readonly #model: Model<Api>;
-	// 次の要求に使うセッションID。
 	#sessionId = randomUUID();
 
 	constructor(

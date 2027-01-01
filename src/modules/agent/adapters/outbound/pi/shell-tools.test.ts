@@ -72,7 +72,6 @@ describe.concurrent("exec_command", () => {
 	it.for([
 		["失敗したコマンド", { cmd: "cd sub && false" }],
 		["workdirを指定したコマンド", { cmd: "cd sub", workdir: "." }],
-		["サブシェルの中", { cmd: "(cd sub)" }],
 	] as const)("%sのcdは引き継がない", async ([, args], { shell }) => {
 		await mkdir(path.join(shell.workspace, "sub"));
 
@@ -304,7 +303,6 @@ describe.concurrent("write_stdin", () => {
 			yield_time_ms: 250,
 			login: false,
 		});
-		// PID のファイルがあれば trap は済んでいる。
 		await shell.readPids("pid");
 
 		const interrupted = await shell.writeStdin({

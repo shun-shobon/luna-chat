@@ -4,14 +4,12 @@ import { monoToStereo, readPcmWav } from "./wav";
 const SAMPLE_RATE = 48_000;
 const BITS_PER_SAMPLE = 16;
 
-// speech.cpp の OpenAI 互換 API（POST /v1/audio/speech）で読み上げる。声はサーバーの起動時に登録した名前で選ぶ。
 export class SpeechCppSynthesizer implements SpeechSynthesizerPort {
 	constructor(
 		private readonly input: Readonly<{
 			baseUrl: URL;
 			voice: string;
 			speed: number;
-			// 別のホストが落ちていると接続の待ちが長引くので、1文ごとに打ち切る。
 			timeoutMs: number;
 		}>,
 	) {}

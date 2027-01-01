@@ -293,7 +293,6 @@ function cliRequest(requestType: string) {
 		model: "gemini-4-hydrogen-high",
 		userAgent: "antigravity",
 		requestType,
-		// 本物の agy は checkpoint の要求に labels を付けない。
 		request:
 			requestType === "agent"
 				? { sessionId: "1", labels: { cascade_id: "s" } }

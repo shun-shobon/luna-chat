@@ -1,4 +1,3 @@
-// 返事の言葉が出る前に、エージェントが先に出すひとこと。
 export type Opener = "un" | "hee" | "uun" | "sokka";
 
 type OpenerLine = Readonly<{ text: string; tag: string }>;

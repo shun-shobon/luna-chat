@@ -14,7 +14,6 @@ const usageSchema = z.record(
 	z.strictObject({ lastUsedAt: z.iso.datetime(), uses: z.number().int().nonnegative() }),
 );
 
-// 使われていないskillを日次整理で片付けられるよう、最後に読み込んだ時刻と回数を残す。
 export class SkillUsageStore {
 	readonly #queue = new SerialQueue();
 

@@ -9,7 +9,6 @@ type RetentionSettings = Readonly<{
 	retentionMs: number;
 }>;
 
-// 保持期間を過ぎたものを、起動時と一定間隔ごとに消す。会話記録とワークスペースのゴミ箱で使う。
 export class RetentionCleaner {
 	readonly #clock: AutomationClockPort;
 	readonly #executions = new ActiveExecutionSet();
@@ -58,7 +57,6 @@ export class RetentionCleaner {
 	reconfigure(settings: RetentionSettings): void {
 		const previous = this.#settings;
 		this.#settings = settings;
-		// 掃除の最中なら、終わった時に新しい設定で次回を予約する。
 		if (!this.#accepting || this.#pruning) return;
 		if (!settings.enabled) {
 			this.#cancelTimer();

@@ -26,7 +26,6 @@ function isReply(message: AgentMessage): message is AssistantMessage {
 	);
 }
 
-// usage の入力は input・cacheRead・cacheWrite に分かれており、和が送った量になる。
 export function countConversationTokens({ usage }: AssistantMessage): number {
 	return usage.input + usage.cacheRead + usage.cacheWrite + usage.output;
 }
@@ -48,7 +47,6 @@ function sumEstimatedTokens(messages: readonly Message[]): number {
 	return messages.reduce((sum, message) => sum + estimateTokens(message), 0);
 }
 
-// 前回の切り口より後で切れる位置がなければ undefined を返す。
 export function selectCutIndex(
 	messages: readonly AgentMessage[],
 	previous: CompactionState | undefined,
@@ -72,7 +70,6 @@ export function selectCutIndex(
 	return omitsConversation ? cutIndex : undefined;
 }
 
-// モデルがまだ読んでいない入力とツールの結果が始まる位置。要約と引き継ぎは読み終えた過去として渡すため、ここより後は含めない。
 export function findUnreadIndex(messages: readonly AgentMessage[]): number {
 	const replyIndex = messages.findLastIndex(isReply);
 	const reply = messages[replyIndex];
@@ -81,7 +78,6 @@ export function findUnreadIndex(messages: readonly AgentMessage[]): number {
 	return calledTools ? replyIndex : replyIndex + 1;
 }
 
-// findCutPoint は SessionEntry を受け取るが、見るのは type と message だけ。
 function toSessionEntry(message: AgentMessage, index: number): SessionEntry {
 	return {
 		type: "message",

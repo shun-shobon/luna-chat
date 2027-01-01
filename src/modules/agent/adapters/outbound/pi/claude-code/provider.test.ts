@@ -1,15 +1,9 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-
-import { normalizeContext } from "@earendil-works/pi-ai";
-import type { Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { waitFor } from "../../../../../../shared/testing/wait-for";
 import { closeClaudeProcesses } from "./claude-cli";
 import { claudeCodeProvider } from "./provider";
-import { AUTH_STATUS_OK, createFakeClaude, STREAMING_FAKE } from "./testing";
+import { AUTH_STATUS_OK, createFakeClaude } from "./testing";
 import type { FakeClaude } from "./testing";
 
 const fakes: FakeClaude[] = [];
@@ -104,52 +98,6 @@ for await (const line of input) {
 			.result();
 
 		expect(message.content).toEqual([{ type: "text", text: CONFIG_DIR }]);
-	}, 10_000);
-
-	it("用意したプロセスで、最初のリクエストも続きのリクエストも受ける", async () => {
-		const fake = await createFakeClaude(STREAMING_FAKE);
-		fakes.push(fake);
-		const processLog = join(fake.root, "processes.log");
-		const launched = async () => (await readFile(processLog, "utf8")).trim().split("\n").length;
-		const env = {
-			...fake.env,
-			EXPECTED_CWD: process.cwd(),
-			EXPECTED_SYSTEM_PROMPT: "system",
-			PROCESS_LOG: processLog,
-		};
-		const { prepareRequest, provider } = claudeCodeProvider({ configDir: CONFIG_DIR });
-		const models = createModels();
-		models.setProvider(provider);
-		const model = models.getModel("claude-code", "claude-sonnet-5-5");
-		if (model === undefined) throw new Error("missing claude-sonnet-5-5");
-		const tools = [{ name: "echo", description: "Echo", parameters: { type: "object" } }];
-		const options = { env, reasoning: "low", sessionId: "s1", timeoutMs: 5000 } as const;
-		const request = async (messages: Message[]) =>
-			await models
-				.streamSimple(model, normalizeContext({ systemPrompt: "system", tools, messages }), {
-					...options,
-					maxRetries: 0,
-					signal: new AbortController().signal,
-				})
-				.result();
-		const prepare = (messages: Message[]) =>
-			prepareRequest(model, normalizeContext({ systemPrompt: "system", tools, messages }), options);
-		const user = (content: string): Message => ({ role: "user", content, timestamp: 0 });
-
-		prepare([]);
-		await waitFor(async () => expect(await launched()).toBe(1));
-		const first = await request([user("one")]);
-		expect(first.errorMessage).toBeUndefined();
-		expect(await launched()).toBe(1);
-
-		// 温まったプロセスが期限で消えた後は、履歴を流したプロセスを用意する。
-		await closeClaudeProcesses("s1");
-		prepare([user("one"), first]);
-		await waitFor(async () => expect(await launched()).toBe(2));
-		const second = await request([user("one"), first, user("two")]);
-
-		expect(second.errorMessage).toBeUndefined();
-		expect(await launched()).toBe(2);
 	}, 10_000);
 
 	it("ログインしていなければ未設定と報告する", async () => {

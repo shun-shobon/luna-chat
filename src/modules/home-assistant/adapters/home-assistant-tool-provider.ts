@@ -14,7 +14,6 @@ import {
 	toServiceCall,
 } from "./service-call-input";
 
-// 数千のエンティティを持つ環境で、絞り込まない一覧が文脈を埋めないための上限。
 const DEFAULT_ENTITY_LIST_MAX = 200;
 
 const listEntitiesInputSchema = z.strictObject({

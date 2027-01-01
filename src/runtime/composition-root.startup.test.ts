@@ -12,7 +12,6 @@ const CONFIG: WorkspaceConfig = {
 	heartbeat: { ...DEFAULT_WORKSPACE_CONFIG.heartbeat, enabled: false },
 };
 
-// templates/cron.toml の予約と、日次整理の予約。
 const INITIAL_CRONS = ["0 15 * * 0", "0 4 * * *"];
 
 describe("application startup", () => {

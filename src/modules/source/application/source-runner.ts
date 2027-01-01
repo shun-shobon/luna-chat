@@ -18,11 +18,9 @@ type SourceRunnerDependencies = Readonly<{
 	process: SourceProcessPort;
 	onChange(): void;
 	onFailure(reason: string, consecutiveFailures: number): void;
-	// 失敗が続いて、動いていないとみなした時に1度だけ呼ぶ。
 	onKeepsFailing(reason: string): void;
 }>;
 
-// 1つの source を、止められるまで実行し直し続ける。
 export class SourceRunner {
 	#process: SourceProcess | undefined;
 	#running: Promise<void> | undefined;
@@ -84,7 +82,6 @@ export class SourceRunner {
 		this.#nextRun = clock.setTimer(delayMs, () => this.start());
 	}
 
-	// 次の実行までの秒数を返す。
 	#recordExit(exit: SourceExit): number {
 		const { intervalSeconds } = this.definition;
 		if (exit.failure == null && intervalSeconds != null) {

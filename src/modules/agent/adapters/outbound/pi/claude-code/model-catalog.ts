@@ -56,7 +56,6 @@ function catalogModel(id: string): ClaudeCodeModel {
 		api: API_ID,
 		provider: PROVIDER_ID,
 		baseUrl: BASE_URL,
-		// サブスクの使用枠で払うため、従量の料金を載せない。
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	};
 }

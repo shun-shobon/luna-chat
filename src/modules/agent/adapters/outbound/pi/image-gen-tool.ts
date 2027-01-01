@@ -13,7 +13,6 @@ import type {
 } from "../../../ports/outbound/agent-session-port";
 import type { ChatGptBackend } from "./chatgpt-backend";
 
-// Codex の codex-rs/ext/image-generation に合わせる。
 const IMAGE_MODEL = "gpt-image-2";
 const MAX_EDIT_IMAGES = 5;
 const GENERATED_IMAGES_DIR = "generated_images";
@@ -21,7 +20,6 @@ const MAX_GENERATED_IMAGE_BYTES = 32 * 1024 * 1024;
 const MAX_GENERATED_IMAGE_BASE64_BYTES = Math.ceil(MAX_GENERATED_IMAGE_BYTES / 3) * 4;
 const MAX_OUTPUT_HINT_BYTES = 1024;
 
-// imagegen_description.md から、Luna にない code-mode 向けの2行を除き、ツール名を image_gen に置き換えた。
 const IMAGE_GEN_DESCRIPTION = `The \`image_gen\` tool enables image generation from descriptions and editing of existing images based on specific instructions. Use it when:
 
 - The user requests an image based on a scene description, such as a diagram, portrait, comic, meme, or any other visual.
@@ -40,7 +38,6 @@ Guidelines:
 - Always use this tool for image editing unless the user explicitly requests otherwise. Do not use the \`python\` tool for image editing unless specifically instructed.
 `;
 
-// ImagegenArgs から schemars が作るスキーマを手で写したもの。GIF出力は有効にしていないため gif は含めない。
 const IMAGE_GEN_PARAMETERS: JsonObject = {
 	type: "object",
 	required: ["prompt"],
@@ -65,7 +62,6 @@ const IMAGE_GEN_PARAMETERS: JsonObject = {
 	additionalProperties: false,
 };
 
-// Codex は gif を引数として受け取ったうえで、無効なセッションでは専用のエラーを返す。
 const imageGenArgsSchema = z.strictObject({
 	prompt: z.string(),
 	gif: z.unknown().optional(),
@@ -98,9 +94,7 @@ class ToolInputError extends Error {}
 
 export type ImageGenToolOptions = Readonly<{
 	backend: ChatGptBackend;
-	// 生成した画像はセッションの一時ディレクトリの generated_images/ に保存する（Codex は cwd/generated_images/）。
 	scratchDir: string;
-	// num_last_images_to_include で参照する会話中の画像。
 	conversation: () => readonly Message[];
 }>;
 
@@ -147,7 +141,6 @@ export function createImageGenTool(options: ImageGenToolOptions): AgentTool {
 				const savedPath = await saveGeneratedImage(options.scratchDir, randomUUID(), result);
 				return { text: outputHint(savedPath), images: [image], isError: false };
 			} catch (error) {
-				// Codex と同じく、保存に失敗しても生成した画像は返す。
 				return {
 					text: `Failed to save generated image: ${error instanceof Error ? error.message : String(error)}`,
 					images: [image],
@@ -233,7 +226,6 @@ function detectImageMimeType(bytes: Buffer): string | null {
 	return null;
 }
 
-// 会話の新しい方から画像を数え、古い順に並べ直して返す。
 function recentImages(messages: readonly Message[], count: number): ImageReference[] {
 	const images: ImageReference[] = [];
 	for (const message of messages.toReversed()) {

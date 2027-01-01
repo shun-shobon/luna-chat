@@ -81,7 +81,6 @@ describe("TriggerService", () => {
 			harness.publish(changed("home"));
 			harness.publish({ ...changed("home"), receiver: RECEIVER });
 
-			// 会話への受け渡しは、次の投稿が来る前に終わっている必要がある。
 			expect(harness.accept).toHaveBeenCalledExactlyOnceWith({
 				session: RECEIVER,
 				event: expect.objectContaining({ subject: "a" }),
@@ -355,7 +354,6 @@ describe("TriggerService", () => {
 			await settleMicrotasks();
 
 			expect(harness.saved()?.triggers).toMatchObject([{ problem: null, fires: 2 }]);
-			// 同じ理由は、読み直すたびに記録しない。
 			expect(harness.logs.filter(({ event }) => event === "trigger.unavailable")).toHaveLength(1);
 		});
 

@@ -87,7 +87,6 @@ function stubFetch(implementation: (path: string, init: RequestInit) => Promise<
 	return fetchMock;
 }
 
-// 取り消されるまで応答しない fetch。
 async function waitForAbort(_path: string, init: RequestInit): Promise<Response> {
 	return await new Promise((_resolve, reject) => {
 		init.signal?.addEventListener("abort", () => {

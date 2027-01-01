@@ -3,14 +3,11 @@ import type { TriggerEventType } from "../../trigger/domain/trigger-event";
 export type SourceDefinition = Readonly<{
 	id: string;
 	command: string;
-	// null なら常駐。終わることを想定せず、終わったら失敗として起動し直す。
 	intervalSeconds: number | null;
-	// イベントの名前ごとの、条件に使える項目の名前。
 	events: Readonly<Record<string, readonly string[]>>;
 }>;
 
 export type SourceExit = Readonly<{
-	// 終了コード0なら null。それ以外は、終了コード・シグナル・起動の失敗の内容。
 	failure: string | null;
 	stderr: string;
 }>;

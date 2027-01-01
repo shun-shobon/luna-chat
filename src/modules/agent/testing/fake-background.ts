@@ -8,13 +8,10 @@ export type FakeBackground = {
 	waitForBackground: Mock<AgentSession["waitForBackground"]>;
 	stopBackground: Mock<AgentSession["stopBackground"]>;
 	start(): void;
-	// 残りを終わらせ、arrived なら完了通知を次の run まで保留する。
 	settle(arrived: boolean): void;
-	// run が保留中の完了通知を入力に入れたことにする。
 	consume(): void;
 };
 
-// AgentSession のバックグラウンド実行の振る舞い（PiAgentSession と同じ規則）を、テストから操作できる形で持つ。
 export function createFakeBackground(): FakeBackground {
 	const state = { running: false, pending: false };
 	const waiters: Array<(arrived: boolean) => void> = [];

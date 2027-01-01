@@ -7,10 +7,8 @@ import type {
 	HomeAssistantRestPort,
 } from "../ports/home-assistant-api-port";
 
-// 途中で止める相手がいない読み取り。長さは接続側の時間切れで抑える。
 const NEVER_ABORTED = new AbortController().signal;
 
-// HAで「音声アシスタントに公開」したエンティティを、声で使う家の一覧として読む。
 export class AssistHome {
 	constructor(
 		private readonly ports: Readonly<{

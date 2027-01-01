@@ -14,7 +14,6 @@ function readTab(): TabId {
 	return tabFromHash(window.location.hash);
 }
 
-// 開いているタブはURLに持たせ、再読み込みや「戻る」の後も同じタブを見せる。
 export function useTab(): TabId {
 	return useSyncExternalStore(subscribe, readTab);
 }

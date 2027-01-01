@@ -1,9 +1,7 @@
-// 同じ名前のskillがあれば、workspace、user、builtin の順で先にあるものを使う。
 export const SKILL_SOURCES = ["workspace", "user", "builtin"] as const;
 
 export type SkillSource = (typeof SKILL_SOURCES)[number];
 
-// skillを一覧に載せるセッションの種類。
 export const SKILL_SESSIONS = ["conversation", "event", "worker", "subagent"] as const;
 
 export type SkillSession = (typeof SKILL_SESSIONS)[number];
@@ -13,13 +11,11 @@ export type Skill = Readonly<{
 	description: string;
 	source: SkillSource;
 	sessions: readonly SkillSession[];
-	// SKILL.md の絶対パス。
 	filePath: string;
 }>;
 
 export type SkillScan = Readonly<{
 	skills: readonly Skill[];
-	// 読み込めなかったskillや、同じ名前で使われなかったskillの説明。
 	problems: readonly string[];
 }>;
 
@@ -30,7 +26,6 @@ export type SkillLibraryStatus = Readonly<{
 	problems: readonly string[];
 }>;
 
-// システムプロンプトへ載せる、その種類のセッション向けのskillの一覧。なければ空文字列を返す。
 export function formatSkillList(skills: readonly Skill[], session: SkillSession): string {
 	const listed = skills.filter((skill) => skill.sessions.includes(session));
 	if (listed.length === 0) return "";

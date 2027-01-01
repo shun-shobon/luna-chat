@@ -43,10 +43,8 @@ import { SkillCatalog } from "../modules/skill/adapters/skill-catalog";
 import type { WorkerCatalog, WorkerChoice } from "../modules/worker/domain/worker";
 import type { WorkerSetting, WorkspaceConfig } from "../modules/workspace/domain/workspace-config";
 
-// ワークスペースの外にあるskillの置き場所。
 export type SkillDirectories = Readonly<{ user: string; builtin: string }>;
 
-// ワークスペースのファイルを書き得るツール。引数を記憶ファイルの変化の見分けに使う。
 const WRITING_TOOLS: ReadonlySet<HarnessToolName> = new Set([
 	"exec_command",
 	"write_stdin",
@@ -79,7 +77,6 @@ function antigravityDataDir(lunaHomeDir: string): string {
 
 export type AgentModels = Readonly<{
 	models: Models;
-	// リクエストより先に、提供元が済ませられる用意を頼む。
 	prepareRequest: PrepareRequest;
 }>;
 
@@ -117,7 +114,6 @@ export function workerCatalogOf(setting: WorkerSetting): WorkerCatalog {
 	return { defaultName: setting.default, choices: [first, ...rest] };
 }
 
-// 起動時の検証で、設定のどの項目が不正かをキーの名前で示す。
 export function modelSelectionsOf(
 	models: WorkspaceConfig["models"],
 ): Readonly<Record<string, ModelSelection>> {
@@ -163,7 +159,6 @@ export function createPiAgentRuntime(input: {
 	models: Models;
 	prepareRequest: PrepareRequest;
 	parentEnvironment: NodeJS.ProcessEnv;
-	// ファイルを書き得るツール（シェル、edit、write）の呼び出しの引数の文字列を渡す。
 	recordToolInput: (sessionId: string, texts: readonly string[]) => void;
 	requestTimeoutMs: () => number;
 	loadSkill: AgentTool;
@@ -351,7 +346,6 @@ export function createSkillCatalog(
 	});
 }
 
-// 再生では外へ作用するツールを動かさず、読むだけのツールとWeb検索だけを本物にする。
 export function createReplayHarnessTools(
 	spec: AgentSessionSpec,
 	context: HarnessToolContext,
@@ -425,7 +419,6 @@ function recordCalls(
 	};
 }
 
-// read は画像ファイルを縮小して画像として返す。Codex の view_image と同じ名前で、画像を見る用途を明示する。
 function createViewImageTool(read: AnyPiAgentTool): AnyPiAgentTool {
 	return {
 		name: "view_image",

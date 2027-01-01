@@ -11,7 +11,6 @@ type SetupInput = Readonly<{
 	path?: string;
 }>;
 
-// 同時に走るテストが互いの偽物を片付けないよう、後始末をテストごとに持つ。
 // oxlint-disable-next-line eslint/no-empty-pattern -- vitest は fixture の第1引数に分割代入を求める。
 const it = test.extend("setup", ({}, { onCleanup }) => {
 	const cleanups: (() => Promise<void>)[] = [];

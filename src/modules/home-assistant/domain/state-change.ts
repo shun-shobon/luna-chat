@@ -22,7 +22,6 @@ export type StateChange = Readonly<{
 	newState: HomeAssistantState | null;
 }>;
 
-// エンティティの追加・削除と、属性だけの変化はイベントにしない。
 export function createStateChangedEvent(change: StateChange, id: string): TriggerEvent | undefined {
 	const { entityId, oldState, newState } = change;
 	if (oldState == null || newState == null || oldState.state === newState.state) return undefined;

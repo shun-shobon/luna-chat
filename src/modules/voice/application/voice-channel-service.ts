@@ -36,12 +36,9 @@ type Joined = {
 	readonly turns: TurnTracker;
 	session: ConversationSession;
 	mode: VoiceMode;
-	// 音声モードの間だけある。
 	voice: VoiceSession | undefined;
 	emptyTimer: ReturnType<typeof setTimeout> | undefined;
-	// 人が一度でもいたか。いた人が全員抜けたらすぐ出て、誰もいないVCに入った時だけ来るのを待つ。
 	hadHumans: boolean;
-	// 裏へ渡し、まだ実行が終わっていない依頼のイベントID。
 	readonly delegations: Set<string>;
 	readonly speakers: Map<string, Promise<string>>;
 };
@@ -49,26 +46,21 @@ type Joined = {
 type VoiceChannelServiceDependencies = Readonly<{
 	gateway: VoiceGatewayPort;
 	synthesizer: SpeechSynthesizerPort;
-	// TTS が読み方のタグを読むか。
 	speechTags: boolean;
 	classifier: InterruptClassifierPort & TurnClassifierPort;
-	// 音声モードに入るたびに、その時の人格と記憶で表を開く。
 	openResponder(): Promise<VoiceResponder>;
 	conversation: Readonly<{ accept(input: AcceptedConversationEvent): boolean }>;
-	// 声で話せる会話（Discordの会話）かどうか。紐づけ先として受け付けるかを決める。
 	isVoiceSession: (session: ConversationSession) => boolean;
 	createId: () => string;
 	now: () => Date;
 	monotonic: () => number;
 	logger: LoggerPort;
-	// 誰もいないVCに入った時に、人が来るのを待つ時間。
 	emptyJoinWaitMs: number;
 	turn: Readonly<{ silenceMs: number; turnWaitMs: number; unfinishedTurnWaitMs: number }>;
 }>;
 
 export type VoiceJoinTarget = Readonly<{ channelId: string }> | Readonly<{ userId: string }>;
 
-// エージェントが入っているVC（同時に1つ）と、その紐づけ先・モード、音声モードの会話の進行を受け持つ。
 export class VoiceChannelService {
 	readonly #operations = new SerialQueue();
 	readonly #openers: OpenerVoices;
@@ -98,7 +90,6 @@ export class VoiceChannelService {
 					: await this.dependencies.gateway.findUserChannel(input.target.userId);
 			const joined = this.#joined;
 			if (joined !== undefined && joined.channel.channelId === channel.channelId) {
-				// 音声モードを終える時の会話記録は、それまでの紐づけ先へ渡す。
 				await this.#switchMode(joined, input.mode);
 				joined.session = session;
 				this.dependencies.logger.info("voice.rebound", this.#describe(joined));
@@ -119,7 +110,6 @@ export class VoiceChannelService {
 		});
 	}
 
-	// 裏が依頼の結果を表へ返す。表が間を見て伝える。
 	report(text: string, origin: ToolOrigin): void {
 		const joined = this.#joined;
 		if (joined?.voice === undefined) {
@@ -135,7 +125,6 @@ export class VoiceChannelService {
 		joined.voice.report(text);
 	}
 
-	// 会話の実行が終わった。裏へ渡した依頼の実行も終わる。
 	onBatchSettled(eventIds: readonly string[]): void {
 		const joined = this.#joined;
 		if (joined === undefined) return;
@@ -274,7 +263,6 @@ export class VoiceChannelService {
 		);
 	}
 
-	// 音声モードを終え、裏へまだ渡していない会話記録を会話に残す。記憶の保存で振り返れるようにするため。
 	async #endVoice(joined: Joined): Promise<void> {
 		const voice = joined.voice;
 		if (voice === undefined) return;
@@ -357,7 +345,6 @@ export class VoiceChannelService {
 		else joined.emptyTimer ??= setTimeout(leave, this.dependencies.emptyJoinWaitMs);
 	}
 
-	// 表示名は話すたびに引かず、VCにいる間は覚えておく。
 	#speakerName(joined: Joined, userId: string): Promise<string> {
 		const cached = joined.speakers.get(userId);
 		if (cached !== undefined) return cached;

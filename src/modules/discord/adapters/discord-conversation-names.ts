@@ -17,7 +17,6 @@ const userSchema = z.object({ username: nameSchema, globalName: nameSchema.nulla
 export type DiscordNameClient = Readonly<{
 	cachedChannel(channelId: string): unknown;
 	cachedUser(userId: string): unknown;
-	// 取得した結果はクライアントのキャッシュに入る。
 	fetchChannel(channelId: string): Promise<unknown>;
 	fetchUser(userId: string): Promise<unknown>;
 }>;

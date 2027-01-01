@@ -32,7 +32,6 @@ const THINKING_LEVEL_MAP = {
 	max: null,
 };
 
-// 料金はサブスクリプションと Antigravity の枠で払うため0にする。
 const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
 export const ANTIGRAVITY_MODELS: readonly AntigravityModel[] = [
@@ -45,7 +44,6 @@ export const ANTIGRAVITY_MODELS: readonly AntigravityModel[] = [
 		reasoning: true,
 		input: ["text", "image"],
 		cost: NO_COST,
-		// 文脈長は公式の値。最大出力は agy 1.5.17 の fetchAvailableModels が Neon に報告する値。
 		contextWindow: 524_288,
 		maxTokens: 262_144,
 		thinkingLevelMap: THINKING_LEVEL_MAP,
@@ -59,14 +57,12 @@ export const ANTIGRAVITY_MODELS: readonly AntigravityModel[] = [
 		reasoning: true,
 		input: ["text", "image"],
 		cost: NO_COST,
-		// agy 1.5.17 の fetchAvailableModels と ACP の usage_update が報告する値。
 		contextWindow: 1_048_576,
 		maxTokens: 262_144,
 		thinkingLevelMap: THINKING_LEVEL_MAP,
 	},
 ];
 
-// agy の ACP で選ぶモデル（configOptions の model）と推論強度（thought_level）、生成要求に載る CLI のスラッグ。
 export type AntigravitySelection = Readonly<{
 	configModel: string;
 	configThought: string;

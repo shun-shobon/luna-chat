@@ -1,6 +1,5 @@
 export type WavFormat = Readonly<{ channels: number; sampleRate: number; bits: number }>;
 
-// 非圧縮PCMのWAVから形式とPCM部分を取り出す。
 export function readPcmWav(wav: Buffer): Readonly<{ format: WavFormat; pcm: Buffer }> {
 	if (wav.toString("ascii", 0, 4) !== "RIFF" || wav.toString("ascii", 8, 12) !== "WAVE") {
 		throw new Error("not a WAV file");
@@ -27,7 +26,6 @@ export function readPcmWav(wav: Buffer): Readonly<{ format: WavFormat; pcm: Buff
 	throw new Error("WAV has no data chunk");
 }
 
-// 16bitモノラルを、左右に同じ値を並べたステレオにする。
 export function monoToStereo(pcm: Buffer): Buffer {
 	const stereo = Buffer.alloc(pcm.length * 2);
 	for (let offset = 0; offset + 1 < pcm.length; offset += 2) {

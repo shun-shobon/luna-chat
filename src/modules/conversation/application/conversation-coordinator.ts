@@ -41,16 +41,11 @@ type ConversationSettings = Readonly<{
 }>;
 
 type ConversationCoordinatorOptions = Readonly<{
-	// 集約の待機（debounce・入力中の待機）をせずにすぐ実行へ渡す入力。音声の発話など。
 	isImmediate: (event: LunaEvent) => boolean;
-	// 集約の待機・記憶の保存と変化・作業一覧を省く会話。声の短いやり取りなど。
 	isLightweight: (session: ConversationSession) => boolean;
-	// 停止する時に終わらせず、次の起動で再開するか。応答を待つ接続がある会話は再開できない。
 	isResumable: (session: ConversationSession) => boolean;
-	// 前回の記憶の保存からこれだけ経ち、かつアイドルがこれだけ続いたら、会話の途中でも記憶を保存する。
 	memoryCheckpointIntervalMs: number;
 	memoryCheckpointIdleMs: number;
-	// 入力より先に開いたセッションを、入力が届かないまま閉じるまでの時間。
 	preparedIdleMs: number;
 	// 設定の読み直しで変わるため、使うたびに呼ぶ。
 	settings: () => ConversationSettings;
@@ -66,7 +61,6 @@ type ConversationDependencies = Readonly<{
 	openSession: OpenAgentSession;
 	releaseTools: (ownerId: string) => Promise<void>;
 	restoreSession: RestoreAgentSession;
-	// その入力で発言した人。人ごとのメモを渡すために使う。
 	speakersOf: (event: LunaEvent) => readonly string[];
 	states: Pick<ConversationStatePort, "save">;
 	workers: ConversationWorkerBoardPort;
@@ -83,7 +77,6 @@ export class ConversationCoordinator {
 		private readonly options: ConversationCoordinatorOptions,
 	) {}
 
-	// 停止した時に開いていた会話をすべて開き直し、再開したことを伝えて動かす。
 	resume(stopped: StoppedConversations): void {
 		for (const conversation of stopped.conversations) {
 			const { session } = conversation;
@@ -103,7 +96,6 @@ export class ConversationCoordinator {
 		return true;
 	}
 
-	// 入力が届く前にセッションを開き、次の実行を速く始められるようにする。
 	prepare(session: ConversationSession): void {
 		if (!this.#accepting) return;
 		this.#actorFor(session).prepare();
@@ -218,7 +210,6 @@ class ConversationActor {
 	#debounceTimer: ScheduledTimeout | undefined;
 	#idleTimer: ScheduledTimeout | undefined;
 	#checkpointTimer: ScheduledTimeout | undefined;
-	// 前回の記憶の保存（なければセッションを開いた時）と、その後に会話の実行を終えたか。
 	#memorySavedAt: Date | undefined;
 	#unsavedConversation = false;
 	#shutdownRequested = false;
@@ -227,7 +218,6 @@ class ConversationActor {
 	#endRequested = false;
 	#endPending = false;
 	#modelSettings: ModelSelection | undefined;
-	// 再起動の前のセッション。次に開く時に、新しく開く代わりに開き直す。
 	#previousSessionId: string | undefined;
 	#leftOpen: OpenConversation | undefined;
 	readonly #activeEventIds = new Set<string>();
@@ -268,7 +258,6 @@ class ConversationActor {
 		};
 	}
 
-	// 停止のために閉じた時の状態。
 	get leftOpen(): OpenConversation | undefined {
 		return this.#leftOpen;
 	}
@@ -598,7 +587,6 @@ class ConversationActor {
 			);
 	}
 
-	// 開いている間に届いた入力は queue に積まれ、開き終えた時に渡す。
 	#openPrepared(): void {
 		const token = ++this.#operationToken;
 		this.#enter("opening");
@@ -736,7 +724,6 @@ class ConversationActor {
 		return this.options.isResumable(this.session);
 	}
 
-	// 実行中でもすぐに閉じ、次の起動で再開する。
 	#leaveOpen(): void {
 		const closing = this.#phase === "closing";
 		const sessionId = closing ? undefined : (this.#opened?.session.id ?? this.#previousSessionId);
@@ -752,7 +739,6 @@ class ConversationActor {
 	}
 
 	#preserveSessionMemory(): void {
-		// 途中の保存の後に会話がなければ、保存するものが残っていない。
 		if (this.#opened === undefined || !this.#savesMemory || !this.#unsavedConversation) {
 			this.#closeSession();
 			return;
@@ -781,7 +767,6 @@ class ConversationActor {
 		);
 	}
 
-	// 入力の前に添える、記憶の変化と話している人のメモ。
 	#contextFor(
 		opened: OpenedAgentSession,
 		events: readonly LunaEvent[],
@@ -816,7 +801,6 @@ class ConversationActor {
 		}
 	}
 
-	// バックグラウンド実行が残っている間はアイドル時間を数えず、完了通知を待って同じセッションで続ける。
 	#armIdle(deadline?: Date): void {
 		const session = this.#opened?.session;
 		if (session === undefined || !session.hasBackground()) {
@@ -849,7 +833,6 @@ class ConversationActor {
 			this.options.memoryCheckpointIdleMs,
 			this.#memorySavedAt.getTime() + this.options.memoryCheckpointIntervalMs - now,
 		);
-		// アイドルの期限までに間に合わなければ、閉じる時の保存に任せる。
 		if (checkpointMs >= idleMs) return;
 		this.#checkpointTimer = scheduleTimeout(
 			() => this.#post({ kind: "memory_checkpoint", token }),

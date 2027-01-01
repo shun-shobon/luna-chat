@@ -1,6 +1,5 @@
 import type { SubagentKind } from "./ports/outbound/agent-session-port";
 
-// サブエージェントを始められるセッションに渡す。
 export const SUBAGENT_INSTRUCTIONS = `A subagent is a temporary session that does one short job for you. What it reads stays in its own session, and only its final answer reaches you, so use one when you would have to open many pages or files but need only the answer. Choose who does the work like this: do it yourself when one or two calls are enough; start a subagent when it takes a few minutes and you will use the answer here; start a worker with session_start when it takes long, may be continued later, or has to survive a restart. explore looks things up and changes nothing; general can also create and edit files.
 
 A subagent knows nothing of this session. Write in prompt what you want to know, what it is for, what you already know, and the absolute paths of files that matter. It cannot ask you anything, and it cannot be continued after it answers; when you need more, start another with what you learned.

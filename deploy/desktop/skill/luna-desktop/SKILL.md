@@ -37,7 +37,7 @@ await browser.close();
 ブラウザの外側（タブ、アドレスバー、ダイアログ）やデスクトップアプリは `scripts/desktop.py` で操作する。画面の部品を番号付きで一覧し、番号を指定して操作する。
 
 ```sh
-S=.agents/skills/luna-desktop/scripts/desktop.py
+S=scripts/desktop.py
 $S apps                                   # アプリとウィンドウの一覧
 $S state --app chrome --query 検索          # 部品の一覧（番号・役割・名前・値・位置・操作）とスクリーンショット
 $S click --index 12                       # 部品を押す

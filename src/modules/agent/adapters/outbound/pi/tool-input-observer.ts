@@ -1,6 +1,5 @@
 import type { AnyPiAgentTool } from "./pi-agent-session";
 
-// 呼び出しの引数に含まれる文字列をすべて知らせてから実行する。
 export function observeToolInput(
 	tool: AnyPiAgentTool,
 	record: (texts: readonly string[]) => void,

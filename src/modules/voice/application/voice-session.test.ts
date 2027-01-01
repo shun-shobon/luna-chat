@@ -86,7 +86,6 @@ function setup() {
 	);
 	handlers.session = session;
 
-	// 声を検知してから区切れるまで。
 	const speak = async (userId: string, text: string): Promise<void> => {
 		session.speechStarted(userId);
 		session.segment(userId, speechSegment(text));
@@ -132,7 +131,6 @@ const heard = (userId: string, text: string): VoiceRecordEntry => ({
 	aside: null,
 });
 
-// ハルの1ターンに「一文目。二文目。三文目。」と返し始め、二文目を再生している所まで進める。三文目は続きが届くまで表から出てこない。
 async function speakingSecondSentence(context: ReturnType<typeof setup>) {
 	await context.speak("42", "ルナ、昔話をお願い");
 	call(context.front, 0).say("一文目。二文目。三文目。");

@@ -13,7 +13,6 @@ class AssistSpeakerError extends Error {
 	}
 }
 
-// 応答を待つリクエストがない時に、端末から話す。
 export class AssistSpeaker {
 	constructor(
 		private readonly dependencies: Readonly<{

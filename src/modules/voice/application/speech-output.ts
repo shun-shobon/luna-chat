@@ -4,23 +4,19 @@ import { withoutSpeechTags } from "../domain/speech-tags";
 import type { SpeechSynthesizerPort, VoicePcm } from "../ports/speech-port";
 import type { VoiceLink } from "../ports/voice-gateway-port";
 
-// 返事のうち、再生し終えた文、再生の途中で止めた文、再生しなかった文。
 export type Spoken = Readonly<{
 	played: readonly string[];
 	cut: string | null;
 	dropped: readonly string[];
 }>;
 
-// 返事1回分の時刻（performance.now() の値）。待ち時間の計測に使う。
 export type SpeechTimings = Readonly<{
 	firstSynthesizedAt: number | undefined;
 	firstPlayedAt: number | undefined;
-	// 先に出したひとことを除いて、返事の言葉が出始めた時刻。
 	firstReplyPlayedAt: number | undefined;
 }>;
 
 type Sentence = {
-	// 読み方のタグを除いた、声に出す言葉。
 	readonly text: string;
 	readonly opener: boolean;
 	readonly audio: Promise<VoicePcm | undefined>;
@@ -36,7 +32,6 @@ type SpeechOutputDependencies = Readonly<{
 	now(): number;
 }>;
 
-// エージェントの声の出口。同時に話す返事は1つだけで、新しい返事を始めると前の返事は止まる。
 export class SpeechOutput {
 	readonly #synthesis = new SerialQueue();
 	#active: SpeechReply | undefined;
@@ -104,12 +99,10 @@ export class SpeechReply {
 		};
 	}
 
-	// 読み上げ中の文。
 	current(): string | undefined {
 		return this.#sentences.find((sentence) => sentence.state === "playing")?.text;
 	}
 
-	// すぐ合成を始め、再生は release の後に言った順で行う。
 	add(text: string): void {
 		if (this.#cancelled || this.#finished) return;
 		const audio = this.synthesis
@@ -135,7 +128,6 @@ export class SpeechReply {
 		this.#wakeUp();
 	}
 
-	// 返事の言葉がまだ用意できていなければ、合成済みのひとことを先に出す。release の前に呼ぶ。
 	openWith(text: string, audio: VoicePcm): void {
 		if (this.#cancelled || this.#released || this.#firstSynthesizedAt !== undefined) return;
 		this.#sentences.unshift({
@@ -146,7 +138,6 @@ export class SpeechReply {
 		});
 	}
 
-	// 次の文を再生し始めるのを resume まで控える。再生中の文は止めない。
 	pause(): void {
 		this.#paused ??= Promise.withResolvers<void>();
 	}
@@ -162,7 +153,6 @@ export class SpeechReply {
 		void this.#drain();
 	}
 
-	// これ以上の文は来ない。
 	finish(): void {
 		this.#finished = true;
 		this.#wakeUp();
@@ -170,7 +160,6 @@ export class SpeechReply {
 		this.#settle();
 	}
 
-	// 再生中の文を止め、残りを捨てる。
 	cancel(): Spoken {
 		if (!this.#cancelled && !this.#settled) {
 			this.#cancelled = true;

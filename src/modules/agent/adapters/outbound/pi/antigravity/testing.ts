@@ -73,7 +73,6 @@ export type FakeUpstream = Readonly<{
 	close(): Promise<void>;
 }>;
 
-// Cloud Code Assist の代わりのループバック HTTP。生成には generate の応答を、起動時の呼び出しには passthrough の応答を返す。
 export async function createFakeUpstream(
 	generate: UpstreamHandler,
 	passthrough: UpstreamHandler = (_, response) => {

@@ -13,7 +13,6 @@ import type { TokenUsagePort } from "../ports/token-usage-port";
 
 const NO_STORE = { "cache-control": "no-store" };
 
-// Vite はアセットのファイル名に内容のハッシュを付けるため、同じURLの中身は変わらない。
 const IMMUTABLE_ASSET = "public, max-age=31536000, immutable";
 
 class DashboardAssetsMissingError extends Error {
@@ -44,7 +43,6 @@ export async function startDashboardServer(
 	input: Readonly<{
 		dashboard: Pick<DashboardService, "snapshot">;
 		usage: TokenUsagePort;
-		// vite build の出力先（dist/dashboard）。
 		assetsDir: string;
 		hostname: string;
 		port: number;

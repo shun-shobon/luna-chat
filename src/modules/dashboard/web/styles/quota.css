@@ -1,5 +1,3 @@
-/* 使用枠のメーター。色だけに頼らないよう、使用率は必ず数字でも出す。 */
-
 .quota-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));

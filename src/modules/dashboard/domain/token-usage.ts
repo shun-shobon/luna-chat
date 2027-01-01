@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-// トークン数の4項目。合計・表・グラフはこの順に並べる。
 export const TOKEN_FIELDS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 
 export type TokenField = (typeof TOKEN_FIELDS)[number];
@@ -17,7 +16,6 @@ export const tokenCountsSchema = z.object({
 
 export type TokenCounts = z.infer<typeof tokenCountsSchema>;
 
-// モデルとセッション種類の組ごとの使用量。どちらも記録から特定できなければ null にする。
 export const usageGroupSchema = tokenCountsSchema.extend({
 	model: z.string().nullable(),
 	kind: z.string().nullable(),
@@ -32,7 +30,6 @@ const usageDaySchema = z.object({
 
 export type UsageDay = z.infer<typeof usageDaySchema>;
 
-// GET /api/usage の応答。
 export const dailyUsageSchema = z.array(usageDaySchema).readonly();
 
 function addTokenCounts(left: TokenCounts, right: TokenCounts): TokenCounts {
@@ -48,7 +45,6 @@ export function sumTokenFields(counts: TokenCounts): number {
 	return counts.input + counts.output + counts.cacheRead + counts.cacheWrite;
 }
 
-// モデルと種類が同じ組を1つにまとめながら使用量を足し合わせる。
 export class UsageGroupTally {
 	readonly #groups = new Map<string, UsageGroup>();
 

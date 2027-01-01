@@ -1,7 +1,6 @@
 import { watch } from "chokidar";
 import type { FSWatcher } from "chokidar";
 
-// 1つのファイルの作成・変更・削除を知らせる。準備ができた時にも1回知らせ、監視を始めるまでの変更を取りこぼさない。
 export class ChokidarFileWatcher {
 	readonly #path: string;
 	#rejectReady: ((error: Error) => void) | undefined;

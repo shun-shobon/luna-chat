@@ -41,7 +41,6 @@ export class DiscordConversationController implements DiscordGatewayPort {
 			allowedChannelIds(): ReadonlySet<string>;
 			createId(): string;
 			now(): Date;
-			// VCに紐づいた会話のスコープは、一時セッションと同じく常設でなくても受け付ける。
 			isVoiceBound(sessionKey: string): boolean;
 			onAccepted(event: DiscordGatewayMessage): void;
 			onError(error: unknown, event: DiscordGatewayEventName): void;

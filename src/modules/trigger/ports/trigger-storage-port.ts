@@ -7,12 +7,10 @@ export type TriggerStateRecord = Readonly<{
 }>;
 
 export interface TriggerDefinitionPort {
-	// ファイルがなければ空。不正なら例外にする。
 	read(): Promise<readonly Trigger[]>;
 }
 
 export interface TriggerStatePort {
-	// まだ書き出していなければ undefined。
 	load(): Promise<readonly TriggerState[] | undefined>;
 	save(record: TriggerStateRecord): Promise<void>;
 }

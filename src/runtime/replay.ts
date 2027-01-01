@@ -100,7 +100,6 @@ export async function runReplay(input: {
 		calls.push({ tool, arguments: argumentsValue });
 		if (calls.length >= MAX_CALLS_PER_SCENE) void session?.abort();
 	};
-	// 再生での読み込みは使用記録に数えない。
 	const loadSkill = createLoadSkillTool({ catalog: input.skills, onLoaded: () => {} });
 	const runtime = new PiAgentRuntime({
 		prepareRequest: () => {},
@@ -155,7 +154,6 @@ export async function runReplay(input: {
 	return results;
 }
 
-// どの指示で出た結果かを伏せて採点できるよう、場面ごとに候補の並びを入れ替えて A, B… と名付ける。
 export function blindResults(
 	results: readonly ReplayResult[],
 	random: () => number,
@@ -238,7 +236,6 @@ export async function runReplayCommand(
 	);
 
 	const { models } = createAgentModels(lunaHomeDir);
-	// 再生の記録を本物の会話記録に混ぜないよう、一時ディレクトリへ書いて最後に消す。
 	const workDir = await mkdtemp(join(tmpdir(), "luna-replay-"));
 	try {
 		const results = await runReplay({

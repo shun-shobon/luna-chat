@@ -86,7 +86,6 @@ export class TriggerService implements TriggerEventPort {
 		this.#expiryTimer?.cancel();
 	}
 
-	// 届け先が受け付けるまでを待つ。new で始めた実行の終わりは待たない。
 	async settleDeliveries(): Promise<void> {
 		await this.#deliveries.drain();
 	}
@@ -213,7 +212,6 @@ export class TriggerService implements TriggerEventPort {
 		trigger: Trigger,
 		fire: Readonly<{ subject: string; firedAt: string; previousFiredAt: string | null }>,
 	): void {
-		// 配送を待つ間に読み直されていれば、同じ内容の今の trigger を戻す。
 		const registered = this.#registered.find((candidate) =>
 			isDeepStrictEqual(candidate.trigger.definition, trigger.definition),
 		);
@@ -282,7 +280,6 @@ export class TriggerService implements TriggerEventPort {
 			return;
 		}
 		if (to.kind === "new") {
-			// 実行を始めた時点で渡せたとみなす。実行の失敗は EventExecutor が記録する。
 			this.#executions.track(this.dependencies.executor.execute(event).then(() => undefined));
 			return;
 		}

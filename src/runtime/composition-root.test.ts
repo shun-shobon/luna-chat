@@ -6,7 +6,7 @@ import { shutdownApplication } from "./composition-root";
 describe("application composition lifecycle", () => {
 	it("一つのcleanup失敗後も全resourceを停止して失敗を返す", async () => {
 		const calls: string[] = [];
-		const failure = new Error("MCP close failed");
+		const failure = new Error("usage stop failed");
 		const shutdown = shutdownApplication({
 			automation: {
 				stopIntake: vi.fn(async () => {
@@ -101,7 +101,6 @@ describe("application composition lifecycle", () => {
 		});
 
 		await expect(shutdown).rejects.toThrow("Application shutdown failed");
-		// 最後に知らされた出来事を失わないよう、受付を止める前に届け終える。
 		expect(calls.slice(0, 2)).toEqual(["sources.stop", "triggers.settleDeliveries"]);
 		expect(calls).toEqual(
 			expect.arrayContaining([

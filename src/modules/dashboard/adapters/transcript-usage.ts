@@ -8,10 +8,8 @@ const modelSelectionSchema = z.object({
 	model: z.string().min(1),
 });
 
-// セッション記録の行のうち、使用量の集計に使う種類だけを読む。それ以外の行は検証に失敗させて飛ばす。
 const transcriptEntrySchema = z.discriminatedUnion("type", [
 	z.object({
-		// 止まった作業エージェントの続きは、同じファイルに session_restore を追記して再開する。
 		type: z.enum(["session_open", "session_restore"]),
 		kind: z.string().min(1),
 		model: modelSelectionSchema,
@@ -26,19 +24,16 @@ const transcriptEntrySchema = z.discriminatedUnion("type", [
 			role: z.literal("assistant"),
 			provider: z.string().optional(),
 			model: z.string().min(1).optional(),
-			// PI形式の usage だけを数え、プロバイダーの生レスポンスにある使用量は見ない。
 			usage: tokenCountsSchema,
 		}),
 	}),
 	z.object({
-		// 会話を要約させたリクエスト。応答は会話に入らず、message の行には残らない。
 		type: z.literal("compaction"),
 		model: modelSelectionSchema,
 		usage: tokenCountsSchema,
 	}),
 ]);
 
-// 途中まで読んだ集計を保存し、続きから読むための状態。
 export const transcriptUsageStateSchema = z.strictObject({
 	kind: z.string().nullable(),
 	currentModel: z.string().nullable(),
@@ -65,12 +60,10 @@ function parseJsonLine(line: string): unknown {
 	try {
 		return JSON.parse(line);
 	} catch {
-		// 書きかけや壊れた行は集計から除き、残りの行は読み続ける。
 		return undefined;
 	}
 }
 
-// 1つのセッション記録ファイルを先頭から読んだ結果。追記分を足すときは clone してから読む。
 export class TranscriptUsage {
 	#kind: string | null = null;
 	#currentModel: string | null = null;
@@ -107,7 +100,6 @@ export class TranscriptUsage {
 			}
 			case "message": {
 				const { message } = entry.data;
-				// 応答にモデル名があればそれを、なければ直前に選ばれていたモデルを使う。
 				const model = formatModelName(message) ?? this.#currentModel;
 				this.#tally.add({ model, kind: this.#kind, ...message.usage });
 				return;

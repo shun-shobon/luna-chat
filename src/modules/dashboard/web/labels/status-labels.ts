@@ -10,7 +10,6 @@ import type {
 	WorkerStop,
 } from "../api/snapshot-types";
 
-// バッジの色の種類。styles/badge.css の .tone-* と対応する。
 type Tone = "ok" | "busy" | "wait" | "bad" | "idle" | "accent";
 
 export type StatusLabel = Readonly<{ label: string; tone: Tone }>;

@@ -24,7 +24,6 @@ import { openTab, useTab } from "./tabs/use-tab";
 type TabContentProps = Readonly<{
 	tab: TabId;
 	snapshot: Snapshot;
-	// 最近の出来事を絞り込む会話セッション。null なら絞り込まない。
 	activitySession: string | null;
 	onActivitySessionChange: (sessionKey: string | null) => void;
 }>;

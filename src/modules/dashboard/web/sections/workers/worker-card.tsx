@@ -35,7 +35,6 @@ function LastMessage({ worker, names }: WorkerCardProps) {
 
 type WorkerCardProps = Readonly<{ worker: Worker; names: ConversationNames }>;
 
-// 一覧では要点だけを見せ、開くとやり取りの全文を見せる。
 export function WorkerCard({ worker, names }: WorkerCardProps) {
 	const undelivered = worker.messages.filter((message) => message.deliveredAt == null);
 

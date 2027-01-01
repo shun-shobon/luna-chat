@@ -15,9 +15,7 @@ import type { AntigravitySelection } from "./model-catalog";
 import { AntigravityRelay } from "./relay";
 import type { RelayTurn } from "./relay";
 
-// agy に送るプロンプト。中継が生成の中身を差し替えるので、モデルには届かない。
 const CLI_PROMPT = "Reply with the single word OK. Do not use any tools.";
-// ACP の session/new が未ログインのときに返すコード。
 const AUTH_REQUIRED_CODE = -32000;
 
 export class AntigravityLoginRequiredError extends Error {
@@ -60,7 +58,6 @@ export type GenerationRequest = Readonly<{
 
 export type GenerationReport = Readonly<{ checkpoints: number; duplicateGenerations: number }>;
 
-// 1回の要求の中断・時間切れ・失敗をまとめる。常駐する agy を共有しても、待つのは自分の要求の失敗だけにする。
 export class RequestGuard {
 	readonly timeoutMs: number | undefined;
 	readonly #failed: Promise<never>;
@@ -100,7 +97,6 @@ export class RequestGuard {
 		}, timeoutMs);
 	}
 
-	// 失敗（違反の検知、中継の失敗、終了、中断、時間切れ）が先に起きたらそれを投げる。
 	async wait<T>(operation: Promise<T>): Promise<T> {
 		return await Promise.race([operation, this.#failed]);
 	}
@@ -129,7 +125,6 @@ function untrack(agy: AgyProcess): void {
 	if (liveProcesses.size === 0) process.off("exit", killLiveProcesses);
 }
 
-// 1つの agy acp と、その専用の中継と空の作業ディレクトリ。initialize は起動時に一度だけ行い、要求ごとに session/new から始める。
 export class AgyProcess {
 	readonly #child: ChildProcessWithoutNullStreams;
 	readonly #relay: AntigravityRelay;
@@ -179,7 +174,6 @@ export class AgyProcess {
 		this.#hold(false);
 	}
 
-	// 起動して initialize まで済ませる。途中で失敗したら片付けて投げる。
 	static async start(launch: AgyLaunch, guard: RequestGuard): Promise<AgyProcess> {
 		const relay = new AntigravityRelay(launch.upstream);
 		let cwd: string | undefined;
@@ -226,12 +220,10 @@ export class AgyProcess {
 		return agy;
 	}
 
-	// 違反・中継の失敗・終了のどれかが起きたら、そのプロセスは二度と使わない。
 	get broken(): boolean {
 		return this.#broken !== undefined;
 	}
 
-	// ログインの確認。session/new が通るかだけを見て、生成は送らない。
 	async checkLogin(guard: RequestGuard): Promise<void> {
 		await this.#use(guard, async () => {
 			const sessionId = await this.#newSession(guard);
@@ -239,7 +231,6 @@ export class AgyProcess {
 		});
 	}
 
-	// 使用枠。セッションを作る時に agy が問い合わせる応答を中継から受け取る。生成は送らない。
 	async readQuotaSummary(guard: RequestGuard): Promise<unknown> {
 		return await this.#use(guard, async () => {
 			const sessionId = await this.#newSession(guard);
@@ -282,7 +273,6 @@ export class AgyProcess {
 		return this.#closing;
 	}
 
-	// Node.js の終了時に同期で止める。非同期の片付けは走らない。
 	killNow(): void {
 		killProcessGroup(this.#child);
 		rmSync(this.#cwd, { recursive: true, force: true });
@@ -357,7 +347,6 @@ export class AgyProcess {
 			this.#guard.fail(error);
 			return;
 		}
-		// 待機中に壊れたものは、次の要求を待たずに片付ける。失敗を受け取る要求は無く、作業ディレクトリは空なので残っても中身は漏れない。
 		void this.close().catch(() => {});
 	}
 

@@ -21,7 +21,7 @@ export default shun_shobon(
 			},
 			{
 				// tsconfig の対象外で型情報がなく、すべての値が error 型として扱われるため
-				files: ["scripts/**/*.mjs", "src/**/fake-*.{cjs,mjs}"],
+				files: ["src/**/fake-*.{cjs,mjs}"],
 				rules: {
 					"typescript/no-unsafe-argument": "off",
 					"typescript/no-unsafe-assignment": "off",
@@ -70,10 +70,6 @@ export default shun_shobon(
 									message: "ports層からadapters層へ直接依存しないこと。",
 								},
 								{
-									group: ["**/inbound/**"],
-									message: "ports層からinbound層へ直接依存しないこと。",
-								},
-								{
 									group: ["**/application/**"],
 									message: "ports層からapplication層へ直接依存しないこと。",
 								},
@@ -92,10 +88,6 @@ export default shun_shobon(
 								{
 									group: ["**/adapters/**"],
 									message: "domain層からadapters層へ直接依存しないこと。",
-								},
-								{
-									group: ["**/inbound/**"],
-									message: "domain層からinbound層へ直接依存しないこと。",
 								},
 								{
 									group: ["**/application/**"],

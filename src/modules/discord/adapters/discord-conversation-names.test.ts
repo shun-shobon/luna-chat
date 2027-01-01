@@ -120,7 +120,6 @@ function setup(input: SetupInput) {
 	const logger = createRecordingLogger();
 	let nowMs = Date.parse("2026-12-01T00:00:00.000Z");
 
-	// 本物のクライアントと同じく、取得した結果をキャッシュに入れる。
 	const fetchInto = async (cache: Map<string, Entity>, remote: Map<string, Entity>, id: string) => {
 		await Promise.resolve();
 		const entity = remote.get(id);

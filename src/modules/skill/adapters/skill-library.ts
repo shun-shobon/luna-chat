@@ -3,7 +3,6 @@ import type { SkillLibraryStatus, SkillUsage } from "../domain/skill";
 import type { SkillCatalog } from "./skill-catalog";
 import type { SkillUsageStore } from "./skill-usage-store";
 
-// 使えるskillと、load_skill で読み込んだ記録を合わせて扱う。
 export class SkillLibrary {
 	constructor(
 		private readonly dependencies: Readonly<{
@@ -14,7 +13,6 @@ export class SkillLibrary {
 		}>,
 	) {}
 
-	// 記録に失敗しても、読み込んだskillでの作業は止めない。
 	recordLoaded(name: string): void {
 		const { logger, now, usage } = this.dependencies;
 		usage.record(name, now()).catch((error: unknown) => {
@@ -33,7 +31,6 @@ export class SkillLibrary {
 		};
 	}
 
-	// 使用記録が壊れていても、ダッシュボードのほかの表示まで止めない。
 	#readUsage(): Readonly<{
 		records: ReadonlyMap<string, SkillUsage>;
 		problems: readonly string[];

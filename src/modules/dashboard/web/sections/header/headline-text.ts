@@ -35,7 +35,6 @@ function workerParts(snapshot: Snapshot): string[] {
 	return countLabel(snapshot.workers.running, (count) => `作業エージェント${count}件が動作中`);
 }
 
-// ページ上部に出す「いま何をしているか」の1文。
 export function describeCurrentActivity(snapshot: Snapshot): string {
 	const parts: string[] = [];
 

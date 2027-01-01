@@ -5,16 +5,13 @@ import type { UsageFilter } from "./usage-filter";
 
 export type SeriesTokens = Readonly<{ series: UsageSeries; tokens: number }>;
 
-// 1日分の使用量。segments はどの日も同じ項目を同じ順に持ち、使用量のない項目は0にする。
 export type DailyUsage = Readonly<{ date: string; segments: readonly SeriesTokens[] }>;
 
 export type UsageSummary = Readonly<{
 	days: readonly DailyUsage[];
-	// 期間の合計。使用量のない項目は含まない。
 	totals: readonly SeriesTokens[];
 }>;
 
-// 積み上げ棒グラフの1区画。
 export type UsageChartRow = Readonly<{ date: string; series: string; tokens: number }>;
 
 export function sumSegments(segments: readonly SeriesTokens[]): number {
@@ -39,7 +36,6 @@ function summarizeDay(day: UsageDay, filter: UsageFilter, breakdown: UsageBreakd
 	};
 }
 
-// 絞り込みに合う組だけを日ごとに足し、内訳の項目に分ける。
 export function summarizeUsage(
 	days: readonly UsageDay[],
 	filter: UsageFilter,
@@ -54,7 +50,6 @@ export function summarizeUsage(
 		}))
 		.filter(({ tokens }) => tokens > 0);
 
-	// 絞り込みで使用量がなくなった項目を、凡例と表の列に残さない。
 	const usedKeys = new Set(totals.map(({ series }) => series.key));
 
 	return {

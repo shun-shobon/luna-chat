@@ -49,7 +49,6 @@ describe("pruneTranscripts", () => {
 		const root = await createRoot();
 		await createFile(root, "2026-11-01", "old.jsonl", new Date(NOW.getTime() - 10 * DAY_MS));
 		await createFile(root, "2026-11-05", "old.jsonl", new Date(NOW.getTime() - 8 * DAY_MS));
-		// 開いた日は古くても、追記が続いているセッションは残す。
 		await createFile(root, "2026-11-05", "active.jsonl", new Date(NOW.getTime() - DAY_MS));
 		await createFile(root, "2026-11-13", "new.jsonl", new Date(NOW.getTime() - DAY_MS));
 		await createFile(root, "not-a-date", "old.jsonl", new Date(NOW.getTime() - 10 * DAY_MS));

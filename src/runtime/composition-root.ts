@@ -156,7 +156,6 @@ import { createSessionProfiles } from "./session-profiles";
 
 const MEMORY_CHECKPOINT_INTERVAL_MS = 30 * 60_000;
 const MEMORY_CHECKPOINT_IDLE_MS = 5 * 60_000;
-// 用意した Claude Code のプロセスが残る時間に合わせる。
 const PREPARED_IDLE_MS = 5 * 60_000;
 const SCHEDULE_RELOAD_DEBOUNCE_MS = 250;
 const CONFIG_RELOAD_DEBOUNCE_MS = 250;
@@ -169,11 +168,8 @@ const TRIGGER_RELOAD_DEBOUNCE_MS = 250;
 const SOURCE_RELOAD_DEBOUNCE_MS = 250;
 const SOURCE_KILL_GRACE_MS = 5_000;
 const VOICE_EMPTY_JOIN_WAIT_MS = 60_000;
-// 声の返事は待てないので、会話のリクエストより短く打ち切る。
 const VOICE_FRONT_TIMEOUT_MS = 30_000;
-// 判定を待つ間もエージェントは小さな声で話し続ける。これを超えたら割り込みとして扱う。
 const VOICE_CLASSIFIER_TIMEOUT_MS = 3_000;
-// 1文の合成。別のホストのTTSが落ちている時に、返事を長く止めないため。
 const VOICE_TTS_TIMEOUT_MS = 15_000;
 
 const BUILTIN_TRIGGER_EVENTS: readonly TriggerEventType[] = [
@@ -837,7 +833,6 @@ function requireWorkers(workers: WorkerService | undefined): WorkerService {
 	return workers;
 }
 
-// 声の集約を待たずに渡す音声の入力。
 const VOICE_EVENT_TYPES: ReadonlySet<string> = new Set([
 	VOICE_UTTERANCE_EVENT_TYPE,
 	VOICE_DELEGATED_EVENT_TYPE,

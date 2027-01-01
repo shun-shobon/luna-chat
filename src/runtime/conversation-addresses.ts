@@ -4,11 +4,9 @@ import type { AssistConversationAddresses } from "../modules/home-assistant/adap
 import type { ConversationAddress } from "../modules/messaging/domain/session-address";
 import type { ConversationAddressPort } from "../modules/messaging/ports/conversation-address-port";
 
-// 宛先の種類ごとに、その会話を持つ機能へ解決を任せる。
 export class ConversationAddresses implements ConversationAddressPort {
 	constructor(
 		private readonly discord: Pick<DiscordConversationAddresses, "addressOf" | "resolve">,
-		// HAの接続を設定していなければ undefined。
 		private readonly assist: Pick<AssistConversationAddresses, "addressOf" | "resolve"> | undefined,
 	) {}
 

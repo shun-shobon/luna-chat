@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-// Claude Code の rate_limit_event.rate_limit_info のうち、ここで頼る項目だけ。
 export const rateLimitInfoSchema = z.looseObject({
 	status: z.string().nullish(),
 	rateLimitType: z.string().nullish(),

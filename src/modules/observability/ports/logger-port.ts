@@ -28,7 +28,6 @@ export type RecentLogRecord = Readonly<{
 	payload: string | null;
 }>;
 
-// payload は LOG_LEVEL が debug 以下のときだけ標準出力へ出す本文。details は常に出す。
 type LogMethod = (event: string, details?: LogDetails, payload?: unknown) => void;
 
 export interface LoggerPort {

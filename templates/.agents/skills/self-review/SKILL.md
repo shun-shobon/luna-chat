@@ -18,7 +18,7 @@ description: "週に一度、直近の会話を見直して LUNA.md・MEMORY.md 
 ### 2.1 集める
 
 ```sh
-python3 .agents/skills/self-review/scripts/runs.py 7 > output/self-review/<日付>/runs.jsonl
+python3 scripts/runs.py 7 > output/self-review/<日付>/runs.jsonl
 ```
 
 各行が会話の1回の実行で、`inputs` が人の発言、`luna` が自分の投稿。全部読んで、自分の投稿のすぐ後の人の発言から次の場面を拾う。
@@ -32,7 +32,7 @@ python3 .agents/skills/self-review/scripts/runs.py 7 > output/self-review/<日�
 最後に、指示ファイルの書き方の傾向を見る。
 
 ```sh
-python3 .agents/skills/self-review/scripts/negatives.py > output/self-review/<日付>/negatives.json
+python3 scripts/negatives.py > output/self-review/<日付>/negatives.json
 ```
 
 前回の見直しの `negatives.json` と比べて合計やファイルごとの数が増えていたら、増えた行を読み、原則にまとめるか、すべきことの形に書き直す案を 2.2 の変更案に含める。
@@ -53,11 +53,11 @@ python3 .agents/skills/self-review/scripts/negatives.py > output/self-review/<�
 拾った場面から、変更が効くはずの場面を5〜10件と、うまくいっていた場面（変えたことで悪くならないか見るため）を3件ほど選んで場面ファイルにする。
 
 ```sh
-python3 .agents/skills/self-review/scripts/scene.py '<ref>=<人の実際の反応>' ... > output/self-review/<日付>/scenes.json
+python3 scripts/scene.py '<ref>=<人の実際の反応>' ... > output/self-review/<日付>/scenes.json
 luna-chat replay --scenes output/self-review/<日付>/scenes.json \
-  --variant current=$LUNA_HOME/workspace \
-  --variant proposed=output/self-review/<日付>/proposed \
-  --out output/self-review/<日付>/replay
+  --out output/self-review/<日付>/replay \
+  current=$LUNA_HOME/workspace \
+  proposed=output/self-review/<日付>/proposed
 ```
 
 `<ref>` には、反応を招いた投稿をした run を指定する（人の反応そのものは、たいてい次の run の `inputs` にある）。`=` の後ろには、その場面で人が実際にどう反応したかを書いておく（採点の基準になる）。うまくいっていた場面には、よかった点を書く。

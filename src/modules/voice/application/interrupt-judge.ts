@@ -3,7 +3,6 @@ import type { AsideKind } from "../domain/voice-record";
 import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
 import type { SpeechSegment } from "../ports/voice-gateway-port";
 
-// 読み上げ中に聞こえた1回分の声をどう扱うか。
 export type Hearing =
 	| Readonly<{ kind: "noise" }>
 	| Readonly<{ kind: "aside"; aside: AsideKind; text: string }>
@@ -16,7 +15,6 @@ type InterruptJudgeDependencies = Readonly<{
 }>;
 
 type JudgeHandlers = Readonly<{
-	// 割り込みと決まった。1回の声につき1度だけ呼ぶ。
 	onInterruption(userId: string): void;
 }>;
 
@@ -24,13 +22,11 @@ type Open = {
 	readonly lunaSaying: string;
 	readonly startedAt: number;
 	readonly controller: AbortController;
-	// 区切れる前の途中の文字起こしのうち、まだ判定していないもの。
 	unchecked: string;
 	checking: boolean;
 	interrupted: boolean;
 };
 
-// 再生中に聞こえた声を話者ごとに追い、相づちや雑音では止まらず、割り込みのときだけ止める。
 export class InterruptJudge {
 	readonly #open = new Map<string, Open>();
 
@@ -60,7 +56,6 @@ export class InterruptJudge {
 		this.#open.set(userId, open);
 	}
 
-	// 声が続いている間の、ここまでの文字起こし。区切れるのを待たずに、割り込みならすぐ止める。
 	progress(userId: string, text: string): void {
 		const open = this.#open.get(userId);
 		if (open === undefined || open.interrupted) return;
@@ -68,7 +63,6 @@ export class InterruptJudge {
 		if (!open.checking) void this.#checkProgress(userId, open);
 	}
 
-	// 声が区切れた。この声の扱いを決めて返す。
 	async end(userId: string, segment: SpeechSegment): Promise<Hearing> {
 		const open = this.#open.get(userId);
 		if (open === undefined) return { kind: "noise" };
@@ -90,7 +84,6 @@ export class InterruptJudge {
 		this.#open.clear();
 	}
 
-	// 判定している間に届いた続きは、終わってから最新のものだけを判定する。
 	async #checkProgress(userId: string, open: Open): Promise<void> {
 		open.checking = true;
 		while (open.unchecked !== "" && !isSettled(open) && !isAborted(open)) {
@@ -135,7 +128,6 @@ export class InterruptJudge {
 		return this.#interrupt(userId, open);
 	}
 
-	// 判定できない時も、聞き逃すより止まって聞く方を選ぶ。
 	#interrupt(userId: string, open: Open): Hearing {
 		if (!open.interrupted && !open.controller.signal.aborted) {
 			open.interrupted = true;

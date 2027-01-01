@@ -53,7 +53,6 @@ describe("ProcessPool", () => {
 		await closing;
 		await active;
 		expect(queuedTask).not.toHaveBeenCalled();
-		// 閉じた後の要求は、新しい枠で受ける。
 		await expect(pool.use("k", undefined, async (held) => await held.current())).resolves.toBe(
 			undefined,
 		);

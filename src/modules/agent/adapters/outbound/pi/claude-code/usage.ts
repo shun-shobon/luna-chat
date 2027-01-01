@@ -19,7 +19,6 @@ const windowSchema = z.looseObject({
 	utilization: z.number().nullable(),
 	resets_at: z.iso.datetime({ offset: true }).nullable(),
 });
-// Claude Code の get_usage の応答。Agent SDK の SDKControlGetUsageResponse のうち、プランの枠だけを読む。
 const usageSchema = z.looseObject({
 	subscription_type: z.string().nullable(),
 	rate_limits_available: z.boolean(),
@@ -54,7 +53,6 @@ export type ClaudeUsageInput = Readonly<{
 	timeoutMs?: number;
 }>;
 
-// 資格情報は読まず、Claude Code に自分のログインで問い合わせさせる。モデルへの要求は送らない。
 export async function fetchClaudeCodeUsage(input: ClaudeUsageInput): Promise<ProviderUsage> {
 	const env = claudeEnvironment({
 		...process.env,
@@ -161,7 +159,6 @@ function parseJson(line: string): unknown {
 	try {
 		return JSON.parse(line);
 	} catch {
-		// JSON 以外の行（起動時の警告など）は応答ではない。
 		return undefined;
 	}
 }
