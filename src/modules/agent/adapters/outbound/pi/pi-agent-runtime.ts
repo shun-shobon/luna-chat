@@ -45,7 +45,6 @@ const USAGE_PROVIDERS: readonly UsageProvider[] = ["claude-code", "openai-codex"
 export type PiAgentRuntimeOptions = Readonly<{
 	models: Models;
 	transcriptDir: string;
-	// セッションごとの一時ディレクトリを作る親ディレクトリ。消すのはOSに任せる。
 	scratchRoot: string;
 	retryDelaysMs: readonly number[];
 	// 設定の読み直しで変わるため、セッションを開くたびに呼ぶ。開いたセッションは閉じるまで同じ値を使う。
@@ -64,7 +63,6 @@ export type HarnessToolContext = Readonly<{
 	conversation: () => readonly Message[];
 	background: HarnessBackgroundListener;
 	openSubagent: OpenSubagent;
-	// 長い結果の全文を置く場所。
 	resultDir: string;
 }>;
 
@@ -229,18 +227,12 @@ export class PiAgentRuntime implements AgentRuntimePort {
 		this.#usage.set(provider, { provider, usage, lastError: null });
 	}
 
-	// 前に取得できた結果は残し、古い値であることを示せるようにする。
 	setUsageError(provider: UsageProvider, message: string): void {
 		this.#usage.set(provider, {
 			provider,
 			usage: this.#usage.get(provider)?.usage ?? null,
 			lastError: { at: this.#options.now().toISOString(), message },
 		});
-	}
-
-	// 再ログインの直後に、次の run を待たずに認証済みの表示へ戻すため。
-	clearAuthFailure(): void {
-		this.#authFailed = false;
 	}
 
 	async pruneTranscripts(now: Date, retentionMs: number): Promise<number> {

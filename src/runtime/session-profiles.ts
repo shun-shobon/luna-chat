@@ -11,7 +11,7 @@ import { createToolSet } from "../modules/tool/application/tool-set";
 import type { ToolSet } from "../modules/tool/application/tool-set";
 import type { ToolProvider } from "../modules/tool/ports/tool-provider";
 import { VOICE_INSTRUCTIONS } from "../modules/voice/voice-instructions";
-import type { SessionProfile, SessionProfiles } from "./session-factory";
+import type { SessionProfile, SessionProfiles, SubagentProfile } from "./session-factory";
 import { SESSION_DEVELOPER_INSTRUCTIONS } from "./session-instructions";
 
 const HARNESS_TOOLS: readonly HarnessToolName[] = [
@@ -61,7 +61,6 @@ export function createSessionProfiles(input: {
 	eventModel: () => ModelSelection;
 	assistModel: () => ModelSelection;
 	subagentModel: (kind: SubagentKind) => ModelSelection;
-	// HAの接続を設定していなければ undefined。
 	describeHome: (() => Promise<string>) | undefined;
 	logger: LoggerPort;
 	providers: SessionToolProviders;
@@ -131,13 +130,11 @@ export function createSessionProfiles(input: {
 	const subagent = (
 		kind: SubagentKind,
 		harnessTools: readonly HarnessToolName[],
-	): SessionProfile => ({
+	): SubagentProfile => ({
 		developerInstructions: [SUBAGENT_SESSION_INSTRUCTIONS[kind]],
-		includeWorkspaceInstructions: false,
 		model: () => input.subagentModel(kind),
 		tools: toolSets.subagent,
 		harnessTools,
-		describeHome: undefined,
 	});
 	const instructions = SESSION_DEVELOPER_INSTRUCTIONS;
 	return {

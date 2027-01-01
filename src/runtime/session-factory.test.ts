@@ -114,7 +114,6 @@ describe("createSessionFactory", () => {
 			});
 			const harness = createHarness(workspaceDir);
 
-			// 作業エージェントのモデルは1つごとに決まるため、プロファイルではなく開く側が渡す。
 			const opened = await harness.open(
 				origin,
 				kind === "worker" ? harness.models.worker : undefined,
@@ -148,7 +147,6 @@ describe("createSessionFactory", () => {
 						},
 			);
 			expect(harness.readSkillList).toHaveBeenCalledWith(kind);
-			// 会話だけが記憶ファイルの変化を受け取るため、システムプロンプトに入れた版を覚えさせる。
 			expect(harness.trackConversationMemory.mock.calls).toEqual(
 				kind === "conversation" ? [["session-1", { luna: "I am Luna.", memory: "Remember." }]] : [],
 			);
@@ -315,7 +313,6 @@ describe("createSessionFactory", () => {
 			subagentOrigin: { parentSessionId: "session-1", title: "調べ物" },
 			createSubagentSpec: undefined,
 		});
-		// 親の人格・記憶と高速モードは引き継がない。
 		expect(child?.promptSections()).toEqual({ skills: "SKILLS" });
 		expect(child?.fastMode()).toBe(false);
 		expect(harness.readSkillList).toHaveBeenLastCalledWith("subagent");
@@ -397,8 +394,8 @@ function createHarness(workspaceDir: string, assist: Partial<SessionProfile> = {
 			},
 			worker: profile("worker", "worker"),
 			subagent: {
-				explore: profile("subagent.explore", "subagent"),
-				general: profile("subagent.general", "subagent"),
+				explore: subagentProfile("subagent.explore"),
+				general: subagentProfile("subagent.general"),
 			},
 		},
 		readSkillList,
@@ -438,6 +435,15 @@ function createHarness(workspaceDir: string, assist: Partial<SessionProfile> = {
 			tools: toolSets[name],
 			harnessTools: [...HARNESS_TOOLS],
 			describeHome: undefined,
+		};
+	}
+
+	function subagentProfile(name: ProfileName) {
+		return {
+			developerInstructions: [`${name} PROTOCOL`],
+			model: () => models.subagent,
+			tools: toolSets[name],
+			harnessTools: [...HARNESS_TOOLS],
 		};
 	}
 }

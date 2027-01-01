@@ -23,21 +23,25 @@ import type { ConversationAudience, EventAudience, SessionAudience } from "./ses
 
 export type SessionProfile = Readonly<{
 	developerInstructions: readonly string[];
-	// 作業エージェントは依頼文だけで動けるため、人格と記憶は必要な時に自分で読ませる。
 	includeWorkspaceInstructions: boolean;
-	// 作業エージェントのモデルは1つごとに決まるため、プロファイルには持たせない。
 	model: (() => ModelSelection) | undefined;
 	tools: ToolSet;
 	harnessTools: readonly HarnessToolName[];
-	// システムプロンプトの末尾に、開いた時点のものを入れる。
 	describeHome: (() => Promise<string>) | undefined;
+}>;
+
+export type SubagentProfile = Readonly<{
+	developerInstructions: readonly string[];
+	model: () => ModelSelection;
+	tools: ToolSet;
+	harnessTools: readonly HarnessToolName[];
 }>;
 
 export type SessionProfiles = Readonly<{
 	conversation: Readonly<Record<ConversationAudience, SessionProfile>>;
 	event: Readonly<Record<EventAudience, SessionProfile>>;
 	worker: SessionProfile;
-	subagent: Readonly<Record<SubagentKind, SessionProfile>>;
+	subagent: Readonly<Record<SubagentKind, SubagentProfile>>;
 }>;
 
 type PromptSectionsInput = Readonly<{
@@ -57,7 +61,6 @@ function buildPromptSections(input: PromptSectionsInput): Readonly<Record<string
 	return Object.fromEntries(Object.entries(sections).filter(([, text]) => text.trim().length > 0));
 }
 
-// 開いた後に区画を差し替えないセッション（音声モードの表と再生）のために、1つの文にまとめる。
 export function buildSystemPrompt(
 	input: PromptSectionsInput & Readonly<{ developerInstructions: readonly string[] }>,
 ): string {
@@ -74,12 +77,9 @@ function joinInstructions(instructions: readonly string[]): string {
 export function createSessionFactory(input: {
 	agent: AgentRuntimePort;
 	createOwnerId?: (() => string) | undefined;
-	// 実行元ごとに、今のリクエストを高速モードで送るかを決める。VCに紐づいた会話を速く返すため。
 	fastMode: (origin: ToolOrigin) => boolean;
 	profiles: SessionProfiles;
-	// 途中の増減に追従するため、リクエストのたびに呼ばれる。
 	readSkillList: (session: AgentSessionKind) => string;
-	// 会話セッションが記憶ファイルのどの版を見て始めたかを覚えさせる。
 	trackConversationMemory: (
 		sessionId: string,
 		files: Readonly<{ luna: string | undefined; memory: string | undefined }>,
@@ -94,8 +94,6 @@ export function createSessionFactory(input: {
 		subagentOrigin: SubagentOrigin,
 	): AgentSessionSpec => {
 		const profile = input.profiles.subagent[subagent];
-		const model = profile.model?.();
-		if (model === undefined) throw new Error(`The ${subagent} subagent needs a model`);
 		return {
 			kind: "subagent",
 			label: `subagent:${subagent}`,
@@ -107,7 +105,7 @@ export function createSessionFactory(input: {
 					luna: undefined,
 					memory: undefined,
 				}),
-			model,
+			model: profile.model(),
 			tools: profile.tools.bind({ ownerId: createOwnerId(), origin }),
 			harnessTools: profile.harnessTools,
 			subagentOrigin,
