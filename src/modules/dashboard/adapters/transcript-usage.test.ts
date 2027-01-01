@@ -38,6 +38,17 @@ describe("TranscriptUsage", () => {
 		]);
 	});
 
+	it("圧縮の要約に使った分を、要約したモデルで数える", () => {
+		const usage = new TranscriptUsage();
+
+		readLines(usage, [
+			sessionOpen({ kind: "worker", model: "a" }),
+			{ type: "compaction", model: { provider: "p", model: "b" }, usage: COUNTS },
+		]);
+
+		expect(usage.groups()).toEqual([{ model: "p/b", kind: "worker", ...COUNTS }]);
+	});
+
 	it("開始の記録がなければモデルと種類を null にする", () => {
 		const usage = new TranscriptUsage();
 
