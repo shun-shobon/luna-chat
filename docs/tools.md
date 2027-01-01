@@ -20,22 +20,25 @@ Discordへ直接書き込めるのはDiscordの会話だけとする。それ以
 
 | ツール                                                                                                    | 内容                                                                                                                    | Discord | HTTP | Assist | その他 | 作業 |
 | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------- | ---- | ------ | ------ | ---- |
-| `exec_command` / `write_stdin`                                                                            | シェルコマンドの実行。終わらないコマンドはセッションIDを返し、`write_stdin` で入力と出力の取得を続ける（PTYは使わない） | ◯       | ◯    | ◯      | ◯      | ◯    |
-| `stop_background`                                                                                         | バックグラウンド実行を止める                                                                                            | ◯       | ◯    | ◯      | ◯      | ◯    |
-| `read` / `edit` / `write`                                                                                 | ワークスペースのファイルの読み書き                                                                                      | ◯       | ◯    | ◯      | ◯      | ◯    |
-| `view_image`                                                                                              | 画像ファイルを読み、必要なら縮小してエージェントへ渡す                                                                  | ◯       | ◯    | ◯      | ◯      | ◯    |
-| `web_run`                                                                                                 | Web検索・ページの閲覧（ChatGPTのバックエンドを使う）                                                                    | ◯       | ◯    | ◯      | ◯      | ◯    |
-| `image_gen`                                                                                               | 画像の生成・編集。結果を一時ディレクトリへ保存する                                                                      | ◯       | ◯    | ◯      | ◯      | ◯    |
-| `load_skill`                                                                                              | skillの本文の読み込み（[skills.md](./skills.md)）                                                                       | ◯       | ◯    | ◯      | ◯      | ◯    |
-| `wait`                                                                                                    | 指定秒数の待機                                                                                                          | ◯       | ◯    | ◯      | ◯      | ◯    |
-| `read_message_history` / `list_channels` / `list_guild_emojis`                                            | Discordの読み取り（[discord.md](./discord.md)）                                                                         | ◯       | ◯    | ◯      | ◯      | ◯    |
-| `ha_list_entities` / `ha_get_state` / `ha_list_services` / `ha_call_service`                              | Home Assistantの状態の取得と操作（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ                | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `exec_command` / `write_stdin`                                                                            | シェルコマンドの実行。終わらないコマンドはセッションIDを返し、`write_stdin` で入力と出力の取得を続ける（PTYは使わない） | ◯       | ◯    | ×      | ◯      | ◯    |
+| `stop_background`                                                                                         | バックグラウンド実行を止める                                                                                            | ◯       | ◯    | ×      | ◯      | ◯    |
+| `read` / `edit` / `write`                                                                                 | ワークスペースのファイルの読み書き                                                                                      | ◯       | ◯    | ×      | ◯      | ◯    |
+| `view_image`                                                                                              | 画像ファイルを読み、必要なら縮小してエージェントへ渡す                                                                  | ◯       | ◯    | ×      | ◯      | ◯    |
+| `web_run`                                                                                                 | Web検索・ページの閲覧（ChatGPTのバックエンドを使う）                                                                    | ◯       | ◯    | ×      | ◯      | ◯    |
+| `image_gen`                                                                                               | 画像の生成・編集。結果を一時ディレクトリへ保存する                                                                      | ◯       | ◯    | ×      | ◯      | ◯    |
+| `load_skill`                                                                                              | skillの本文の読み込み（[skills.md](./skills.md)）                                                                       | ◯       | ◯    | ×      | ◯      | ◯    |
+| `wait`                                                                                                    | 指定秒数の待機                                                                                                          | ◯       | ◯    | ×      | ◯      | ◯    |
+| `read_message_history` / `list_channels` / `list_guild_emojis`                                            | Discordの読み取り（[discord.md](./discord.md)）                                                                         | ◯       | ◯    | ×      | ◯      | ◯    |
+| `ha_get_state` / `ha_call_service`                                                                        | Home Assistantの状態の取得と操作（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ                | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `ha_list_entities` / `ha_list_services`                                                                   | Home Assistantのエンティティとサービスの一覧（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ    | ◯       | ◯    | ×      | ◯      | ◯    |
 | `send_message` / `reply_message` / `edit_message` / `delete_message` / `add_reaction` / `remove_reaction` | Discordへの書き込み（[discord.md](./discord.md)）                                                                       | ◯       | ×    | ×      | ×      | ×    |
 | `voice_join` / `voice_leave` / `voice_report`                                                             | ボイスチャンネルへの参加・退出、音声モードの依頼の結果の報告（[voice.md](./voice.md)）。`[voice]` を設定した場合のみ    | ◯       | ×    | ×      | ×      | ×    |
 | `session_message`                                                                                         | 別のセッションへメッセージを送る（[sessions.md](./sessions.md)）                                                        | ◯       | ◯    | ◯      | ◯      | ◯    |
-| `session_start` / `session_stop` / `session_list` / `session_show`                                        | 作業エージェントの開始・停止・検索・閲覧（[sessions.md](./sessions.md)）                                                | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `session_start`                                                                                           | 作業エージェントの開始（[sessions.md](./sessions.md)）                                                                  | ◯       | ◯    | ◯      | ◯      | ◯    |
+| `session_stop` / `session_list` / `session_show`                                                          | 作業エージェントの停止・検索・閲覧（[sessions.md](./sessions.md)）                                                      | ◯       | ◯    | ×      | ◯      | ◯    |
 | `http_respond`                                                                                            | HTTPの完了待ちリクエストへの応答（[http-api.md](./http-api.md)）                                                        | ×       | ◯    | ×      | ×      | ×    |
-| `assist_respond`                                                                                          | Assistへの返答（[home-assistant.md](./home-assistant.md)）                                                              | ×       | ×    | ◯      | ×      | ×    |
+| `assist_respond`                                                                                          | 家電の操作とAssistへの返答（[home-assistant.md](./home-assistant.md)）                                                  | ×       | ×    | ◯      | ×      | ×    |
+| `assist_announce`                                                                                         | Assistの端末での読み上げ（[home-assistant.md](./home-assistant.md)）。HAの接続を設定した場合のみ                        | ×       | ×    | ◯      | ×      | ×    |
 
 ## 長い結果
 
@@ -105,9 +108,9 @@ type BackgroundExit = {
      │
      ├─ セッションを開く: OpenAgentSession(origin, model?)
      │     ├─ 区分 = sessionAudienceOf(origin)
-     │     ├─ システムプロンプト = 区分ごとの開発者指示 + skill一覧 + LUNA.md + MEMORY.md（作業エージェントは後ろ2つを除く）
+     │     ├─ システムプロンプト = 区分ごとの開発者指示 + skill一覧 + LUNA.md + MEMORY.md（作業エージェントは後ろ2つを除く。Assistはskill一覧の代わりに、末尾へ家の一覧を入れる）
      │     ├─ モデル = 渡されたモデル、なければ区分ごとの設定（作業エージェントは設定を持たず、開始時に保存したモデルを必ず渡す）
-     │     └─ ツール = 区分の ToolSet.bind({ ownerId, origin })（長い結果の保存で包む） + 汎用ツール
+     │     └─ ツール = 区分の ToolSet.bind({ ownerId, origin })（長い結果の保存で包む） + 汎用ツール（Assistを除く）
      │
      ├─ run([種類付きメッセージ…])
      │     ├─ モデルがツールを呼ぶ → その場で実行して結果を返す（同じ応答の呼び出しは並行）
@@ -146,4 +149,4 @@ exec_command(run_in_background) ─► シェルツールのバックグラウ�
 - 実行中かどうかの判定はアダプターが持つ。`run` の完了から持ち主の継続までの間に届いた通知を、持ち主ではなくアダプターが `pending` に積むため、取りこぼしが起きない。
 - プロセスの出力は Node のパイプを通さずログファイルへ直接書かせる。長時間動くプロセスの出力をメモリに溜めないため。
 - 持ち主ごとの続け方: 会話アクターは `IDLE` で待つ（[ARCHITECTURE.md](./ARCHITECTURE.md) の会話セッションの状態遷移）。EventExecutor は実行のたびに `waitForBackground()` を待ち、`true` なら `run([worker_board])` を続ける。WorkerService は `waitForBackground()` とメッセージの到着を待つ。
-- シャットダウンでは EventExecutor の `stopBackground()` が実行中のすべてのセッションの `stopBackground()` を呼び、以後の待ちをしない。Discordの会話と作業エージェントは中断で、HTTPとAssistの会話は記憶保存の前に止める。
+- シャットダウンでは EventExecutor の `stopBackground()` が実行中のすべてのセッションの `stopBackground()` を呼び、以後の待ちをしない。Discordの会話と作業エージェントは中断で、HTTPの会話は記憶保存の前に止める。

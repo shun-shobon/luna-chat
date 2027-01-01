@@ -91,7 +91,7 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 | `heartbeat` / `schedule` / `memory_maintenance`       | 各 `system.*.fired.v1` の `LunaEvent`                                      | オートメーション（[automation.md](./automation.md)）                              |
 | `trigger`                                             | `luna.trigger.fired.v1` の `LunaEvent`                                     | trigger の発火と期限切れ（[triggers.md](./triggers.md)）                          |
 | `http_request`                                        | `source: "http"` の `LunaEvent`                                            | HTTPイベント（[http-api.md](./http-api.md)）                                      |
-| `assist_request`                                      | `home_assistant.assist.requested.v1` の `LunaEvent`                        | Assistへの発話                                                                    |
+| `assist_request`                                      | `home_assistant.assist.requested.v1` の `LunaEvent`                        | Assistへの発話（[home-assistant.md](./home-assistant.md)）                        |
 | `voice_utterance`                                     | `discord.voice.utterance.v1` の `LunaEvent`                                | ボイスチャンネルでの発話（[voice.md](./voice.md)）                                |
 | `voice_delegation`                                    | `discord.voice.delegated.v1` の `LunaEvent`                                | 音声モードの表からの依頼                                                          |
 | `voice_transcript`                                    | `discord.voice.transcript.v1` の `LunaEvent`                               | 音声モードを終えた時の残りの会話記録                                              |
@@ -116,6 +116,8 @@ Lunaは、DiscordとローカルHTTP API、Home Assistantを入力とする単�
 
 会話が続いている間も、前回の記憶保存（なければセッションを開いた時）から30分以上経ち、かつアイドルが5分続いた時に、同じセッションへ `memory_checkpoint` を渡して途中の記憶保存を実行する。返事の途中には挟まず、その後に会話の実行がなければ行わない。アイドルの期限までに条件がそろわなければ行わず、閉じる時の保存に任せる。途中の保存の実行中に届いた入力は、保存の後に会話として渡す。途中の保存はアイドルの期限を延ばさない。エージェントには、`memory_checkpoint`・`session_end` のどちらでも、前回の `memory_checkpoint` より後の会話だけを書かせる。途中の保存の後に会話の実行がないまま閉じる時は、`session_end` を渡さずに閉じる。`[memory].enabled = false` なら途中の保存も行わない。
 
+Assistの会話は、途中の保存もセッション記憶保存も行わずに閉じる（[home-assistant.md](./home-assistant.md#セッション)）。
+
 ### 再起動をまたぐ会話
 
 Discordの会話は、Lunaを再起動しても同じセッションとして続ける。止める時は、待機中でも実行中でもすぐに中断して閉じ、記憶は保存しない。起動したら、開いていた会話をすべて記録から開き直し（[agent.md](./agent.md#記録からの再開)）、再開したことを `conversation_resumed` 入力で伝えて動かす。何が途中だったかを仕組みでは見分けず、続きをするか、何もせずに終わるかはエージェントが決める。
@@ -125,7 +127,7 @@ Discordの会話は、Lunaを再起動しても同じセッションとして続
 - システムプロンプトは、開き直す時点の開発者指示・`LUNA.md`・`MEMORY.md` で作り直す。`/luna model` の設定と、編集やリアクションを受け付けるメッセージは引き継ぐ。
 - 記録が見つからない・読めない場合は、warnログ `conversation.session_restore_failed` を記録し、新しいセッションに初回コンテキストと `conversation_resumed` を渡す。入力を集めている間に止まり、まだセッションがなかった会話も同じとする。
 - 開いていた会話の一覧は、止める時に `LUNA_HOME/state/conversations.json` へ書き、起動した時に読んで消す。強制終了では書かれないため、会話は再開しない。再開した会話がプロセスを落とし続けることもない。ファイルが壊れていたら、エラーログ `conversation.state_invalid` を記録し、再開せずに起動する。
-- HTTPとAssistの会話は、応答を待つ接続が切れるため対象にしない。実行の完了を待ち、記憶を保存して閉じる。
+- HTTPとAssistの会話は、応答を待つ接続が切れるため対象にしない。実行の完了を待って閉じる。HTTPの会話は、閉じる前に記憶を保存する。
 
 ### 話している人のメモ
 
@@ -250,6 +252,7 @@ thinking = "off"
 
 - `[models.*]` の `model` は `provider/model` の形（例: `claude-code/claude-opus-5-6`。提供元は [agent.md](./agent.md)）とし、`thinking` は `off`・`minimal`・`low`・`medium`・`high`・`xhigh` のいずれかとする。起動時に、提供元のモデルのカタログにない組み合わせ（モデルが存在しない、またはモデルがその推論強度に対応しない）は不正として起動を中止する。
 - `[models.worker]` は作業エージェントの選択肢で、`[models.worker.choices.<名前>]` に `model`・`thinking`・`description`（1〜500文字）を書き、`default` にその中の名前を1つ書く。名前は英小文字か数字で始まり、英小文字・数字・`_`・`-` からなる32文字以内とする。開始するエージェントには名前と `description` だけを見せるので、`description` にはどんな作業に向くかを書く。`[models.worker]` を書く場合、`default` と1つ以上の選択肢、選択肢のすべての項目を必須とし、`default` が選択肢にない設定は不正とする。
+- `[models.voice]` は、ボイスチャンネルの音声モードの返事（[voice.md](./voice.md)）と、Assistの会話（[home-assistant.md](./home-assistant.md)）に使う。
 - `*_ms` のうちタイマーとして使う値（`transcript_retention_ms` 以外）は、Node.jsのタイマー上限である `2147483647` 以下でなければならない。
 
 #### 起動中の変更

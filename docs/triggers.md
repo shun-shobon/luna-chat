@@ -63,6 +63,7 @@ cooldown_seconds = 600
 type TriggerTarget =
 	| { kind: "channel"; channelId: string }
 	| { kind: "dm_user"; userId: string }
+	| { kind: "assist_device"; deviceId: string } // Assistの端末の会話（home-assistant.md）
 	| { kind: "worker"; workerId: string }
 	| { kind: "new" }; // イベント実行として、新しいセッションで1回だけ実行する
 ```
@@ -152,7 +153,7 @@ type TriggerStateFile = {
 
 ```text
 DiscordConversationController ─┐
-SourceService ─────────────────┼─ publish(event, fields) ─► TriggerService ─┬ channel / dm_user / worker ─► SessionMessenger
+SourceService ─────────────────┼─ publish(event, fields) ─► TriggerService ─┬ channel / dm_user / assist_device / worker ─► SessionMessenger
 StateChangeSource ─────────────┘                             ▲              └ new ─► EventExecutor
                                               TriggerFile（監視）、TriggerStateStore
 ```

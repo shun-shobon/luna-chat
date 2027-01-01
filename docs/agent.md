@@ -23,13 +23,14 @@ thinking = "xhigh"
 description = "Hard work that needs deep reasoning, such as complex implementation, debugging, or design."
 ```
 
-会話・イベント実行は、それぞれ `[models]` で指定したモデルと推論強度を使う。会話は `/luna model` でセッションごとに変更できる。作業エージェントは `session_start` で選んだもの（[sessions.md](./sessions.md)）、音声モードの返事は `[models.voice]` を使う。
+会話・イベント実行は、それぞれ `[models]` で指定したモデルと推論強度を使う。会話は `/luna model` でセッションごとに変更できる。作業エージェントは `session_start` で選んだもの（[sessions.md](./sessions.md)）、音声モードの返事とAssistの会話は `[models.voice]` を使う。
 
 ## システムプロンプト
 
 エージェントのセッションを開くたびに、固定の開発者指示、そのセッションの一時ディレクトリのパス、skill一覧（[skills.md](./skills.md)）、`LUNA.md` と `MEMORY.md` の全文をこの順に連結してシステムプロンプトとする。
 
 - 作業エージェントは `LUNA.md` と `MEMORY.md` を読み込まず、作業に必要な時に自分で読む。
+- Assistの会話には、一時ディレクトリのパスとskill一覧を入れず、末尾に家の一覧を入れる（[home-assistant.md](./home-assistant.md#家の一覧)）。使うツールがないためと、セッションごとに変わる文をなくしてプロンプトキャッシュを次のセッションでも使えるようにするためである。
 - 開いた後に変わったskill一覧は、会話の途中のsystemメッセージで渡し直す。`LUNA.md` と `MEMORY.md` は開いた時の版のままとし、会話セッションへは `memory_changed` で変化を渡す（[SPEC.md](./SPEC.md)）。
 - skillの本文、日次記憶 `memory/YYYY-MM-DD.md`、トピック記憶 `memory/topics/*.md` は事前に読み込まず、エージェントが必要な時に読む。
 - 開発者指示は実行元の区分（[tools.md](./tools.md)）ごとに固定で、`src/runtime/session-instructions.ts` が組み立てる。会話とイベント実行で指示を分け、その区分に渡すツールの使い方だけを書く。Home Assistantの接続や `[voice]` を設定した場合は、その使い方を加える。
@@ -118,6 +119,15 @@ description = "Hard work that needs deep reasoning, such as complex implementati
 
 - `PiAgentRuntime` は `AgentRuntimePort` を実装し、`open(spec)` と `restore(spec, sessionId)` ごとに pi の `Agent` を作る。pi-ai の `Models`（提供元と資格情報ストア）は全セッションで共有する。
 - `sessionId`（openai-codex の `prompt_cache_key` と WebSocket の接続キー）はセッションごとに固定し、キャッシュを効かせる。
+
+### リクエストの準備
+
+`AgentSession.prepare()` は、次のリクエストを速く始めるための用意をする。モデルへのリクエストは送らず、記録にも残さない。失敗しても、次のリクエストが用意なしで始まる。実行中と閉じた後は何もしない。
+
+- `claude-code`: 次のリクエストを受けるプロセスがなければ、今のシステムプロンプト・ツール・モデルで起動する。会話の履歴があれば流しておく。用意したプロセスは再利用の枠に入り、上限と期限も同じとする。
+- `openai-codex`・`antigravity`: 何もしない。
+
+短縮できるのはプロセスの起動と履歴の再生の時間だけである。提供元の側のプロンプトキャッシュは、実際にリクエストを送るまで作られない。
 
 ### 失敗と再試行
 
