@@ -884,6 +884,13 @@ async function createVoice(
 			speed: setting.tts.speed,
 			timeoutMs: VOICE_TTS_TIMEOUT_MS,
 		}),
+		// Irodori-TTS は0.5秒に満たない読み上げを断る。話速を上げると「うん。」が読めないので等速で作る。
+		openerSynthesizer: new SpeechCppSynthesizer({
+			baseUrl: setting.tts.url,
+			voice: setting.tts.voice,
+			speed: 1,
+			timeoutMs: VOICE_TTS_TIMEOUT_MS,
+		}),
 		speechTags: setting.tts.tags,
 		classifier,
 		openResponder: async () => {

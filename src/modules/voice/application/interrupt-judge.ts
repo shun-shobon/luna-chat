@@ -1,6 +1,9 @@
 import type { LoggerPort } from "../../observability/ports/logger-port";
 import type { AsideKind } from "../domain/voice-record";
-import type { InterruptClassifierPort } from "../ports/interrupt-classifier-port";
+import type {
+	InterruptClassifierPort,
+	InterruptQuestion,
+} from "../ports/interrupt-classifier-port";
 import type { SpeechSegment } from "../ports/voice-gateway-port";
 
 export type Hearing =
@@ -8,8 +11,11 @@ export type Hearing =
 	| Readonly<{ kind: "aside"; aside: AsideKind; text: string }>
 	| Readonly<{ kind: "interruption" }>;
 
+export type InterruptScene = Omit<InterruptQuestion, "speaker" | "heard">;
+
 type InterruptJudgeDependencies = Readonly<{
 	classifier: InterruptClassifierPort;
+	speakerName(userId: string): Promise<string>;
 	logger: LoggerPort;
 	now(): number;
 }>;
@@ -19,7 +25,7 @@ type JudgeHandlers = Readonly<{
 }>;
 
 type Open = {
-	readonly lunaSaying: string;
+	readonly scene: InterruptScene;
 	readonly startedAt: number;
 	readonly controller: AbortController;
 	unchecked: string;
@@ -43,10 +49,10 @@ export class InterruptJudge {
 		return this.#open.has(userId);
 	}
 
-	start(userId: string, lunaSaying: string): void {
+	start(userId: string, scene: InterruptScene): void {
 		if (this.#open.has(userId)) return;
 		const open: Open = {
-			lunaSaying,
+			scene,
 			startedAt: this.dependencies.now(),
 			controller: new AbortController(),
 			unchecked: "",
@@ -105,11 +111,12 @@ export class InterruptJudge {
 			logger.info("voice.interrupt.judged", { userId, stage, verdict: "noise" });
 			return { kind: "noise" };
 		}
+		const speaker = await this.dependencies.speakerName(userId);
 		const classifiedAt = this.dependencies.now();
 		let verdict: "interruption" | AsideKind;
 		try {
 			verdict = await this.dependencies.classifier.classify(
-				{ heard: text, lunaSaying: open.lunaSaying },
+				{ ...open.scene, speaker, heard: text },
 				open.controller.signal,
 			);
 		} catch (error: unknown) {

@@ -8,6 +8,7 @@ export type Spoken = Readonly<{
 	played: readonly string[];
 	cut: string | null;
 	dropped: readonly string[];
+	openerOnly: boolean;
 }>;
 
 export type SpeechTimings = Readonly<{
@@ -242,6 +243,7 @@ export class SpeechReply {
 			played: this.#sentences.filter((s) => s.state === "played").map((s) => s.text),
 			cut: this.#sentences.find((s) => s.state === "cut")?.text ?? null,
 			dropped: this.#sentences.filter((s) => s.state === "dropped").map((s) => s.text),
+			openerOnly: this.#sentences.length > 0 && this.#sentences.every((s) => s.opener),
 		};
 	}
 }

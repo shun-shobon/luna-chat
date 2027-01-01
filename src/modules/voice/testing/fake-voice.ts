@@ -3,7 +3,7 @@ import type { SpeechSynthesizerPort, VoicePcm } from "../ports/speech-port";
 import type { SpeechSegment, VoiceLink } from "../ports/voice-gateway-port";
 
 export function speechSegment(text: string): SpeechSegment {
-	return { text, durationMs: 500, sttMs: 40 };
+	return { text, durationMs: 500, sttMs: 40, behindMs: 300 };
 }
 
 type FrontCall = Readonly<{

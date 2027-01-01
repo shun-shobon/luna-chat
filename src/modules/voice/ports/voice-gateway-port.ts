@@ -5,6 +5,7 @@ export type SpeechSegment = Readonly<{
 	text: string;
 	durationMs: number;
 	sttMs: number;
+	behindMs: number;
 }>;
 
 export type VoiceLinkHandlers = Readonly<{

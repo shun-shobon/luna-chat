@@ -5,6 +5,13 @@ import { createRecordingLogger } from "../../observability/testing/recording-log
 import type { InterruptQuestion, InterruptVerdict } from "../ports/interrupt-classifier-port";
 import { speechSegment } from "../testing/fake-voice";
 import { InterruptJudge } from "./interrupt-judge";
+import type { InterruptScene } from "./interrupt-judge";
+
+const scene = (lunaSaying: string): InterruptScene => ({
+	lunaSaying,
+	answeringTo: "ハル",
+	conversation: ["[09:05:03] ハル: 天気は？"],
+});
 
 function setup() {
 	const logger = createRecordingLogger();
@@ -14,6 +21,7 @@ function setup() {
 	const judge = new InterruptJudge(
 		{
 			classifier: { classify },
+			speakerName: async (userId) => `話者${userId}`,
 			logger,
 			now: () => Date.now(),
 		},
@@ -26,7 +34,7 @@ describe("InterruptJudge", () => {
 	it("区切れた声の文字起こしが空なら雑音として扱い、判定にかけない", async () => {
 		const { judge, classify, interruptions } = setup();
 
-		judge.start("1", "今日は晴れです。");
+		judge.start("1", scene("今日は晴れです。"));
 		const hearing = await judge.end("1", speechSegment(""));
 
 		expect(hearing).toEqual({ kind: "noise" });
@@ -41,12 +49,12 @@ describe("InterruptJudge", () => {
 			const { judge, classify, interruptions, logger } = setup();
 			classify.mockResolvedValueOnce(verdict);
 
-			judge.start("1", "今日は晴れです。");
+			judge.start("1", scene("今日は晴れです。"));
 			const hearing = await judge.end("1", speechSegment("うんうん"));
 
 			expect(hearing).toEqual({ kind: "aside", aside: verdict, text: "うんうん" });
 			expect(classify).toHaveBeenCalledWith(
-				{ heard: "うんうん", lunaSaying: "今日は晴れです。" },
+				{ ...scene("今日は晴れです。"), speaker: "話者1", heard: "うんうん" },
 				expect.any(AbortSignal),
 			);
 			expect(interruptions).toEqual([]);
@@ -63,7 +71,7 @@ describe("InterruptJudge", () => {
 		const { judge, classify, interruptions } = setup();
 		classify.mockResolvedValueOnce("interruption");
 
-		judge.start("1", "今日は晴れです。");
+		judge.start("1", scene("今日は晴れです。"));
 
 		await expect(judge.end("1", speechSegment("ちょっと待って"))).resolves.toEqual({
 			kind: "interruption",
@@ -76,7 +84,7 @@ describe("InterruptJudge", () => {
 		const { judge, classify, interruptions, logger } = setup();
 		classify.mockRejectedValueOnce(new Error("timeout"));
 
-		judge.start("1", "今日は晴れです。");
+		judge.start("1", scene("今日は晴れです。"));
 
 		await expect(judge.end("1", speechSegment("ねえ"))).resolves.toEqual({ kind: "interruption" });
 		expect(interruptions).toEqual(["1"]);
@@ -95,12 +103,12 @@ describe("InterruptJudge", () => {
 		const { judge, classify } = setup();
 		classify.mockResolvedValueOnce("backchannel");
 
-		judge.start("1", "一文目。");
-		judge.start("1", "二文目。");
+		judge.start("1", scene("一文目。"));
+		judge.start("1", scene("二文目。"));
 		await judge.end("1", speechSegment("うん"));
 
 		expect(classify).toHaveBeenCalledWith(
-			{ heard: "うん", lunaSaying: "一文目。" },
+			{ ...scene("一文目。"), speaker: "話者1", heard: "うん" },
 			expect.any(AbortSignal),
 		);
 	});
@@ -109,13 +117,13 @@ describe("InterruptJudge", () => {
 		const { judge, classify, interruptions } = setup();
 		classify.mockResolvedValueOnce("interruption");
 
-		judge.start("1", "今日は晴れです。");
+		judge.start("1", scene("今日は晴れです。"));
 		judge.progress("1", "違う");
 		await settleMicrotasks();
 		judge.progress("1", "違う違う");
 
 		expect(classify).toHaveBeenCalledExactlyOnceWith(
-			{ heard: "違う", lunaSaying: "今日は晴れです。" },
+			{ ...scene("今日は晴れです。"), speaker: "話者1", heard: "違う" },
 			expect.any(AbortSignal),
 		);
 		expect(interruptions).toEqual(["1"]);
@@ -130,7 +138,7 @@ describe("InterruptJudge", () => {
 		const first = Promise.withResolvers<InterruptVerdict>();
 		classify.mockReturnValueOnce(first.promise).mockResolvedValueOnce("interruption");
 
-		judge.start("1", "今日は晴れです。");
+		judge.start("1", scene("今日は晴れです。"));
 		judge.progress("1", "う");
 		judge.progress("1", "うん");
 		judge.progress("1", "うん、待って");
@@ -156,7 +164,7 @@ describe("InterruptJudge", () => {
 		const { judge, classify, interruptions } = setup();
 		classify.mockResolvedValueOnce("backchannel").mockResolvedValueOnce("interruption");
 
-		judge.start("1", "今日は晴れです。");
+		judge.start("1", scene("今日は晴れです。"));
 		judge.progress("1", "うん");
 		await settleMicrotasks();
 		expect(interruptions).toEqual([]);
@@ -178,7 +186,7 @@ describe("InterruptJudge", () => {
 			})
 			.mockResolvedValueOnce("backchannel");
 
-		judge.start("1", "今日は晴れです。");
+		judge.start("1", scene("今日は晴れです。"));
 		judge.progress("1", "うん");
 		await settleMicrotasks();
 		const hearing = await judge.end("1", speechSegment("うん"));
@@ -195,7 +203,7 @@ describe("InterruptJudge", () => {
 		const earlyVerdict = Promise.withResolvers<InterruptVerdict>();
 		classify.mockReturnValueOnce(earlyVerdict.promise).mockResolvedValueOnce("backchannel");
 
-		judge.start("1", "今日は晴れです。");
+		judge.start("1", scene("今日は晴れです。"));
 		judge.progress("1", "うん");
 		await settleMicrotasks();
 		const ending = judge.end("1", speechSegment("ちょっと待って"));
@@ -214,8 +222,8 @@ describe("InterruptJudge", () => {
 			return verdict.promise;
 		});
 
-		judge.start("1", "今日は晴れです。");
-		judge.start("2", "今日は晴れです。");
+		judge.start("1", scene("今日は晴れです。"));
+		judge.start("2", scene("今日は晴れです。"));
 		judge.progress("1", "ちょっと");
 		judge.progress("2", "ちょっと");
 		judge.cancelAll();

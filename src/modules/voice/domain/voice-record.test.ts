@@ -20,6 +20,15 @@ describe("VoiceRecord", () => {
 		expect(texts(record.recent(10))).toHaveLength(5);
 	});
 
+	it("after は渡した時刻以降のものだけを返す", () => {
+		const record = new VoiceRecord();
+		for (const seconds of [1, 2, 3]) {
+			record.add({ kind: "report", at: new Date(seconds * 1000), text: `${seconds}秒` });
+		}
+
+		expect(texts(record.after(2000))).toEqual(["2秒", "3秒"]);
+	});
+
 	it("endSeq は足した件数を指し、since はその位置以降を返す", () => {
 		const record = new VoiceRecord();
 		expect(record.endSeq).toBe(0);
@@ -82,6 +91,7 @@ describe("formatRecordLine", () => {
 				played: ["はい。", "そうです。"],
 				cut: "それで",
 				dropped: ["次に。", "最後に。"],
+				openerOnly: false,
 			}),
 		).toBe(
 			"[09:05:03] You: はい。そうです。 [cut off while saying: それで] [did not get to say: 次に。最後に。]",
@@ -89,9 +99,16 @@ describe("formatRecordLine", () => {
 	});
 
 	it("1文も再生し終えていない返事は、空の部分を詰めて書く", () => {
-		expect(formatRecordLine({ kind: "said", at, played: [], cut: null, dropped: ["はい。"] })).toBe(
-			"[09:05:03] You: [did not get to say: はい。]",
-		);
+		expect(
+			formatRecordLine({
+				kind: "said",
+				at,
+				played: [],
+				cut: null,
+				dropped: ["はい。"],
+				openerOnly: false,
+			}),
+		).toBe("[09:05:03] You: [did not get to say: はい。]");
 	});
 
 	it("裏への依頼と裏の報告をそれぞれの言い方で書く", () => {
@@ -141,7 +158,14 @@ describe("toRecordJson", () => {
 
 	it("言った返事は再生できた範囲をそのまま写す", () => {
 		const played = ["はい。"];
-		const json = toRecordJson({ kind: "said", at, played, cut: null, dropped: [] });
+		const json = toRecordJson({
+			kind: "said",
+			at,
+			played,
+			cut: null,
+			dropped: [],
+			openerOnly: false,
+		});
 
 		expect(json).toEqual({
 			at: "2026-11-19T00:05:03.000Z",

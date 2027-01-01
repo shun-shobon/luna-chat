@@ -33,7 +33,7 @@ describe("OpenerVoices", () => {
 		await voices.prepare();
 
 		expect(synthesize.mock.calls.map(([text]) => text)).toEqual([
-			"うん、うん。",
+			"うん。",
 			"へえー。",
 			"うーん、そうだなあ。",
 			"そっかあ。",
