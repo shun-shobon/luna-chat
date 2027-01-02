@@ -42,7 +42,7 @@
 	"devDependencies": {
 		"@shun-shobon/oxfmt-config": "7.1.2",
 		"@shun-shobon/oxlint-config": "7.1.2",
-		"@tanstack/charts": "1.6.1",
+		"@tanstack/charts": "1.7.2",
 		"@tanstack/react-query": "5.109.0",
 		"@tsconfig/node-lts": "26.0.1",
 		"@tsconfig/strictest": "2.0.9",
